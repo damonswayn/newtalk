@@ -12,11 +12,6 @@ type Object interface {
 	String() string
 }
 
-// NtClass represents a Newtalk class. Stub for now; replaced in later tasks.
-type NtClass struct {
-	Name string
-}
-
 // ---------------------------------------------------------------------------
 // NtInteger
 // ---------------------------------------------------------------------------
