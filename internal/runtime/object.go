@@ -3,6 +3,7 @@ package runtime
 import (
 	"fmt"
 	"math"
+	"unicode/utf8"
 )
 
 // Object is the interface that all Newtalk runtime values implement.
@@ -234,7 +235,7 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		return NewString(n.Value + args[0].String()), nil
 
 	case "length":
-		return NewInteger(int64(len(n.Value))), nil
+		return NewInteger(int64(utf8.RuneCountInString(n.Value))), nil
 
 	case "==", "!=":
 		if len(args) != 1 {

@@ -181,7 +181,11 @@ func (r *NtRange) Send(sel string, args []Object) (Object, error) {
 		return NtNilValue, nil
 
 	case "length":
-		return NewInteger(r.End - r.Start), nil
+		length := r.End - r.Start
+		if length < 0 {
+			length = 0
+		}
+		return NewInteger(length), nil
 
 	default:
 		return nil, fmt.Errorf("NtRange does not understand %q", sel)

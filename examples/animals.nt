@@ -1,0 +1,38 @@
+// Inheritance, method override, and keyword messages
+class Animal {
+    let name: String
+
+    class func new(name) {
+        return self.alloc().init(name)
+    }
+
+    func init(name) {
+        self.name = name
+        return self
+    }
+
+    func speak {
+        return self.name ++ " says " ++ self.sound
+    }
+
+    func sound {
+        return "..."
+    }
+}
+
+class Dog : Animal {
+    func sound {
+        return "woof"
+    }
+}
+
+class Cat : Animal {
+    func sound {
+        return "meow"
+    }
+}
+
+let dog = Dog.new("Rex")
+let cat = Cat.new("Whiskers")
+let dogSays = dog.speak
+let catSays = cat.speak

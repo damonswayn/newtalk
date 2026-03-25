@@ -3,9 +3,10 @@ package runtime
 import "fmt"
 
 // NtMethod represents a method that can be invoked on an object.
+// The Fn closure captures its defining environment via Go closure semantics.
 type NtMethod struct {
 	Name string
-	Fn   func(self Object, args []Object, env *Env) (Object, error)
+	Fn   func(self Object, args []Object) (Object, error)
 }
 
 // NtClass represents a class in the Newtalk runtime. It holds an instance-side
@@ -55,7 +56,7 @@ func (c *NtClass) Send(sel string, args []Object) (Object, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s does not understand %q", c.Name, sel)
 	}
-	return m.Fn(c, args, nil)
+	return m.Fn(c, args)
 }
 
 // Class returns the metaclass of this class.
@@ -87,7 +88,7 @@ func NewInstance(cls *NtClass) *NtInstance {
 func (inst *NtInstance) Send(sel string, args []Object) (Object, error) {
 	m, ok := inst.Cls.Lookup(sel)
 	if ok {
-		return m.Fn(inst, args, nil)
+		return m.Fn(inst, args)
 	}
 
 	if val, found := inst.Fields[sel]; found {

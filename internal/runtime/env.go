@@ -24,6 +24,12 @@ func (e *Env) Define(name string, val Object, mutable bool) {
 	e.bindings[name] = &binding{value: val, mutable: mutable}
 }
 
+// IsDefined reports whether a name is bound in the current scope (not parents).
+func (e *Env) IsDefined(name string) bool {
+	_, ok := e.bindings[name]
+	return ok
+}
+
 // Get looks up a variable by name, walking the scope chain toward the root.
 func (e *Env) Get(name string) (Object, error) {
 	if b, ok := e.bindings[name]; ok {

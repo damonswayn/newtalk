@@ -3,15 +3,28 @@ package parser
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/damonswayn/newtalk/internal/lexer"
 )
 
-func projectRoot() string {
-	_, filename, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(filename), "..", "..")
+// projectRoot walks up from the test's working directory until it finds go.mod.
+func projectRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("os.Getwd: %v", err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatal("could not find project root (no go.mod found)")
+		}
+		dir = parent
+	}
 }
 
 func TestParseExampleFiles(t *testing.T) {
@@ -24,7 +37,7 @@ func TestParseExampleFiles(t *testing.T) {
 		{"fibonacci.nt", 3}, // let (block) + func + let (array)
 	}
 
-	root := projectRoot()
+	root := projectRoot(t)
 
 	for _, tt := range examples {
 		t.Run(tt.file, func(t *testing.T) {
@@ -55,7 +68,7 @@ func TestParseExampleFiles(t *testing.T) {
 }
 
 func TestParsePointClassStructure(t *testing.T) {
-	root := projectRoot()
+	root := projectRoot(t)
 	source, err := os.ReadFile(filepath.Join(root, "examples", "point.nt"))
 	if err != nil {
 		t.Fatalf("failed to read point.nt: %v", err)
@@ -87,7 +100,7 @@ func TestParsePointClassStructure(t *testing.T) {
 	}
 
 	// Check method selectors
-	expectedSelectors := []string{"new", "init", "other:", "+", "toString"}
+	expectedSelectors := []string{"new", "init", "distanceTo:other:", "+", "toString"}
 	expectedClassFunc := []bool{true, false, false, false, false}
 
 	for i, m := range cls.Methods {

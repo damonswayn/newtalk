@@ -21,5 +21,8 @@ func fibIterative(n) {
     return a
 }
 
-// Array of first 10 fibonacci numbers
-let results = [0, 1, 1, 2, 3, 5, 8, 13, 21, 34]
+// Compute first 10 fibonacci numbers using the recursive block
+let results = [
+    fib.call(0), fib.call(1), fib.call(2), fib.call(3), fib.call(4),
+    fib.call(5), fib.call(6), fib.call(7), fib.call(8), fib.call(9)
+]

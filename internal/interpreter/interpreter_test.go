@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/damonswayn/newtalk/internal/lexer"
@@ -432,6 +433,92 @@ func TestEvalWhileWithLocalVar(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// Scoping and error handling
+// ---------------------------------------------------------------------------
+
+func TestEvalTopLevelReturnError(t *testing.T) {
+	_, err := tryEvalProgram("return 42")
+	if err == nil {
+		t.Fatal("expected error for top-level return")
+	}
+	if !strings.Contains(err.Error(), "outside of function or block") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+func TestEvalDuplicateLetError(t *testing.T) {
+	_, err := tryEvalProgram("let x = 1\nlet x = 2")
+	if err == nil {
+		t.Fatal("expected error for duplicate let")
+	}
+	if !strings.Contains(err.Error(), "already defined") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+func TestEvalShortCircuitAnd(t *testing.T) {
+	// false && (error-producing-expr) should not evaluate the right side.
+	// We test by using an undefined variable on the right — if it's evaluated, it errors.
+	assertBool(t, evalProgram(t, "let _r = false && undefinedVar"), false)
+}
+
+func TestEvalShortCircuitOr(t *testing.T) {
+	// true || (error-producing-expr) should not evaluate the right side.
+	assertBool(t, evalProgram(t, "let _r = true || undefinedVar"), true)
+}
+
+func TestEvalFuncMissingArgs(t *testing.T) {
+	// Calling with fewer args than params — missing params should be nil.
+	assertNil(t, evalProgram(t, "func foo(a, b) { return b }\nlet _r = foo(1)"))
+}
+
+func TestEvalArrayAtIndex0(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = [10, 20, 30].at(0)"), 10)
+}
+
+func TestEvalBlockMissingArgs(t *testing.T) {
+	// Block called with fewer args than params — missing params should be nil.
+	assertNil(t, evalProgram(t, "let f = { |a, b| b }\nlet _r = f.call(1)"))
+}
+
+func TestEvalMethodMissingArgs(t *testing.T) {
+	// Class method called with fewer args — missing params should be nil.
+	assertNil(t, evalProgram(t, `
+		class Foo {
+			func bar(a, b) { return b }
+		}
+		let _r = Foo.alloc().bar(1)
+	`))
+}
+
+func TestEvalMatchElseBodyIsLastValue(t *testing.T) {
+	// Match else body should return the value of the last ExprStmt.
+	// After a non-ExprStmt, the last value resets to nil.
+	assertNil(t, evalProgram(t, `
+		func test(v) {
+			return match (v) {
+				else => {
+					var x = 1
+				}
+			}
+		}
+		let _r = test(42)
+	`))
+}
+
+func TestEvalWhileBreaksOnFalseCondition(t *testing.T) {
+	// Verify that a while loop actually terminates when condition becomes false.
+	// This tests the break path in the while implementation.
+	assertInt(t, evalProgram(t, `
+		var x = 0
+		while (x < 3) {
+			x = x + 1
+		}
+		let _r = x
+	`), 3)
+}
+
+// ---------------------------------------------------------------------------
 // Match expressions
 // ---------------------------------------------------------------------------
 
@@ -549,6 +636,26 @@ func TestEvalClassInheritance(t *testing.T) {
     `), "woof")
 }
 
+func TestEvalInheritedClassFunc(t *testing.T) {
+	// Class funcs (constructors) should be inherited via metaclass chain.
+	assertString(t, evalProgram(t, `
+		class Animal {
+			let name: String
+			class func new(name) { return self.alloc().init(name) }
+			func init(name) {
+				self.name = name
+				return self
+			}
+			func sound { return "..." }
+		}
+		class Dog : Animal {
+			func sound { return "woof" }
+		}
+		let d = Dog.new("Rex")
+		let _r = d.name ++ " says " ++ d.sound
+	`), "Rex says woof")
+}
+
 func TestEvalFieldAccess(t *testing.T) {
 	assertInt(t, evalProgram(t, `
         class Box {
@@ -599,4 +706,193 @@ func TestEvalInheritedMethod(t *testing.T) {
         class Child : Base {}
         let _r = Child.alloc().greet
     `), "hi")
+}
+
+// ---------------------------------------------------------------------------
+// Error paths and edge cases
+// ---------------------------------------------------------------------------
+
+func TestEvalRangeStartNotInteger(t *testing.T) {
+	_, err := tryEvalProgram(`let x = "a"..10`)
+	if err == nil {
+		t.Fatal("expected error for non-integer range start")
+	}
+}
+
+func TestEvalRangeEndNotInteger(t *testing.T) {
+	_, err := tryEvalProgram(`let x = 1.."b"`)
+	if err == nil {
+		t.Fatal("expected error for non-integer range end")
+	}
+}
+
+func TestEvalForOnNonIterable(t *testing.T) {
+	_, err := tryEvalProgram(`for (x in 42) { }`)
+	if err == nil {
+		t.Fatal("expected error for for-in on integer")
+	}
+}
+
+func TestEvalUnknownSuperclass(t *testing.T) {
+	_, err := tryEvalProgram(`class Child : Missing {}`)
+	if err == nil {
+		t.Fatal("expected error for unknown superclass")
+	}
+}
+
+func TestEvalSuperclassNotAClass(t *testing.T) {
+	_, err := tryEvalProgram(`let x = 42
+class Child : x {}`)
+	if err == nil {
+		t.Fatal("expected error for non-class superclass")
+	}
+}
+
+func TestEvalFieldAssignOnNonInstance(t *testing.T) {
+	_, err := tryEvalProgram(`
+		let x = 42
+		x.field = 5
+	`)
+	if err == nil {
+		t.Fatal("expected error for field assignment on non-instance")
+	}
+}
+
+func TestEvalCallNonCallable(t *testing.T) {
+	_, err := tryEvalProgram(`let x = 42
+x.call(1)`)
+	if err == nil {
+		t.Fatal("expected error for calling non-callable")
+	}
+}
+
+func TestEvalFreestandingCallNonCallable(t *testing.T) {
+	_, err := tryEvalProgram(`let x = 42
+x(1)`)
+	if err == nil {
+		t.Fatal("expected error for freestanding call on non-callable")
+	}
+}
+
+func TestEvalUnknownMessageOnInt(t *testing.T) {
+	_, err := tryEvalProgram(`let _r = 42.bogus`)
+	if err == nil {
+		t.Fatal("expected error for unknown message on integer")
+	}
+}
+
+func TestEvalUnaryBangOnInt(t *testing.T) {
+	_, err := tryEvalProgram(`let _r = !42`)
+	if err == nil {
+		t.Fatal("expected error for ! on integer")
+	}
+}
+
+func TestEvalTraitDeclError(t *testing.T) {
+	_, err := tryEvalProgram(`trait Foo { func bar { return 1 } }`)
+	if err == nil {
+		t.Fatal("expected error for trait declaration")
+	}
+	if !strings.Contains(err.Error(), "not yet supported") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+func TestEvalDuplicateVarError(t *testing.T) {
+	_, err := tryEvalProgram(`var x = 1
+var x = 2`)
+	if err == nil {
+		t.Fatal("expected error for duplicate var")
+	}
+}
+
+func TestEvalTopLevelIfExecution(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		var x = 0
+		if (true) { x = 1 }
+		let _r = x
+	`), 1)
+}
+
+func TestEvalTopLevelWhileExecution(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		var x = 0
+		while (x < 3) { x = x + 1 }
+		let _r = x
+	`), 3)
+}
+
+func TestEvalTopLevelForExecution(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		var s = 0
+		for (i in [1, 2, 3]) { s = s + i }
+		let _r = s
+	`), 6)
+}
+
+func TestEvalSelfMethodCall(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		class Calc {
+			func double(x) { return x * 2 }
+			func quadruple(x) { return self.double(self.double(x)) }
+		}
+		let _r = Calc.alloc().quadruple(3)
+	`), 12)
+}
+
+func TestEvalInstanceFieldUndefined(t *testing.T) {
+	_, err := tryEvalProgram(`
+		class Foo {}
+		let f = Foo.alloc()
+		let _r = f.missing
+	`)
+	if err == nil {
+		t.Fatal("expected error for accessing undefined field")
+	}
+}
+
+func TestEvalEmptyFuncBody(t *testing.T) {
+	assertNil(t, evalProgram(t, `
+		func noop {}
+		let _r = noop()
+	`))
+}
+
+func TestEvalNestedBlocks(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let outer = { |x|
+			let inner = { |y| x + y }
+			inner.call(10)
+		}
+		let _r = outer.call(5)
+	`), 15)
+}
+
+func TestEvalBinaryExprErrorPropagation(t *testing.T) {
+	// Error in binary expr right side
+	_, err := tryEvalProgram(`let _r = 1 + undefined_var`)
+	if err == nil {
+		t.Fatal("expected error for undefined var in binary expr")
+	}
+}
+
+func TestEvalIfConditionError(t *testing.T) {
+	_, err := tryEvalProgram(`if (undefined_var) { }`)
+	if err == nil {
+		t.Fatal("expected error for undefined var in if condition")
+	}
+}
+
+func TestEvalWhileConditionError(t *testing.T) {
+	_, err := tryEvalProgram(`while (undefined_var) { }`)
+	if err == nil {
+		t.Fatal("expected error for undefined var in while condition")
+	}
+}
+
+func TestEvalForCollectionError(t *testing.T) {
+	_, err := tryEvalProgram(`for (x in undefined_var) { }`)
+	if err == nil {
+		t.Fatal("expected error for undefined var in for collection")
+	}
 }

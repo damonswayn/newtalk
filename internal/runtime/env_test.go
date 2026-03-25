@@ -152,3 +152,23 @@ func TestEnvSetInEnclosingScope(t *testing.T) {
 		t.Errorf("expected 99, got %d", intVal.Value)
 	}
 }
+
+func TestEnvIsDefined(t *testing.T) {
+	env := NewEnv(nil)
+	if env.IsDefined("x") {
+		t.Error("expected x to not be defined")
+	}
+	env.Define("x", NewInteger(1), false)
+	if !env.IsDefined("x") {
+		t.Error("expected x to be defined")
+	}
+}
+
+func TestEnvIsDefinedDoesNotCheckParent(t *testing.T) {
+	outer := NewEnv(nil)
+	outer.Define("x", NewInteger(1), false)
+	inner := NewEnv(outer)
+	if inner.IsDefined("x") {
+		t.Error("IsDefined should not check parent scope")
+	}
+}

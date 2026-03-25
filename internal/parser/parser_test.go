@@ -906,6 +906,47 @@ func TestParseTopLevelExprStmt(t *testing.T) {
 	}
 }
 
+func TestParseTopLevelIfStmt(t *testing.T) {
+	prog := mustParse(t, `var x = 0
+if (true) { x = 1 }`)
+	if len(prog.Decls) != 2 {
+		t.Fatalf("expected 2 decls, got %d", len(prog.Decls))
+	}
+	sd, ok := prog.Decls[1].(*StmtDecl)
+	if !ok {
+		t.Fatalf("expected *StmtDecl, got %T", prog.Decls[1])
+	}
+	if _, ok := sd.Stmt.(*IfStmt); !ok {
+		t.Fatalf("expected *IfStmt, got %T", sd.Stmt)
+	}
+}
+
+func TestParseTopLevelWhileStmt(t *testing.T) {
+	prog := mustParse(t, `var x = 0
+while (x < 3) { x = x + 1 }`)
+	sd := prog.Decls[1].(*StmtDecl)
+	if _, ok := sd.Stmt.(*WhileStmt); !ok {
+		t.Fatalf("expected *WhileStmt, got %T", sd.Stmt)
+	}
+}
+
+func TestParseTopLevelForStmt(t *testing.T) {
+	prog := mustParse(t, `for (i in [1, 2]) { print(i) }`)
+	sd := prog.Decls[0].(*StmtDecl)
+	if _, ok := sd.Stmt.(*ForStmt); !ok {
+		t.Fatalf("expected *ForStmt, got %T", sd.Stmt)
+	}
+}
+
+func TestParseTopLevelAssignment(t *testing.T) {
+	prog := mustParse(t, `var x = 0
+x = 42`)
+	sd := prog.Decls[1].(*StmtDecl)
+	if _, ok := sd.Stmt.(*AssignStmt); !ok {
+		t.Fatalf("expected *AssignStmt, got %T", sd.Stmt)
+	}
+}
+
 func TestParseErrorUnclosedParen(t *testing.T) {
 	expectError(t, `let x = (1 + 2`)
 }

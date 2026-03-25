@@ -1,0 +1,8 @@
+// Demonstrates print and println output
+println("Hello from Newtalk!")
+print("one ")
+print("two ")
+println("three")
+println(42)
+println(true)
+println(nil)

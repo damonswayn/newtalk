@@ -1,0 +1,59 @@
+// Control flow: if/else, while, for, match, blocks
+
+// FizzBuzz using match and for
+func fizzbuzz(n) {
+    var result = []
+    for (i in 1..n) {
+        let rem3 = i % 3
+        let rem5 = i % 5
+        if (rem3 == 0 && rem5 == 0) {
+            result = result.push("FizzBuzz")
+        } else if (rem3 == 0) {
+            result = result.push("Fizz")
+        } else if (rem5 == 0) {
+            result = result.push("Buzz")
+        } else {
+            result = result.push(i)
+        }
+    }
+    return result
+}
+
+let fb = fizzbuzz(16)
+
+// Blocks as first-class values
+let map = { |arr, fn|
+    var result = []
+    for (item in arr) {
+        result = result.push(fn.call(item))
+    }
+    return result
+}
+
+let doubled = map.call([1, 2, 3, 4, 5], { |x| x * 2 })
+
+// Match expression
+func classify(n) {
+    return match (n) {
+        case 0 => "zero"
+        case 1 => "one"
+        case let x => "other: " ++ x
+    }
+}
+
+let c0 = classify(0)
+let c1 = classify(1)
+let c42 = classify(42)
+
+// While loop computing factorial
+func factorial(n) {
+    var result = 1
+    var i = n
+    while (i > 1) {
+        result = result * i
+        i = i - 1
+    }
+    return result
+}
+
+let fact5 = factorial(5)

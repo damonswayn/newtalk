@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -416,5 +417,142 @@ func TestRangeClassReturnsNil(t *testing.T) {
 	r := NewRange(1, 4)
 	if r.Class() != nil {
 		t.Error("expected range Class() to return nil")
+	}
+}
+
+func TestRangeReversedLengthClampsToZero(t *testing.T) {
+	r := NewRange(10, 5)
+	result, err := r.Send("length", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	length := result.(*NtInteger).Value
+	if length != 0 {
+		t.Errorf("reversed range length: got %d, want 0", length)
+	}
+}
+
+func TestRangeZeroLength(t *testing.T) {
+	r := NewRange(5, 5)
+	result, err := r.Send("length", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.(*NtInteger).Value != 0 {
+		t.Errorf("5..5 length: got %d, want 0", result.(*NtInteger).Value)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Mutation testing: arity validation and edge cases
+// ---------------------------------------------------------------------------
+
+func TestArrayAtIndex0(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(10), NewInteger(20)})
+	result, err := arr.Send("at", []Object{NewInteger(0)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.(*NtInteger).Value != 10 {
+		t.Errorf("got %d, want 10", result.(*NtInteger).Value)
+	}
+}
+
+func TestArrayAtWrongArity(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(1)})
+	_, err := arr.Send("at", nil)
+	if err == nil {
+		t.Fatal("expected error for at with 0 args")
+	}
+}
+
+func TestArrayPushWrongArity(t *testing.T) {
+	arr := NewArray([]Object{})
+	_, err := arr.Send("push", nil)
+	if err == nil {
+		t.Fatal("expected error for push with 0 args")
+	}
+}
+
+func TestArrayEachWrongArity(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(1)})
+	_, err := arr.Send("each", nil)
+	if err == nil {
+		t.Fatal("expected error for each with 0 args")
+	}
+}
+
+func TestArrayEachWrongType(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(1)})
+	_, err := arr.Send("each", []Object{NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for each with non-block arg")
+	}
+}
+
+func TestArrayEmptyString(t *testing.T) {
+	arr := NewArray([]Object{})
+	if arr.String() != "[]" {
+		t.Errorf("empty array String(): got %q, want %q", arr.String(), "[]")
+	}
+}
+
+func TestDictAtWrongArity(t *testing.T) {
+	d := NewDict([]NtDictEntry{{Key: NewString("a"), Value: NewInteger(1)}})
+	_, err := d.Send("at", nil)
+	if err == nil {
+		t.Fatal("expected error for at with 0 args")
+	}
+}
+
+func TestDictEmptyString(t *testing.T) {
+	d := NewDict([]NtDictEntry{})
+	if d.String() != "#{}" {
+		t.Errorf("empty dict String(): got %q, want %q", d.String(), "#{}")
+	}
+}
+
+func TestNewDictNilNormalization(t *testing.T) {
+	d := NewDict(nil)
+	if d.Entries == nil {
+		t.Error("NewDict(nil) should normalize to empty slice, not nil")
+	}
+}
+
+func TestRangeEachWrongArity(t *testing.T) {
+	r := NewRange(1, 4)
+	_, err := r.Send("each", nil)
+	if err == nil {
+		t.Fatal("expected error for each with 0 args")
+	}
+}
+
+func TestRangeEachWrongType(t *testing.T) {
+	r := NewRange(1, 4)
+	_, err := r.Send("each", []Object{NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for each with non-block arg")
+	}
+}
+
+func TestArrayEachErrorPropagation(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(1), NewInteger(2)})
+	errBlock := NewBlock([]string{"x"}, func(args []Object, env *Env) (Object, error) {
+		return nil, fmt.Errorf("block error")
+	}, nil)
+	_, err := arr.Send("each", []Object{errBlock})
+	if err == nil {
+		t.Fatal("expected error propagation from block")
+	}
+}
+
+func TestRangeEachErrorPropagation(t *testing.T) {
+	r := NewRange(1, 3)
+	errBlock := NewBlock([]string{"x"}, func(args []Object, env *Env) (Object, error) {
+		return nil, fmt.Errorf("block error")
+	}, nil)
+	_, err := r.Send("each", []Object{errBlock})
+	if err == nil {
+		t.Fatal("expected error propagation from block")
 	}
 }

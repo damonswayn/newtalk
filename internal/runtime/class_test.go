@@ -9,7 +9,7 @@ func TestClassMethodLookup(t *testing.T) {
 	cls := NewClass("Animal", nil, nil)
 	cls.Define("speak", &NtMethod{
 		Name: "speak",
-		Fn: func(self Object, args []Object, env *Env) (Object, error) {
+		Fn: func(self Object, args []Object) (Object, error) {
 			return NewString("..."), nil
 		},
 	})
@@ -27,7 +27,7 @@ func TestClassInheritedLookup(t *testing.T) {
 	parent := NewClass("Animal", nil, nil)
 	parent.Define("breathe", &NtMethod{
 		Name: "breathe",
-		Fn: func(self Object, args []Object, env *Env) (Object, error) {
+		Fn: func(self Object, args []Object) (Object, error) {
 			return NewString("inhale"), nil
 		},
 	})
@@ -47,7 +47,7 @@ func TestClassOverrideLookup(t *testing.T) {
 	parent := NewClass("Animal", nil, nil)
 	parent.Define("speak", &NtMethod{
 		Name: "speak",
-		Fn: func(self Object, args []Object, env *Env) (Object, error) {
+		Fn: func(self Object, args []Object) (Object, error) {
 			return NewString("..."), nil
 		},
 	})
@@ -55,7 +55,7 @@ func TestClassOverrideLookup(t *testing.T) {
 	child := NewClass("Dog", parent, nil)
 	child.Define("speak", &NtMethod{
 		Name: "speak",
-		Fn: func(self Object, args []Object, env *Env) (Object, error) {
+		Fn: func(self Object, args []Object) (Object, error) {
 			return NewString("woof"), nil
 		},
 	})
@@ -65,7 +65,7 @@ func TestClassOverrideLookup(t *testing.T) {
 		t.Fatal("expected to find overridden method 'speak'")
 	}
 
-	result, err := m.Fn(nil, nil, nil)
+	result, err := m.Fn(nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestClassSendToMetaclass(t *testing.T) {
 	meta := NewClass("Dog class", nil, nil)
 	meta.Define("new", &NtMethod{
 		Name: "new",
-		Fn: func(self Object, args []Object, env *Env) (Object, error) {
+		Fn: func(self Object, args []Object) (Object, error) {
 			return NewString("created"), nil
 		},
 	})
@@ -134,7 +134,7 @@ func TestInstanceSend(t *testing.T) {
 	cls := NewClass("Dog", nil, nil)
 	cls.Define("speak", &NtMethod{
 		Name: "speak",
-		Fn: func(self Object, args []Object, env *Env) (Object, error) {
+		Fn: func(self Object, args []Object) (Object, error) {
 			return NewString("woof"), nil
 		},
 	})
@@ -158,7 +158,7 @@ func TestInstanceSendReceivesSelf(t *testing.T) {
 	cls := NewClass("Dog", nil, nil)
 	cls.Define("self_check", &NtMethod{
 		Name: "self_check",
-		Fn: func(self Object, args []Object, env *Env) (Object, error) {
+		Fn: func(self Object, args []Object) (Object, error) {
 			inst, ok := self.(*NtInstance)
 			if !ok {
 				return NtFalse, nil
@@ -297,7 +297,7 @@ func TestClassMethodPrecedenceOverField(t *testing.T) {
 	cls := NewClass("Point", nil, nil)
 	cls.Define("x", &NtMethod{
 		Name: "x",
-		Fn: func(self Object, args []Object, env *Env) (Object, error) {
+		Fn: func(self Object, args []Object) (Object, error) {
 			return NewInteger(999), nil
 		},
 	})
@@ -332,7 +332,7 @@ func TestInheritanceChainLookup(t *testing.T) {
 	grandparent := NewClass("Object", nil, nil)
 	grandparent.Define("identity", &NtMethod{
 		Name: "identity",
-		Fn: func(self Object, args []Object, env *Env) (Object, error) {
+		Fn: func(self Object, args []Object) (Object, error) {
 			return self, nil
 		},
 	})

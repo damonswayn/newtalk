@@ -29,6 +29,8 @@ func New(input string) *Lexer {
 }
 
 // Tokenize lexes the entire input and returns all tokens.
+// Newline tokens are stripped from the output since the parser
+// currently treats newlines as insignificant whitespace.
 func Tokenize(input string) ([]Token, error) {
 	l := New(input)
 	var tokens []Token
@@ -50,9 +52,11 @@ func Tokenize(input string) ([]Token, error) {
 
 func (l *Lexer) advance() {
 	if l.readPos >= len(l.input) {
+		if l.ch == 0 {
+			return // already at EOF, don't keep incrementing
+		}
 		l.ch = 0
 		l.pos = l.readPos
-		l.readPos++
 		l.column++
 		return
 	}
@@ -77,7 +81,9 @@ func (l *Lexer) currentPos() Position {
 
 func (l *Lexer) newline() {
 	l.line++
-	l.column = 0
+	// Column is 1 because advance() has already read the first
+	// character on the new line before newline() is called.
+	l.column = 1
 }
 
 func (l *Lexer) skipWhitespace() {
@@ -280,7 +286,7 @@ func (l *Lexer) readIdentOrKeyword(pos Position) Token {
 		l.advance()
 	}
 	literal := l.input[start:l.pos]
-	tokType := LookupIdent(literal)
+	tokType := lookupIdent(literal)
 
 	// Handle "class func" as a single token.
 	if tokType == TokenClass {

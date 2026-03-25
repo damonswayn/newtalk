@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bytes"
+	"fmt"
 	"testing"
 )
 
@@ -162,5 +163,38 @@ func TestRegisterBuiltinsPrintlnNoArgs(t *testing.T) {
 
 	if buf.String() != "\n" {
 		t.Errorf("expected output %q, got %q", "\n", buf.String())
+	}
+}
+
+// failWriter is an io.Writer that always returns an error.
+type failWriter struct{}
+
+func (f *failWriter) Write(p []byte) (int, error) {
+	return 0, fmt.Errorf("write failed")
+}
+
+func TestPrintWithFailingWriter(t *testing.T) {
+	env := NewEnv(nil)
+	RegisterBuiltins(env, &failWriter{})
+	printFn, err := env.Get("print")
+	if err != nil {
+		t.Fatalf("print not defined: %v", err)
+	}
+	_, err = printFn.Send("call", []Object{NewString("hello")})
+	if err == nil {
+		t.Fatal("expected error from failing writer")
+	}
+}
+
+func TestPrintlnWithFailingWriter(t *testing.T) {
+	env := NewEnv(nil)
+	RegisterBuiltins(env, &failWriter{})
+	printlnFn, err := env.Get("println")
+	if err != nil {
+		t.Fatalf("println not defined: %v", err)
+	}
+	_, err = printlnFn.Send("call", []Object{NewString("hello")})
+	if err == nil {
+		t.Fatal("expected error from failing writer")
 	}
 }

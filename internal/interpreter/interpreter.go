@@ -30,6 +30,12 @@ func (interp *Interpreter) Globals() *runtime.Env {
 func (interp *Interpreter) Run(prog *parser.Program) error {
 	for _, decl := range prog.Decls {
 		if err := interp.execDecl(decl, interp.globals); err != nil {
+			if _, ok := err.(*ReturnSignal); ok {
+				return &RuntimeError{
+					Pos:     decl.Pos(),
+					Message: "return statement outside of function or block",
+				}
+			}
 			return err
 		}
 	}
@@ -116,6 +122,27 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 		left, err := interp.eval(node.Left, env)
 		if err != nil {
 			return nil, err
+		}
+		// Short-circuit && and ||: only evaluate right side if needed.
+		if node.Op == "&&" {
+			if !isTruthy(left) {
+				return runtime.NtFalse, nil
+			}
+			right, err := interp.eval(node.Right, env)
+			if err != nil {
+				return nil, err
+			}
+			return runtime.NewBool(isTruthy(right)), nil
+		}
+		if node.Op == "||" {
+			if isTruthy(left) {
+				return runtime.NtTrue, nil
+			}
+			right, err := interp.eval(node.Right, env)
+			if err != nil {
+				return nil, err
+			}
+			return runtime.NewBool(isTruthy(right)), nil
 		}
 		right, err := interp.eval(node.Right, env)
 		if err != nil {
@@ -214,24 +241,7 @@ func (interp *Interpreter) evalBlock(node *parser.BlockLit, env *runtime.Env) *r
 				childEnv.Define(param, runtime.NtNilValue, false)
 			}
 		}
-		var lastVal runtime.Object = runtime.NtNilValue
-		for _, stmt := range body {
-			if es, ok := stmt.(*parser.ExprStmt); ok {
-				val, err := interp.eval(es.Expr, childEnv)
-				if err != nil {
-					return nil, err
-				}
-				lastVal = val
-				continue
-			}
-			if err := interp.execStmt(stmt, childEnv); err != nil {
-				if ret, ok := err.(*ReturnSignal); ok {
-					return ret.Value, nil
-				}
-				return nil, err
-			}
-		}
-		return lastVal, nil
+		return interp.execBody(body, childEnv)
 	}, env)
 }
 
@@ -293,27 +303,27 @@ func (interp *Interpreter) evalMatch(node *parser.MatchExpr, env *runtime.Env) (
 			if !ok || !boolResult.Value {
 				continue
 			}
-			return interp.evalMatchBody(mc.Body, env)
+			return interp.execBody(mc.Body, env)
 		}
 
 		if mc.Binding != "" {
 			childEnv := runtime.NewEnv(env)
 			childEnv.Define(mc.Binding, subject, false)
-			return interp.evalMatchBody(mc.Body, childEnv)
+			return interp.execBody(mc.Body, childEnv)
 		}
 	}
 
 	if len(node.ElseBody) > 0 {
-		return interp.evalMatchBody(node.ElseBody, env)
+		return interp.execBody(node.ElseBody, env)
 	}
 
 	return runtime.NtNilValue, nil
 }
 
-// evalMatchBody executes a list of statements and returns the value of the last
-// ExprStmt. If the body is empty or the last statement is not an ExprStmt, it
-// returns NtNilValue.
-func (interp *Interpreter) evalMatchBody(stmts []parser.Stmt, env *runtime.Env) (runtime.Object, error) {
+// execBody executes a list of statements, catching ReturnSignal as a local
+// return. Returns the value of the last ExprStmt, or NtNilValue if the body
+// is empty or the last statement is not an expression.
+func (interp *Interpreter) execBody(stmts []parser.Stmt, env *runtime.Env) (runtime.Object, error) {
 	var lastVal runtime.Object = runtime.NtNilValue
 	for _, stmt := range stmts {
 		if es, ok := stmt.(*parser.ExprStmt); ok {
@@ -339,15 +349,18 @@ func (interp *Interpreter) evalMatchBody(stmts []parser.Stmt, env *runtime.Env) 
 func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 	switch node := decl.(type) {
 	case *parser.LetDecl:
-		// Recursive block fix: if the value is a BlockLit, define a placeholder
-		// first so the block can reference itself via the variable name.
+		if env.IsDefined(node.Name) {
+			return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("variable %q already defined in this scope", node.Name)}
+		}
+		// Recursive block fix: define a placeholder first so the block
+		// can reference itself via the variable name, then overwrite.
 		if _, isBlock := node.Value.(*parser.BlockLit); isBlock {
 			env.Define(node.Name, runtime.NtNilValue, false)
 			val, err := interp.eval(node.Value, env)
 			if err != nil {
 				return err
 			}
-			env.Define(node.Name, val, false)
+			env.Define(node.Name, val, false) // overwrite placeholder
 			return nil
 		}
 		val, err := interp.eval(node.Value, env)
@@ -358,6 +371,9 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 		return nil
 
 	case *parser.VarDecl:
+		if env.IsDefined(node.Name) {
+			return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("variable %q already defined in this scope", node.Name)}
+		}
 		val, err := interp.eval(node.Value, env)
 		if err != nil {
 			return err
@@ -379,15 +395,7 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 					childEnv.Define(param.Name, runtime.NtNilValue, false)
 				}
 			}
-			for _, stmt := range body {
-				if err := interp.execStmt(stmt, childEnv); err != nil {
-					if ret, ok := err.(*ReturnSignal); ok {
-						return ret.Value, nil
-					}
-					return nil, err
-				}
-			}
-			return runtime.NtNilValue, nil
+			return interp.execBody(body, childEnv)
 		})
 		env.Define(node.Selector, fn, false)
 		return nil
@@ -410,14 +418,20 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 			}
 		}
 
-		// Create metaclass and class.
-		meta := runtime.NewClass(node.Name+" metaclass", nil, nil)
+		// Create metaclass and class. If there's a superclass, the metaclass
+		// inherits from the superclass's metaclass so class-side methods
+		// (like constructors) are inherited.
+		var superMeta *runtime.NtClass
+		if super != nil {
+			superMeta = super.MetaClass
+		}
+		meta := runtime.NewClass(node.Name+" metaclass", superMeta, nil)
 		cls := runtime.NewClass(node.Name, super, meta)
 
 		// Add built-in alloc method to metaclass.
 		meta.Define("alloc", &runtime.NtMethod{
 			Name: "alloc",
-			Fn: func(self runtime.Object, args []runtime.Object, callEnv *runtime.Env) (runtime.Object, error) {
+			Fn: func(self runtime.Object, args []runtime.Object) (runtime.Object, error) {
 				return runtime.NewInstance(cls), nil
 			},
 		})
@@ -431,7 +445,7 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 
 			ntMethod := &runtime.NtMethod{
 				Name: md.Selector,
-				Fn: func(self runtime.Object, args []runtime.Object, callEnv *runtime.Env) (runtime.Object, error) {
+				Fn: func(self runtime.Object, args []runtime.Object) (runtime.Object, error) {
 					childEnv := runtime.NewEnv(definingEnv)
 					childEnv.Define("self", self, false)
 					for j, param := range methodParams {
@@ -441,15 +455,7 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 							childEnv.Define(param.Name, runtime.NtNilValue, false)
 						}
 					}
-					for _, stmt := range methodBody {
-						if err := interp.execStmt(stmt, childEnv); err != nil {
-							if ret, ok := err.(*ReturnSignal); ok {
-								return ret.Value, nil
-							}
-							return nil, err
-						}
-					}
-					return runtime.NtNilValue, nil
+					return interp.execBody(methodBody, childEnv)
 				},
 			}
 
@@ -503,14 +509,16 @@ func (interp *Interpreter) execStmt(stmt parser.Stmt, env *runtime.Env) error {
 			return err
 		}
 		if isTruthy(condVal) {
+			childEnv := runtime.NewEnv(env)
 			for _, s := range node.Then {
-				if err := interp.execStmt(s, env); err != nil {
+				if err := interp.execStmt(s, childEnv); err != nil {
 					return err
 				}
 			}
 		} else {
+			childEnv := runtime.NewEnv(env)
 			for _, s := range node.Else {
-				if err := interp.execStmt(s, env); err != nil {
+				if err := interp.execStmt(s, childEnv); err != nil {
 					return err
 				}
 			}
@@ -526,8 +534,9 @@ func (interp *Interpreter) execStmt(stmt parser.Stmt, env *runtime.Env) error {
 			if !isTruthy(condVal) {
 				break
 			}
+			childEnv := runtime.NewEnv(env)
 			for _, s := range node.Body {
-				if err := interp.execStmt(s, env); err != nil {
+				if err := interp.execStmt(s, childEnv); err != nil {
 					return err
 				}
 			}

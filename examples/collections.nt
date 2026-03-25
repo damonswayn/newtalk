@@ -1,0 +1,36 @@
+// Arrays, dicts, ranges, and collection operations
+
+let numbers = [10, 20, 30, 40, 50]
+let first = numbers.at(0)
+let last = numbers.at(4)
+let len = numbers.length
+
+// Dict lookup
+let config = #{"host": "localhost", "port": 8080, "debug": true}
+let host = config.at("host")
+let port = config.at("port")
+let missing = config.at("nonexistent")
+
+// Range iteration
+var rangeSum = 0
+for (i in 1..6) {
+    rangeSum = rangeSum + i
+}
+
+// Array iteration with accumulator
+var product = 1
+for (n in [2, 3, 4]) {
+    product = product * n
+}
+
+// Nested arrays
+let matrix = [[1, 2], [3, 4]]
+let row0 = matrix.at(0)
+let cell = row0.at(1)
+
+// Push builds a new array
+var built = []
+built = built.push(1)
+built = built.push(2)
+built = built.push(3)
+let builtLen = built.length

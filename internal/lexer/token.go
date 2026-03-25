@@ -213,9 +213,9 @@ var keywords = map[string]TokenType{
 	"loop":    TokenLoop,
 }
 
-// LookupIdent returns the token type for an identifier string,
+// lookupIdent returns the token type for an identifier string,
 // checking if it is a keyword.
-func LookupIdent(ident string) TokenType {
+func lookupIdent(ident string) TokenType {
 	if tok, ok := keywords[ident]; ok {
 		return tok
 	}

@@ -467,3 +467,233 @@ func TestEmptyInput(t *testing.T) {
 		t.Errorf("expected single EOF token, got %v", tokens)
 	}
 }
+
+func TestNullEscapeInString(t *testing.T) {
+	tokens, err := Tokenize(`"null\0byte"`)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if tokens[0].Literal != "null\x00byte" {
+		t.Errorf("literal: got %q, want %q", tokens[0].Literal, "null\x00byte")
+	}
+}
+
+func TestUnicodeIdentifier(t *testing.T) {
+	tokens, err := Tokenize("let café = 42")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if tokens[1].Type != TokenIdent || tokens[1].Literal != "café" {
+		t.Errorf("got %v %q, want IDENT café", tokens[1].Type, tokens[1].Literal)
+	}
+}
+
+func TestColumnTracking(t *testing.T) {
+	tokens, err := Tokenize("let x = 42")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	expected := []struct {
+		col int
+		lit string
+	}{
+		{1, "let"},
+		{5, "x"},
+		{7, "="},
+		{9, "42"},
+	}
+	for i, exp := range expected {
+		if tokens[i].Pos.Column != exp.col {
+			t.Errorf("token %q: column got %d, want %d", exp.lit, tokens[i].Pos.Column, exp.col)
+		}
+	}
+}
+
+func TestColumnTrackingAcrossNewlines(t *testing.T) {
+	// Kills mutant: l.column = 0 → l.column = 1 in newline()
+	tokens, err := Tokenize("ab\ncd")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// "ab" at 1:1, "cd" at 2:1
+	if tokens[0].Pos.Line != 1 || tokens[0].Pos.Column != 1 {
+		t.Errorf("token 'ab': got %d:%d, want 1:1", tokens[0].Pos.Line, tokens[0].Pos.Column)
+	}
+	if tokens[1].Pos.Line != 2 || tokens[1].Pos.Column != 1 {
+		t.Errorf("token 'cd': got %d:%d, want 2:1", tokens[1].Pos.Line, tokens[1].Pos.Column)
+	}
+}
+
+func TestEOFTokenColumn(t *testing.T) {
+	// Kills mutant: l.column++ → _ = l.column in advance() EOF path
+	tokens, err := Tokenize("x")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// "x" is at column 1, EOF should be at column 2
+	eof := tokens[len(tokens)-1]
+	if eof.Type != TokenEOF {
+		t.Fatalf("last token: got %v, want EOF", eof.Type)
+	}
+	if eof.Pos.Column != 2 {
+		t.Errorf("EOF column: got %d, want 2", eof.Pos.Column)
+	}
+}
+
+func TestAdvancePastEOFDoesNotOverflow(t *testing.T) {
+	l := New("")
+	// Advance many times past EOF — should not panic or keep incrementing.
+	colAfterFirst := l.column
+	for range 100 {
+		l.advance()
+	}
+	if l.ch != 0 {
+		t.Errorf("expected ch=0 at EOF, got %d", l.ch)
+	}
+	// Kills mutant: l.ch == 0 → l.ch == 1 in advance() guard.
+	// If the guard doesn't fire, column keeps incrementing.
+	if l.column != colAfterFirst {
+		t.Errorf("column should not change after repeated advance at EOF: got %d, want %d",
+			l.column, colAfterFirst)
+	}
+}
+
+func TestClassFuncLookaheadRestoresPosition(t *testing.T) {
+	// Kills mutants: restoreState field assignments removed (pos, line, column)
+	// "class\nPoint" — class is on line 1, Point on line 2.
+	// The lookahead reads "Point", sees it's not "func", and restores.
+	// Point must still appear at line 2 col 1.
+	tokens, err := Tokenize("class\nPoint")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if tokens[0].Type != TokenClass {
+		t.Fatalf("token[0]: got %v, want class", tokens[0].Type)
+	}
+	point := tokens[1]
+	if point.Type != TokenIdent || point.Literal != "Point" {
+		t.Fatalf("token[1]: got %v %q, want IDENT Point", point.Type, point.Literal)
+	}
+	if point.Pos.Line != 2 {
+		t.Errorf("Point line: got %d, want 2", point.Pos.Line)
+	}
+	if point.Pos.Column != 1 {
+		t.Errorf("Point column: got %d, want 1", point.Pos.Column)
+	}
+}
+
+func TestCommentAtEndOfFile(t *testing.T) {
+	tokens, err := Tokenize("42 // comment with no trailing newline")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(tokens) != 2 || tokens[0].Type != TokenInt {
+		t.Errorf("expected [INT, EOF], got %v", tokens)
+	}
+}
+
+func TestMultipleConsecutiveComments(t *testing.T) {
+	tokens, err := Tokenize("// comment 1\n// comment 2\n42")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if tokens[0].Type != TokenInt || tokens[0].Literal != "42" {
+		t.Errorf("expected INT 42 after comments, got %v %q", tokens[0].Type, tokens[0].Literal)
+	}
+}
+
+func TestClassAtEndOfInput(t *testing.T) {
+	// "class" at EOF should not panic during class func lookahead.
+	tokens, err := Tokenize("class")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if tokens[0].Type != TokenClass {
+		t.Errorf("expected TokenClass, got %v", tokens[0].Type)
+	}
+}
+
+func TestClassFollowedByNonFunc(t *testing.T) {
+	// "class 42" — class lookahead sees a non-identifier, restores state.
+	tokens, err := Tokenize("class 42")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if tokens[0].Type != TokenClass {
+		t.Errorf("expected TokenClass, got %v", tokens[0].Type)
+	}
+	if tokens[1].Type != TokenInt {
+		t.Errorf("expected TokenInt, got %v", tokens[1].Type)
+	}
+}
+
+func TestSymbolWithDigits(t *testing.T) {
+	tokens, err := Tokenize(":foo123")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if tokens[0].Type != TokenSymbol || tokens[0].Literal != "foo123" {
+		t.Errorf("got %v %q, want SYMBOL foo123", tokens[0].Type, tokens[0].Literal)
+	}
+}
+
+func TestStringMultipleEscapes(t *testing.T) {
+	tokens, err := Tokenize(`"a\tb\nc\\"`)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if tokens[0].Literal != "a\tb\nc\\" {
+		t.Errorf("literal: got %q, want %q", tokens[0].Literal, "a\tb\nc\\")
+	}
+}
+
+func TestStringNewlineTerminates(t *testing.T) {
+	_, err := Tokenize("\"unterminated\n\"")
+	if err == nil {
+		t.Fatal("expected error for string containing raw newline")
+	}
+}
+
+func TestConsecutiveOperators(t *testing.T) {
+	tokens, err := Tokenize("+-")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if tokens[0].Type != TokenPlus || tokens[1].Type != TokenMinus {
+		t.Errorf("expected PLUS MINUS, got %v %v", tokens[0].Type, tokens[1].Type)
+	}
+}
+
+func TestSemicolon(t *testing.T) {
+	tokens, err := Tokenize("a ; b")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if tokens[1].Type != TokenSemicolon {
+		t.Errorf("expected SEMICOLON, got %v", tokens[1].Type)
+	}
+}
+
+func TestTokenTypeStringFallback(t *testing.T) {
+	unknown := TokenType(9999)
+	s := unknown.String()
+	if s != "TokenType(9999)" {
+		t.Errorf("got %q, want %q", s, "TokenType(9999)")
+	}
+}
+
+func TestPositionString(t *testing.T) {
+	p := Position{Line: 3, Column: 7}
+	if p.String() != "3:7" {
+		t.Errorf("got %q, want %q", p.String(), "3:7")
+	}
+}
+
+func TestTokenString(t *testing.T) {
+	tok := Token{Type: TokenInt, Literal: "42", Pos: Position{Line: 1, Column: 1}}
+	s := tok.String()
+	if s != "INT 42 at 1:1" {
+		t.Errorf("got %q, want %q", s, "INT 42 at 1:1")
+	}
+}

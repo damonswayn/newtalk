@@ -377,6 +377,19 @@ func TestStringLength(t *testing.T) {
 	}
 }
 
+func TestStringLengthUnicode(t *testing.T) {
+	// "café" is 5 bytes but 4 runes. Length should count runes.
+	s := NewString("café")
+	result, err := s.Send("length", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	length := result.(*NtInteger).Value
+	if length != 4 {
+		t.Errorf("expected 4 runes, got %d", length)
+	}
+}
+
 func TestStringEquality(t *testing.T) {
 	a1 := NewString("a")
 	a2 := NewString("a")
@@ -694,6 +707,123 @@ func TestBoolUnknownMessage(t *testing.T) {
 	_, err := NtTrue.Send("bogus", nil)
 	if err == nil {
 		t.Fatal("expected error for unknown message on bool, got nil")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Mutation testing: arity and type validation on Send
+// ---------------------------------------------------------------------------
+
+func TestIntegerWrongArity(t *testing.T) {
+	_, err := NewInteger(1).Send("+", nil)
+	if err == nil {
+		t.Fatal("expected error for wrong arity")
+	}
+}
+
+func TestIntegerWrongArgType(t *testing.T) {
+	_, err := NewInteger(1).Send("+", []Object{NewString("x")})
+	if err == nil {
+		t.Fatal("expected error for wrong arg type")
+	}
+}
+
+func TestFloatWrongArity(t *testing.T) {
+	_, err := NewFloat(1.0).Send("+", nil)
+	if err == nil {
+		t.Fatal("expected error for wrong arity")
+	}
+}
+
+func TestFloatWrongArgType(t *testing.T) {
+	_, err := NewFloat(1.0).Send("+", []Object{NewString("x")})
+	if err == nil {
+		t.Fatal("expected error for wrong arg type")
+	}
+}
+
+func TestStringWrongArity(t *testing.T) {
+	_, err := NewString("x").Send("++", nil)
+	if err == nil {
+		t.Fatal("expected error for wrong arity")
+	}
+}
+
+func TestStringEqualityWrongArity(t *testing.T) {
+	_, err := NewString("x").Send("==", nil)
+	if err == nil {
+		t.Fatal("expected error for wrong arity")
+	}
+}
+
+func TestBoolAndWrongArity(t *testing.T) {
+	_, err := NtTrue.Send("&&", nil)
+	if err == nil {
+		t.Fatal("expected error for wrong arity")
+	}
+}
+
+func TestBoolOrWrongArity(t *testing.T) {
+	_, err := NtTrue.Send("||", nil)
+	if err == nil {
+		t.Fatal("expected error for wrong arity")
+	}
+}
+
+func TestBoolAndWrongType(t *testing.T) {
+	_, err := NtTrue.Send("&&", []Object{NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for wrong arg type")
+	}
+}
+
+func TestBoolOrWrongType(t *testing.T) {
+	_, err := NtFalse.Send("||", []Object{NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for wrong arg type")
+	}
+}
+
+func TestBoolEqualityWrongArity(t *testing.T) {
+	_, err := NtTrue.Send("==", nil)
+	if err == nil {
+		t.Fatal("expected error for wrong arity")
+	}
+}
+
+func TestNilEqualityWrongArity(t *testing.T) {
+	_, err := NtNilValue.Send("==", nil)
+	if err == nil {
+		t.Fatal("expected error for wrong arity")
+	}
+}
+
+func TestSymbolEqualityWrongArity(t *testing.T) {
+	_, err := NewSymbol("x").Send("==", nil)
+	if err == nil {
+		t.Fatal("expected error for wrong arity")
+	}
+}
+
+// Mutation testing: missing && / || cases with left=false and left=true
+
+func TestBoolFalseAndTrue(t *testing.T) {
+	result, err := NtFalse.Send("&&", []Object{NtTrue})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.(*NtBool).Value != false {
+		t.Error("expected false && true to be false")
+	}
+}
+
+func TestBoolTrueOrFalse(t *testing.T) {
+	result, err := NtTrue.Send("||", []Object{NtFalse})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.(*NtBool).Value != true {
+		t.Error("expected true || false to be true")
 	}
 }
 
