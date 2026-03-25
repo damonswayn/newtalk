@@ -33,7 +33,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	interp := interpreter.New(os.Stdout)
+	interp := interpreter.New(os.Stdout, os.Stdin)
 	if err := interp.Run(prog); err != nil {
 		fmt.Fprintf(os.Stderr, "runtime error: %v\n", err)
 		os.Exit(1)

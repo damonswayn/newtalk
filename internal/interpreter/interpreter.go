@@ -14,9 +14,9 @@ type Interpreter struct {
 }
 
 // New creates a new Interpreter with built-in functions registered.
-func New(w io.Writer) *Interpreter {
+func New(w io.Writer, r io.Reader) *Interpreter {
 	env := runtime.NewEnv(nil)
-	runtime.RegisterBuiltins(env, w)
+	runtime.RegisterBuiltins(env, w, r)
 	return &Interpreter{globals: env, output: w}
 }
 

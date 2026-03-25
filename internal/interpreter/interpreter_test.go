@@ -2,6 +2,7 @@ package interpreter
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"math"
 	"strings"
@@ -40,7 +41,7 @@ func tryEvalProgram(input string) (runtime.Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	interp := New(io.Discard)
+	interp := New(io.Discard, strings.NewReader(""))
 	if err := interp.Run(prog); err != nil {
 		return nil, err
 	}
@@ -117,7 +118,7 @@ func captureOutput(t *testing.T, input string) string {
 		t.Fatalf("captureOutput parse failed: %v", err)
 	}
 	var buf bytes.Buffer
-	interp := New(&buf)
+	interp := New(&buf, strings.NewReader(""))
 	if err := interp.Run(prog); err != nil {
 		t.Fatalf("captureOutput run failed: %v", err)
 	}
@@ -336,7 +337,7 @@ func TestEvalBangOnInt(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestNewRegistersBuiltins(t *testing.T) {
-	interp := New(io.Discard)
+	interp := New(io.Discard, strings.NewReader(""))
 	val, err := interp.Globals().Get("println")
 	if err != nil {
 		t.Fatalf("expected println to be defined: %v", err)
@@ -1181,4 +1182,71 @@ func TestEvalMathFloorNegative(t *testing.T) {
 
 func TestEvalMathCeilNegative(t *testing.T) {
 	assertInt(t, evalProgram(t, "let x = -3.8\nlet _r = Math.ceil(x)"), -3)
+}
+
+// ---------------------------------------------------------------------------
+// readLine, clock, FileStream, regex builtins
+// ---------------------------------------------------------------------------
+
+func TestEvalReadLine(t *testing.T) {
+	tokens, err := lexer.Tokenize("let _r = readLine()")
+	if err != nil {
+		t.Fatalf("lex: %v", err)
+	}
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	interp := New(io.Discard, strings.NewReader("hello from stdin\n"))
+	if err := interp.Run(prog); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	val, _ := interp.Globals().Get("_r")
+	if val.(*runtime.NtString).Value != "hello from stdin" {
+		t.Errorf("got %q", val.String())
+	}
+}
+
+func TestEvalClock(t *testing.T) {
+	result := evalProgram(t, "let _r = clock()")
+	f, ok := result.(*runtime.NtFloat)
+	if !ok {
+		t.Fatalf("expected *NtFloat, got %T", result)
+	}
+	if f.Value < 1000000000 {
+		t.Errorf("clock too small: %f", f.Value)
+	}
+}
+
+func TestEvalFileStreamRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/test.txt"
+	src := fmt.Sprintf(`
+		let f = FileStream.create("%s")
+		f.write("hello newtalk")
+		f.close
+		let r = FileStream.open("%s")
+		let _r = r.contents
+		r.close
+	`, path, path)
+	result := evalProgram(t, src)
+	if result.(*runtime.NtString).Value != "hello newtalk" {
+		t.Errorf("got %q", result.String())
+	}
+}
+
+func TestEvalFileStreamExists(t *testing.T) {
+	assertBool(t, evalProgram(t, `let _r = FileStream.exists("/nonexistent")`), false)
+}
+
+func TestEvalRegexMatch(t *testing.T) {
+	assertBool(t, evalProgram(t, `let _r = "hello123".matchesRegex("[0-9]+")`), true)
+}
+
+func TestEvalRegexReplace(t *testing.T) {
+	assertString(t, evalProgram(t, `let _r = "hello world".replaceRegex("[aeiou]", "*")`), "h*ll* w*rld")
+}
+
+func TestEvalRegexFindAll(t *testing.T) {
+	assertInt(t, evalProgram(t, `let _r = "a1b2c3".findAllRegex("[0-9]").length`), 3)
 }

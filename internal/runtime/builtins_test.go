@@ -3,13 +3,14 @@ package runtime
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"testing"
 )
 
 func TestRegisterBuiltinsPrint(t *testing.T) {
 	var buf bytes.Buffer
 	env := NewEnv(nil)
-	RegisterBuiltins(env, &buf)
+	RegisterBuiltins(env, &buf, strings.NewReader(""))
 
 	obj, err := env.Get("print")
 	if err != nil {
@@ -33,7 +34,7 @@ func TestRegisterBuiltinsPrint(t *testing.T) {
 func TestRegisterBuiltinsPrintln(t *testing.T) {
 	var buf bytes.Buffer
 	env := NewEnv(nil)
-	RegisterBuiltins(env, &buf)
+	RegisterBuiltins(env, &buf, strings.NewReader(""))
 
 	obj, err := env.Get("println")
 	if err != nil {
@@ -57,7 +58,7 @@ func TestRegisterBuiltinsPrintln(t *testing.T) {
 func TestRegisterBuiltinsPrintMultipleArgs(t *testing.T) {
 	var buf bytes.Buffer
 	env := NewEnv(nil)
-	RegisterBuiltins(env, &buf)
+	RegisterBuiltins(env, &buf, strings.NewReader(""))
 
 	obj, err := env.Get("print")
 	if err != nil {
@@ -81,7 +82,7 @@ func TestRegisterBuiltinsPrintMultipleArgs(t *testing.T) {
 func TestRegisterBuiltinsPrintNonStringArgs(t *testing.T) {
 	var buf bytes.Buffer
 	env := NewEnv(nil)
-	RegisterBuiltins(env, &buf)
+	RegisterBuiltins(env, &buf, strings.NewReader(""))
 
 	obj, err := env.Get("print")
 	if err != nil {
@@ -105,7 +106,7 @@ func TestRegisterBuiltinsPrintNonStringArgs(t *testing.T) {
 func TestRegisterBuiltinsImmutable(t *testing.T) {
 	var buf bytes.Buffer
 	env := NewEnv(nil)
-	RegisterBuiltins(env, &buf)
+	RegisterBuiltins(env, &buf, strings.NewReader(""))
 
 	err := env.Set("print", NtNilValue)
 	if err == nil {
@@ -121,7 +122,7 @@ func TestRegisterBuiltinsImmutable(t *testing.T) {
 func TestRegisterBuiltinsPrintNoArgs(t *testing.T) {
 	var buf bytes.Buffer
 	env := NewEnv(nil)
-	RegisterBuiltins(env, &buf)
+	RegisterBuiltins(env, &buf, strings.NewReader(""))
 
 	obj, err := env.Get("print")
 	if err != nil {
@@ -145,7 +146,7 @@ func TestRegisterBuiltinsPrintNoArgs(t *testing.T) {
 func TestRegisterBuiltinsPrintlnNoArgs(t *testing.T) {
 	var buf bytes.Buffer
 	env := NewEnv(nil)
-	RegisterBuiltins(env, &buf)
+	RegisterBuiltins(env, &buf, strings.NewReader(""))
 
 	obj, err := env.Get("println")
 	if err != nil {
@@ -175,7 +176,7 @@ func (f *failWriter) Write(p []byte) (int, error) {
 
 func TestPrintWithFailingWriter(t *testing.T) {
 	env := NewEnv(nil)
-	RegisterBuiltins(env, &failWriter{})
+	RegisterBuiltins(env, &failWriter{}, strings.NewReader(""))
 	printFn, err := env.Get("print")
 	if err != nil {
 		t.Fatalf("print not defined: %v", err)
@@ -188,7 +189,7 @@ func TestPrintWithFailingWriter(t *testing.T) {
 
 func TestPrintlnWithFailingWriter(t *testing.T) {
 	env := NewEnv(nil)
-	RegisterBuiltins(env, &failWriter{})
+	RegisterBuiltins(env, &failWriter{}, strings.NewReader(""))
 	printlnFn, err := env.Get("println")
 	if err != nil {
 		t.Fatalf("println not defined: %v", err)

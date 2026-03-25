@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/damonswayn/newtalk/internal/lexer"
@@ -52,7 +53,7 @@ func runFile(t *testing.T, filename string) *Interpreter {
 		t.Fatalf("parser error in %s: %v", filename, err)
 	}
 
-	interp := New(io.Discard)
+	interp := New(io.Discard, strings.NewReader(""))
 	if err := interp.Run(prog); err != nil {
 		t.Fatalf("runtime error in %s: %v", filename, err)
 	}
@@ -251,7 +252,7 @@ func TestRunPrintDemoNt(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	interp := New(&buf)
+	interp := New(&buf, strings.NewReader(""))
 	if err := interp.Run(prog); err != nil {
 		t.Fatalf("runtime error: %v", err)
 	}

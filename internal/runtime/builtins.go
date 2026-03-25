@@ -1,14 +1,17 @@
 package runtime
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"math"
+	"os"
+	"time"
 )
 
 // RegisterBuiltins defines the built-in functions (print, println) in the given
 // environment, writing their output to w.
-func RegisterBuiltins(env *Env, w io.Writer) {
+func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 	env.Define("print", NewBuiltinFunc("print", func(args []Object) (Object, error) {
 		for _, arg := range args {
 			_, err := fmt.Fprint(w, arg.String())
@@ -67,4 +70,33 @@ func RegisterBuiltins(env *Env, w io.Writer) {
 		return NewInteger(int64(math.Round(f.Value))), nil
 	}))
 	env.Define("Math", mathMod, false)
+
+	// FileStream class
+	env.Define("FileStream", NewFileStreamClass(), false)
+
+	// readLine reads a line from the reader (stdin in production)
+	scanner := bufio.NewScanner(r)
+	env.Define("readLine", NewBuiltinFunc("readLine", func(args []Object) (Object, error) {
+		if scanner.Scan() {
+			return NewString(scanner.Text()), nil
+		}
+		return NtNilValue, nil
+	}), false)
+
+	// exit terminates the process
+	env.Define("exit", NewBuiltinFunc("exit", func(args []Object) (Object, error) {
+		code := 0
+		if len(args) > 0 {
+			if intArg, ok := args[0].(*NtInteger); ok {
+				code = int(intArg.Value)
+			}
+		}
+		os.Exit(code)
+		return NtNilValue, nil
+	}), false)
+
+	// clock returns current time as seconds since Unix epoch
+	env.Define("clock", NewBuiltinFunc("clock", func(args []Object) (Object, error) {
+		return NewFloat(float64(time.Now().UnixNano()) / 1e9), nil
+	}), false)
 }
