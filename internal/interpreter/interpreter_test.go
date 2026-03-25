@@ -712,6 +712,29 @@ func TestEvalInheritedMethod(t *testing.T) {
 // Error paths and edge cases
 // ---------------------------------------------------------------------------
 
+func TestEvalDoesNotUnderstand(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		class Proxy {
+			func doesNotUnderstand(selector) {
+				return "caught: " ++ selector
+			}
+		}
+		let p = Proxy.alloc()
+		let _r = p.anything
+	`), "caught: anything")
+}
+
+func TestEvalDoesNotUnderstandWithArgs(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		class Logger {
+			func doesNotUnderstand(selector, a, b) {
+				return a + b
+			}
+		}
+		let _r = Logger.alloc().add(3, 4)
+	`), 7)
+}
+
 func TestEvalRangeStartNotInteger(t *testing.T) {
 	_, err := tryEvalProgram(`let x = "a"..10`)
 	if err == nil {
@@ -788,14 +811,66 @@ func TestEvalUnaryBangOnInt(t *testing.T) {
 	}
 }
 
-func TestEvalTraitDeclError(t *testing.T) {
-	_, err := tryEvalProgram(`trait Foo { func bar { return 1 } }`)
+func TestEvalTraitProvidedMethod(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		trait Printable {
+			func toString { return "<object>" }
+		}
+		class Foo : Printable {}
+		let _r = Foo.alloc().toString
+	`), "<object>")
+}
+
+func TestEvalTraitRequiredMethodSatisfied(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		trait Greetable {
+			require func name -> String
+			func greet { return "hello, " ++ self.name }
+		}
+		class Person : Greetable {
+			func init(n) {
+				self.myName = n
+				return self
+			}
+			func name { return self.myName }
+		}
+		let _r = Person.alloc().init("Alice").greet
+	`), "hello, Alice")
+}
+
+func TestEvalTraitRequiredMethodMissing(t *testing.T) {
+	_, err := tryEvalProgram(`
+		trait Greetable {
+			require func name -> String
+		}
+		class Broken : Greetable {}
+	`)
 	if err == nil {
-		t.Fatal("expected error for trait declaration")
+		t.Fatal("expected error for missing required method")
 	}
-	if !strings.Contains(err.Error(), "not yet supported") {
+	if !strings.Contains(err.Error(), "does not implement") {
 		t.Errorf("unexpected error: %v", err)
 	}
+}
+
+func TestEvalMultipleTraits(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		trait A { func a { return "a" } }
+		trait B { func b { return "b" } }
+		class Both : A + B {}
+		let obj = Both.alloc()
+		let _r = obj.a ++ obj.b
+	`), "ab")
+}
+
+func TestEvalTraitMethodOverriddenByClass(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		trait Default { func value { return "default" } }
+		class Custom : Default {
+			func value { return "custom" }
+		}
+		let _r = Custom.alloc().value
+	`), "custom")
 }
 
 func TestEvalDuplicateVarError(t *testing.T) {

@@ -2,6 +2,22 @@ package runtime
 
 import "fmt"
 
+// NtTrait represents a trait — a collection of provided methods that can be
+// mixed into classes, and required method selectors that the class must define.
+// Traits implement Object minimally so they can be stored in environments.
+type NtTrait struct {
+	Name            string
+	ProvidedMethods map[string]*NtMethod
+	RequiredMethods []string
+}
+
+func (t *NtTrait) Send(sel string, args []Object) (Object, error) {
+	return nil, fmt.Errorf("trait %s is not callable", t.Name)
+}
+
+func (t *NtTrait) Class() *NtClass { return nil }
+func (t *NtTrait) String() string  { return "<trait " + t.Name + ">" }
+
 // NtMethod represents a method that can be invoked on an object.
 // The Fn closure captures its defining environment via Go closure semantics.
 type NtMethod struct {
@@ -83,8 +99,9 @@ func NewInstance(cls *NtClass) *NtInstance {
 	}
 }
 
-// Send dispatches a message to this instance. It first checks the class method
-// table (walking the inheritance chain), then falls back to field access.
+// Send dispatches a message to this instance. It checks the class method
+// table (walking the inheritance chain), falls back to field access, then
+// tries doesNotUnderstand before returning an error.
 func (inst *NtInstance) Send(sel string, args []Object) (Object, error) {
 	m, ok := inst.Cls.Lookup(sel)
 	if ok {
@@ -93,6 +110,17 @@ func (inst *NtInstance) Send(sel string, args []Object) (Object, error) {
 
 	if val, found := inst.Fields[sel]; found {
 		return val, nil
+	}
+
+	// doesNotUnderstand fallback: pass selector as first arg, then original args.
+	if sel != "doesNotUnderstand" {
+		dnu, ok := inst.Cls.Lookup("doesNotUnderstand")
+		if ok {
+			dnuArgs := make([]Object, 0, len(args)+1)
+			dnuArgs = append(dnuArgs, NewString(sel))
+			dnuArgs = append(dnuArgs, args...)
+			return dnu.Fn(inst, dnuArgs)
+		}
 	}
 
 	return nil, fmt.Errorf("%s does not understand %q", inst.Cls.Name, sel)

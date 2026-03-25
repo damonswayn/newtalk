@@ -234,6 +234,52 @@ func TestInstanceSendUnknownMessage(t *testing.T) {
 	}
 }
 
+func TestInstanceDoesNotUnderstand(t *testing.T) {
+	cls := NewClass("Proxy", nil, nil)
+	cls.Define("doesNotUnderstand", &NtMethod{
+		Name: "doesNotUnderstand",
+		Fn: func(self Object, args []Object) (Object, error) {
+			sel := args[0].(*NtString).Value
+			return NewString("intercepted: " + sel), nil
+		},
+	})
+	inst := NewInstance(cls)
+	result, err := inst.Send("anything", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.(*NtString).Value != "intercepted: anything" {
+		t.Errorf("got %q, want %q", result.String(), "intercepted: anything")
+	}
+}
+
+func TestInstanceDoesNotUnderstandNotDefined(t *testing.T) {
+	cls := NewClass("Plain", nil, nil)
+	inst := NewInstance(cls)
+	_, err := inst.Send("missing", nil)
+	if err == nil {
+		t.Fatal("expected error for undefined method without doesNotUnderstand")
+	}
+}
+
+func TestInstanceDoesNotUnderstandPassesArgs(t *testing.T) {
+	cls := NewClass("Echo", nil, nil)
+	cls.Define("doesNotUnderstand", &NtMethod{
+		Name: "doesNotUnderstand",
+		Fn: func(self Object, args []Object) (Object, error) {
+			return NewInteger(int64(len(args) - 1)), nil // -1 for selector
+		},
+	})
+	inst := NewInstance(cls)
+	result, err := inst.Send("foo", []Object{NewInteger(1), NewInteger(2)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.(*NtInteger).Value != 2 {
+		t.Errorf("got %d, want 2", result.(*NtInteger).Value)
+	}
+}
+
 func TestNewInstance(t *testing.T) {
 	cls := NewClass("Foo", nil, nil)
 	inst := NewInstance(cls)

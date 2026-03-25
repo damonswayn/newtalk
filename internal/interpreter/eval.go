@@ -1,0 +1,270 @@
+package interpreter
+
+import (
+	"fmt"
+
+	"github.com/damonswayn/newtalk/internal/parser"
+	"github.com/damonswayn/newtalk/internal/runtime"
+)
+
+// eval evaluates an expression node and returns the resulting runtime Object.
+func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Object, error) {
+	switch node := expr.(type) {
+	case *parser.IntLit:
+		return runtime.NewInteger(node.Value), nil
+
+	case *parser.FloatLit:
+		return runtime.NewFloat(node.Value), nil
+
+	case *parser.StringLit:
+		return runtime.NewString(node.Value), nil
+
+	case *parser.BoolLit:
+		return runtime.NewBool(node.Value), nil
+
+	case *parser.NilLit:
+		return runtime.NtNilValue, nil
+
+	case *parser.SymbolLit:
+		return runtime.NewSymbol(node.Name), nil
+
+	case *parser.Ident:
+		val, err := env.Get(node.Name)
+		if err != nil {
+			return nil, &RuntimeError{Pos: node.Pos(), Message: err.Error()}
+		}
+		return val, nil
+
+	case *parser.SelfExpr:
+		val, err := env.Get("self")
+		if err != nil {
+			return nil, &RuntimeError{Pos: node.Pos(), Message: err.Error()}
+		}
+		return val, nil
+
+	case *parser.ParenExpr:
+		return interp.eval(node.Inner, env)
+
+	case *parser.RangeLit:
+		startObj, err := interp.eval(node.Start, env)
+		if err != nil {
+			return nil, err
+		}
+		endObj, err := interp.eval(node.End, env)
+		if err != nil {
+			return nil, err
+		}
+		startInt, ok := startObj.(*runtime.NtInteger)
+		if !ok {
+			return nil, &RuntimeError{
+				Pos:     node.Pos(),
+				Message: fmt.Sprintf("range start must be an integer, got %T", startObj),
+			}
+		}
+		endInt, ok := endObj.(*runtime.NtInteger)
+		if !ok {
+			return nil, &RuntimeError{
+				Pos:     node.Pos(),
+				Message: fmt.Sprintf("range end must be an integer, got %T", endObj),
+			}
+		}
+		return runtime.NewRange(startInt.Value, endInt.Value), nil
+
+	case *parser.BinaryExpr:
+		left, err := interp.eval(node.Left, env)
+		if err != nil {
+			return nil, err
+		}
+		// Short-circuit && and ||: only evaluate right side if needed.
+		if node.Op == "&&" {
+			if !isTruthy(left) {
+				return runtime.NtFalse, nil
+			}
+			right, err := interp.eval(node.Right, env)
+			if err != nil {
+				return nil, err
+			}
+			return runtime.NewBool(isTruthy(right)), nil
+		}
+		if node.Op == "||" {
+			if isTruthy(left) {
+				return runtime.NtTrue, nil
+			}
+			right, err := interp.eval(node.Right, env)
+			if err != nil {
+				return nil, err
+			}
+			return runtime.NewBool(isTruthy(right)), nil
+		}
+		right, err := interp.eval(node.Right, env)
+		if err != nil {
+			return nil, err
+		}
+		result, sendErr := left.Send(node.Op, []runtime.Object{right})
+		if sendErr != nil {
+			return nil, &RuntimeError{Pos: node.Pos(), Message: sendErr.Error()}
+		}
+		return result, nil
+
+	case *parser.UnaryExpr:
+		operand, err := interp.eval(node.Operand, env)
+		if err != nil {
+			return nil, err
+		}
+		switch node.Op {
+		case "!":
+			result, sendErr := operand.Send("!", nil)
+			if sendErr != nil {
+				return nil, &RuntimeError{Pos: node.Pos(), Message: sendErr.Error()}
+			}
+			return result, nil
+		case "-":
+			switch v := operand.(type) {
+			case *runtime.NtInteger:
+				return runtime.NewInteger(-v.Value), nil
+			case *runtime.NtFloat:
+				return runtime.NewFloat(-v.Value), nil
+			default:
+				return nil, &RuntimeError{
+					Pos:     node.Pos(),
+					Message: fmt.Sprintf("unary '-' not supported on %T", operand),
+				}
+			}
+		default:
+			return nil, &RuntimeError{
+				Pos:     node.Pos(),
+				Message: fmt.Sprintf("unknown unary operator %q", node.Op),
+			}
+		}
+
+	case *parser.ArrayLit:
+		elements := make([]runtime.Object, len(node.Elements))
+		for i, elemExpr := range node.Elements {
+			val, err := interp.eval(elemExpr, env)
+			if err != nil {
+				return nil, err
+			}
+			elements[i] = val
+		}
+		return runtime.NewArray(elements), nil
+
+	case *parser.DictLit:
+		entries := make([]runtime.NtDictEntry, len(node.Entries))
+		for i, entry := range node.Entries {
+			key, err := interp.eval(entry.Key, env)
+			if err != nil {
+				return nil, err
+			}
+			val, err := interp.eval(entry.Value, env)
+			if err != nil {
+				return nil, err
+			}
+			entries[i] = runtime.NtDictEntry{Key: key, Value: val}
+		}
+		return runtime.NewDict(entries), nil
+
+	case *parser.BlockLit:
+		return interp.evalBlock(node, env), nil
+
+	case *parser.MessageSend:
+		return interp.evalMessageSend(node, env)
+
+	case *parser.MatchExpr:
+		return interp.evalMatch(node, env)
+
+	default:
+		return nil, &RuntimeError{
+			Pos:     expr.Pos(),
+			Message: fmt.Sprintf("not yet implemented: %T", expr),
+		}
+	}
+}
+
+// evalBlock creates an NtBlock from a BlockLit AST node, capturing the current env.
+func (interp *Interpreter) evalBlock(node *parser.BlockLit, env *runtime.Env) *runtime.NtBlock {
+	params := node.Params
+	body := node.Body
+	return runtime.NewBlock(params, func(args []runtime.Object, closureEnv *runtime.Env) (runtime.Object, error) {
+		childEnv := runtime.NewEnv(closureEnv)
+		for i, param := range params {
+			if i < len(args) {
+				childEnv.Define(param, args[i], false)
+			} else {
+				childEnv.Define(param, runtime.NtNilValue, false)
+			}
+		}
+		return interp.execBody(body, childEnv)
+	}, env)
+}
+
+// evalMessageSend handles both freestanding calls (Receiver==nil) and dot-syntax calls.
+func (interp *Interpreter) evalMessageSend(node *parser.MessageSend, env *runtime.Env) (runtime.Object, error) {
+	args := make([]runtime.Object, len(node.Args))
+	for i, argExpr := range node.Args {
+		val, err := interp.eval(argExpr, env)
+		if err != nil {
+			return nil, err
+		}
+		args[i] = val
+	}
+
+	if node.Receiver == nil {
+		obj, err := env.Get(node.Selector)
+		if err != nil {
+			return nil, &RuntimeError{Pos: node.Pos(), Message: err.Error()}
+		}
+		result, sendErr := obj.Send("call", args)
+		if sendErr != nil {
+			return nil, &RuntimeError{Pos: node.Pos(), Message: sendErr.Error()}
+		}
+		return result, nil
+	}
+
+	receiver, err := interp.eval(node.Receiver, env)
+	if err != nil {
+		return nil, err
+	}
+	result, sendErr := receiver.Send(node.Selector, args)
+	if sendErr != nil {
+		return nil, &RuntimeError{Pos: node.Pos(), Message: sendErr.Error()}
+	}
+	return result, nil
+}
+
+// evalMatch evaluates a match expression by comparing the subject against each case.
+func (interp *Interpreter) evalMatch(node *parser.MatchExpr, env *runtime.Env) (runtime.Object, error) {
+	subject, err := interp.eval(node.Subject, env)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, mc := range node.Cases {
+		if mc.Pattern != nil {
+			pattern, err := interp.eval(mc.Pattern, env)
+			if err != nil {
+				return nil, err
+			}
+			result, sendErr := subject.Send("==", []runtime.Object{pattern})
+			if sendErr != nil {
+				return nil, &RuntimeError{Pos: node.Pos(), Message: sendErr.Error()}
+			}
+			boolResult, ok := result.(*runtime.NtBool)
+			if !ok || !boolResult.Value {
+				continue
+			}
+			return interp.execBody(mc.Body, env)
+		}
+
+		if mc.Binding != "" {
+			childEnv := runtime.NewEnv(env)
+			childEnv.Define(mc.Binding, subject, false)
+			return interp.execBody(mc.Body, childEnv)
+		}
+	}
+
+	if len(node.ElseBody) > 0 {
+		return interp.execBody(node.ElseBody, env)
+	}
+
+	return runtime.NtNilValue, nil
+}

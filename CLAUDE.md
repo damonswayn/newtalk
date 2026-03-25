@@ -1,0 +1,63 @@
+# Newtalk
+
+A Smalltalk-inspired programming language with C-family syntax, implemented in Go.
+
+## Project Structure
+
+```
+cmd/newtalk/         — CLI entry point: lexes, parses, and interprets .nt files
+internal/
+  lexer/             — Hand-written lexer producing tokens
+  parser/            — Recursive descent parser producing AST
+  interpreter/       — Tree-walk interpreter
+    interpreter.go   — Interpreter struct, Run, helpers
+    eval.go          — Expression evaluation (literals, binary/unary, messages, blocks, match)
+    exec.go          — Declaration and statement execution (classes, traits, control flow)
+    errors.go        — RuntimeError, ReturnSignal
+  runtime/           — Object model (no parser/interpreter dependency)
+    object.go        — Object interface, NtInteger, NtFloat, NtString, NtBool, NtNil, NtSymbol
+    class.go         — NtClass, NtMethod, NtInstance, NtTrait
+    block.go         — NtBlock (closures), NtBuiltinFunc
+    collection.go    — NtArray, NtDict, NtRange
+    env.go           — Scope chain with immutability tracking
+    builtins.go      — print, println
+examples/            — .nt example programs
+```
+
+## Build and Test
+
+```
+make build           — Build the project
+make test            — Run all tests
+make test.unit FILE=path — Run a specific test file
+make test.cover      — Run tests with coverage
+make fmt             — Format code
+```
+
+## Running Programs
+
+```
+go run ./cmd/newtalk/ examples/hello.nt
+```
+
+## Language Features (implemented)
+
+- Every value is an object, every operation is a message send
+- let (immutable) / var (mutable) bindings
+- Integer, float, string, boolean, nil, symbol literals
+- Arrays, dicts, ranges
+- Classes with single inheritance and trait mixins
+- class func (metaclass methods) with inherited constructors
+- doesNotUnderstand fallback for dynamic dispatch
+- Blocks (closures) with lexical scoping
+- Control flow: if/else, while, for-in, match
+- Short-circuit && and ||
+- print/println built-in functions
+
+## Conventions
+
+- Go 1.22+, no external dependencies
+- Hand-written lexer and parser (no generators)
+- Tests use standard testing package, table-driven where appropriate
+- Commit messages use Bram Moolenaar style: Problem: / Solution:
+- Mutation testing via go-mutesting (run only when explicitly requested, it is slow)
