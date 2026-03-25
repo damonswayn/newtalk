@@ -1221,6 +1221,169 @@ func TestFloatMaxWrongType(t *testing.T) {
 	}
 }
 
+// ---------------------------------------------------------------------------
+// NtString: regex methods
+// ---------------------------------------------------------------------------
+
+func TestStringMatchesRegexTrue(t *testing.T) {
+	s := NewString("hello123")
+	result, err := s.Send("matchesRegex", []Object{NewString("[0-9]+")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != true {
+		t.Error("expected matchesRegex(\"[0-9]+\") on \"hello123\" to be true")
+	}
+}
+
+func TestStringMatchesRegexFalse(t *testing.T) {
+	s := NewString("hello")
+	result, err := s.Send("matchesRegex", []Object{NewString("[0-9]+")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != false {
+		t.Error("expected matchesRegex(\"[0-9]+\") on \"hello\" to be false")
+	}
+}
+
+func TestStringFindRegex(t *testing.T) {
+	s := NewString("hello123world456")
+	result, err := s.Send("findRegex", []Object{NewString("[0-9]+")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	strResult, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if strResult.Value != "123" {
+		t.Errorf("expected %q, got %q", "123", strResult.Value)
+	}
+}
+
+func TestStringFindRegexNoMatch(t *testing.T) {
+	s := NewString("hello")
+	result, err := s.Send("findRegex", []Object{NewString("[0-9]+")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result != NtNilValue {
+		t.Errorf("expected NtNilValue, got %T (%v)", result, result)
+	}
+}
+
+func TestStringFindAllRegex(t *testing.T) {
+	s := NewString("a1b2c3")
+	result, err := s.Send("findAllRegex", []Object{NewString("[0-9]")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	arr, ok := result.(*NtArray)
+	if !ok {
+		t.Fatalf("expected *NtArray, got %T", result)
+	}
+	if len(arr.Elements) != 3 {
+		t.Fatalf("expected 3 elements, got %d", len(arr.Elements))
+	}
+
+	want := []string{"1", "2", "3"}
+	for i, w := range want {
+		str, ok := arr.Elements[i].(*NtString)
+		if !ok {
+			t.Fatalf("element %d: expected *NtString, got %T", i, arr.Elements[i])
+		}
+		if str.Value != w {
+			t.Errorf("element %d: expected %q, got %q", i, w, str.Value)
+		}
+	}
+}
+
+func TestStringFindAllRegexNoMatch(t *testing.T) {
+	s := NewString("hello")
+	result, err := s.Send("findAllRegex", []Object{NewString("[0-9]")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	arr, ok := result.(*NtArray)
+	if !ok {
+		t.Fatalf("expected *NtArray, got %T", result)
+	}
+	if len(arr.Elements) != 0 {
+		t.Errorf("expected empty array, got %d elements", len(arr.Elements))
+	}
+}
+
+func TestStringReplaceRegex(t *testing.T) {
+	s := NewString("hello world")
+	result, err := s.Send("replaceRegex", []Object{NewString("[aeiou]"), NewString("*")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	strResult, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if strResult.Value != "h*ll* w*rld" {
+		t.Errorf("expected %q, got %q", "h*ll* w*rld", strResult.Value)
+	}
+}
+
+func TestStringInvalidRegex(t *testing.T) {
+	s := NewString("test")
+
+	_, err := s.Send("matchesRegex", []Object{NewString("[invalid")})
+	if err == nil {
+		t.Fatal("expected error for invalid regex pattern, got nil")
+	}
+	if !strings.Contains(err.Error(), "invalid pattern") {
+		t.Errorf("expected 'invalid pattern' in error, got: %v", err)
+	}
+}
+
+func TestStringMatchesRegexWrongArity(t *testing.T) {
+	s := NewString("test")
+
+	_, err := s.Send("matchesRegex", nil)
+	if err == nil {
+		t.Fatal("expected error for wrong arity on matchesRegex, got nil")
+	}
+
+	_, err = s.Send("matchesRegex", []Object{NewString("a"), NewString("b")})
+	if err == nil {
+		t.Fatal("expected error for too many args on matchesRegex, got nil")
+	}
+}
+
+func TestStringReplaceRegexWrongArity(t *testing.T) {
+	s := NewString("test")
+
+	_, err := s.Send("replaceRegex", nil)
+	if err == nil {
+		t.Fatal("expected error for wrong arity on replaceRegex, got nil")
+	}
+
+	_, err = s.Send("replaceRegex", []Object{NewString("a")})
+	if err == nil {
+		t.Fatal("expected error for wrong arity (1 arg) on replaceRegex, got nil")
+	}
+}
+
 func TestAllTypesClassReturnsNil(t *testing.T) {
 	types := []Object{
 		NewInteger(1),

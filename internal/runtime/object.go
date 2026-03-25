@@ -3,6 +3,7 @@ package runtime
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -363,6 +364,75 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 			return nil, fmt.Errorf("NtString \"substring\" index out of bounds: start=%d end=%d length=%d", start, end, len(runes))
 		}
 		return NewString(string(runes[start:end])), nil
+
+	case "matchesRegex":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtString \"matchesRegex\" expects exactly 1 argument, got %d", len(args))
+		}
+		pattern, ok := args[0].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"matchesRegex\" expects *NtString pattern, got %T", args[0])
+		}
+		re, err := regexp.Compile(pattern.Value)
+		if err != nil {
+			return nil, fmt.Errorf("NtString \"matchesRegex\" invalid pattern: %v", err)
+		}
+		return NewBool(re.MatchString(n.Value)), nil
+
+	case "findRegex":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtString \"findRegex\" expects exactly 1 argument, got %d", len(args))
+		}
+		pattern, ok := args[0].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"findRegex\" expects *NtString pattern, got %T", args[0])
+		}
+		re, err := regexp.Compile(pattern.Value)
+		if err != nil {
+			return nil, fmt.Errorf("NtString \"findRegex\" invalid pattern: %v", err)
+		}
+		match := re.FindString(n.Value)
+		if match == "" {
+			return NtNilValue, nil
+		}
+		return NewString(match), nil
+
+	case "findAllRegex":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtString \"findAllRegex\" expects exactly 1 argument, got %d", len(args))
+		}
+		pattern, ok := args[0].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"findAllRegex\" expects *NtString pattern, got %T", args[0])
+		}
+		re, err := regexp.Compile(pattern.Value)
+		if err != nil {
+			return nil, fmt.Errorf("NtString \"findAllRegex\" invalid pattern: %v", err)
+		}
+		matches := re.FindAllString(n.Value, -1)
+		elements := make([]Object, len(matches))
+		for i, m := range matches {
+			elements[i] = NewString(m)
+		}
+		return NewArray(elements), nil
+
+	case "replaceRegex":
+		if len(args) != 2 {
+			return nil, fmt.Errorf("NtString \"replaceRegex\" expects exactly 2 arguments, got %d", len(args))
+		}
+		pattern, ok := args[0].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"replaceRegex\" expects *NtString pattern, got %T", args[0])
+		}
+		replacement, ok := args[1].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"replaceRegex\" expects *NtString replacement, got %T", args[1])
+		}
+		re, err := regexp.Compile(pattern.Value)
+		if err != nil {
+			return nil, fmt.Errorf("NtString \"replaceRegex\" invalid pattern: %v", err)
+		}
+		return NewString(re.ReplaceAllString(n.Value, replacement.Value)), nil
 
 	default:
 		return nil, fmt.Errorf("NtString does not understand %q", sel)
