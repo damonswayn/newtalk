@@ -1,0 +1,195 @@
+package runtime
+
+import (
+	"fmt"
+	"strings"
+)
+
+// ---------------------------------------------------------------------------
+// NtArray
+// ---------------------------------------------------------------------------
+
+// NtArray represents an ordered, mutable collection of Objects.
+type NtArray struct {
+	Elements []Object
+}
+
+// NewArray creates a new NtArray with the given elements.
+func NewArray(elements []Object) *NtArray {
+	if elements == nil {
+		elements = []Object{}
+	}
+	return &NtArray{Elements: elements}
+}
+
+func (a *NtArray) Send(sel string, args []Object) (Object, error) {
+	switch sel {
+	case "at":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtArray \"at\" expects exactly 1 argument, got %d", len(args))
+		}
+		idx, ok := args[0].(*NtInteger)
+		if !ok {
+			return nil, fmt.Errorf("NtArray \"at\" expects *NtInteger index, got %T", args[0])
+		}
+		if idx.Value < 0 || idx.Value >= int64(len(a.Elements)) {
+			return nil, fmt.Errorf("NtArray index %d out of bounds (length %d)", idx.Value, len(a.Elements))
+		}
+		return a.Elements[idx.Value], nil
+
+	case "length":
+		return NewInteger(int64(len(a.Elements))), nil
+
+	case "push":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtArray \"push\" expects exactly 1 argument, got %d", len(args))
+		}
+		a.Elements = append(a.Elements, args[0])
+		return a, nil
+
+	case "each":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtArray \"each\" expects exactly 1 argument, got %d", len(args))
+		}
+		blk, ok := args[0].(*NtBlock)
+		if !ok {
+			return nil, fmt.Errorf("NtArray \"each\" expects *NtBlock argument, got %T", args[0])
+		}
+		for _, el := range a.Elements {
+			_, err := blk.Send("call", []Object{el})
+			if err != nil {
+				return nil, err
+			}
+		}
+		return NtNilValue, nil
+
+	default:
+		return nil, fmt.Errorf("NtArray does not understand %q", sel)
+	}
+}
+
+func (a *NtArray) Class() *NtClass { return nil }
+
+func (a *NtArray) String() string {
+	if len(a.Elements) == 0 {
+		return "[]"
+	}
+	parts := make([]string, len(a.Elements))
+	for i, el := range a.Elements {
+		parts[i] = el.String()
+	}
+	return "[" + strings.Join(parts, ", ") + "]"
+}
+
+// ---------------------------------------------------------------------------
+// NtDict
+// ---------------------------------------------------------------------------
+
+// NtDictEntry is a key-value pair stored in an NtDict.
+type NtDictEntry struct {
+	Key   Object
+	Value Object
+}
+
+// NtDict represents an ordered dictionary of key-value pairs.
+type NtDict struct {
+	Entries []NtDictEntry
+}
+
+// NewDict creates a new NtDict with the given entries.
+func NewDict(entries []NtDictEntry) *NtDict {
+	if entries == nil {
+		entries = []NtDictEntry{}
+	}
+	return &NtDict{Entries: entries}
+}
+
+func (d *NtDict) Send(sel string, args []Object) (Object, error) {
+	switch sel {
+	case "at":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtDict \"at\" expects exactly 1 argument, got %d", len(args))
+		}
+		key := args[0]
+		for _, entry := range d.Entries {
+			eqResult, err := key.Send("==", []Object{entry.Key})
+			if err != nil {
+				return nil, fmt.Errorf("NtDict \"at\" key comparison failed: %v", err)
+			}
+			boolVal, ok := eqResult.(*NtBool)
+			if !ok {
+				return nil, fmt.Errorf("NtDict \"at\" key comparison did not return *NtBool, got %T", eqResult)
+			}
+			if boolVal.Value {
+				return entry.Value, nil
+			}
+		}
+		return NtNilValue, nil
+
+	case "length":
+		return NewInteger(int64(len(d.Entries))), nil
+
+	default:
+		return nil, fmt.Errorf("NtDict does not understand %q", sel)
+	}
+}
+
+func (d *NtDict) Class() *NtClass { return nil }
+
+func (d *NtDict) String() string {
+	if len(d.Entries) == 0 {
+		return "#{}"
+	}
+	parts := make([]string, len(d.Entries))
+	for i, entry := range d.Entries {
+		parts[i] = entry.Key.String() + ": " + entry.Value.String()
+	}
+	return "#{" + strings.Join(parts, ", ") + "}"
+}
+
+// ---------------------------------------------------------------------------
+// NtRange
+// ---------------------------------------------------------------------------
+
+// NtRange represents an exclusive range of integers [Start, End).
+type NtRange struct {
+	Start int64
+	End   int64
+}
+
+// NewRange creates a new NtRange from start (inclusive) to end (exclusive).
+func NewRange(start, end int64) *NtRange {
+	return &NtRange{Start: start, End: end}
+}
+
+func (r *NtRange) Send(sel string, args []Object) (Object, error) {
+	switch sel {
+	case "each":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtRange \"each\" expects exactly 1 argument, got %d", len(args))
+		}
+		blk, ok := args[0].(*NtBlock)
+		if !ok {
+			return nil, fmt.Errorf("NtRange \"each\" expects *NtBlock argument, got %T", args[0])
+		}
+		for i := r.Start; i < r.End; i++ {
+			_, err := blk.Send("call", []Object{NewInteger(i)})
+			if err != nil {
+				return nil, err
+			}
+		}
+		return NtNilValue, nil
+
+	case "length":
+		return NewInteger(r.End - r.Start), nil
+
+	default:
+		return nil, fmt.Errorf("NtRange does not understand %q", sel)
+	}
+}
+
+func (r *NtRange) Class() *NtClass { return nil }
+
+func (r *NtRange) String() string {
+	return fmt.Sprintf("%d..%d", r.Start, r.End)
+}
