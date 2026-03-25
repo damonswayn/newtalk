@@ -1110,3 +1110,75 @@ func TestEvalArrayFirstEmpty(t *testing.T) {
 func TestEvalArrayLastEmpty(t *testing.T) {
 	assertNil(t, evalProgram(t, "let _r = [].last"))
 }
+
+// ---------------------------------------------------------------------------
+// Integer abs/min/max
+// ---------------------------------------------------------------------------
+
+func TestEvalIntegerAbs(t *testing.T) {
+	assertInt(t, evalProgram(t, "let x = -5\nlet _r = x.abs"), 5)
+}
+
+func TestEvalIntegerAbsPositive(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = 5.abs"), 5)
+}
+
+func TestEvalIntegerMin(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = 3.min(7)"), 3)
+}
+
+func TestEvalIntegerMax(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = 3.max(7)"), 7)
+}
+
+// ---------------------------------------------------------------------------
+// Float abs/min/max
+// ---------------------------------------------------------------------------
+
+func TestEvalFloatAbs(t *testing.T) {
+	assertFloat(t, evalProgram(t, "let x = -3.14\nlet _r = x.abs"), 3.14)
+}
+
+func TestEvalFloatMin(t *testing.T) {
+	assertFloat(t, evalProgram(t, "let _r = 1.5.min(2.5)"), 1.5)
+}
+
+func TestEvalFloatMax(t *testing.T) {
+	assertFloat(t, evalProgram(t, "let _r = 1.5.max(2.5)"), 2.5)
+}
+
+// ---------------------------------------------------------------------------
+// Math module
+// ---------------------------------------------------------------------------
+
+func TestEvalMathPi(t *testing.T) {
+	assertFloat(t, evalProgram(t, "let _r = Math.pi"), 3.141592653589793)
+}
+
+func TestEvalMathE(t *testing.T) {
+	assertFloat(t, evalProgram(t, "let _r = Math.e"), 2.718281828459045)
+}
+
+func TestEvalMathFloor(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = Math.floor(3.7)"), 3)
+}
+
+func TestEvalMathCeil(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = Math.ceil(3.2)"), 4)
+}
+
+func TestEvalMathRound(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = Math.round(3.5)"), 4)
+}
+
+func TestEvalMathRoundDown(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = Math.round(3.4)"), 3)
+}
+
+func TestEvalMathFloorNegative(t *testing.T) {
+	assertInt(t, evalProgram(t, "let x = -3.2\nlet _r = Math.floor(x)"), -4)
+}
+
+func TestEvalMathCeilNegative(t *testing.T) {
+	assertInt(t, evalProgram(t, "let x = -3.8\nlet _r = Math.ceil(x)"), -3)
+}
