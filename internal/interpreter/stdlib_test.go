@@ -52,12 +52,11 @@ func TestStdlibFloatMethodsRegistered(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Verify that the Go-hardcoded implementations still take precedence.
-// These call the methods through the normal Send path, which hits the
-// hardcoded switch before falling through to the class method table.
+// Verify stdlib methods work end-to-end through the interpreter pipeline.
+// These methods are defined in stdlib.nt and served via class method tables.
 // ---------------------------------------------------------------------------
 
-func TestStdlibGoImplementationTakesPrecedence(t *testing.T) {
+func TestStdlibMethodsEndToEnd(t *testing.T) {
 	t.Run("Array.map", func(t *testing.T) {
 		assertInt(t, evalProgram(t, `
 			let _r = [1, 2, 3].map({ |x| x * 10 }).at(1)
@@ -163,4 +162,21 @@ func TestStdlibArrayLastEmpty(t *testing.T) {
 	assertNil(t, evalProgram(t, `
 		let _r = [].last
 	`))
+}
+
+func TestStdlibChainedOperations(t *testing.T) {
+	// Chain map → filter → reduce, all served from stdlib.nt
+	assertInt(t, evalProgram(t, `
+		let _r = [1, 2, 3, 4, 5]
+			.map({ |x| x * 2 })
+			.filter({ |x| x > 4 })
+			.reduce(0, { |acc, x| acc + x })
+	`), 24) // [2,4,6,8,10] → [6,8,10] → 24
+}
+
+func TestStdlibIntegerAbsChain(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		var x = -10
+		let _r = x.abs.min(5)
+	`), 5) // abs(-10) = 10, min(10, 5) = 5
 }
