@@ -1,6 +1,9 @@
 package runtime
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+)
 
 // Object is the interface that all Newtalk runtime values implement.
 type Object interface {
@@ -14,18 +17,101 @@ type NtClass struct {
 	Name string
 }
 
-// NtInteger is a minimal integer object. Stub for now; replaced in Task 2.
+// ---------------------------------------------------------------------------
+// NtInteger
+// ---------------------------------------------------------------------------
+
+// NtInteger represents an integer value in the Newtalk runtime.
 type NtInteger struct {
 	Value int64
 }
 
 func (n *NtInteger) Send(sel string, args []Object) (Object, error) {
-	return nil, fmt.Errorf("NtInteger does not yet handle selector %q", sel)
+	switch sel {
+	case "+", "-", "*", "/", "%":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtInteger %q expects exactly 1 argument, got %d", sel, len(args))
+		}
+		other, ok := args[0].(*NtInteger)
+		if !ok {
+			return nil, fmt.Errorf("NtInteger %q expects *NtInteger argument, got %T", sel, args[0])
+		}
+		return n.arithmetic(sel, other)
+
+	case "==", "!=":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtInteger %q expects exactly 1 argument, got %d", sel, len(args))
+		}
+		other, ok := args[0].(*NtInteger)
+		if !ok {
+			// Cross-type equality: not equal by definition.
+			if sel == "==" {
+				return NtFalse, nil
+			}
+			return NtTrue, nil
+		}
+		if sel == "==" {
+			return NewBool(n.Value == other.Value), nil
+		}
+		return NewBool(n.Value != other.Value), nil
+
+	case "<", ">", "<=", ">=":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtInteger %q expects exactly 1 argument, got %d", sel, len(args))
+		}
+		other, ok := args[0].(*NtInteger)
+		if !ok {
+			return nil, fmt.Errorf("NtInteger %q expects *NtInteger argument, got %T", sel, args[0])
+		}
+		return n.compare(sel, other)
+
+	case "sqrt":
+		return NewFloat(math.Sqrt(float64(n.Value))), nil
+
+	default:
+		return nil, fmt.Errorf("NtInteger does not understand %q", sel)
+	}
 }
 
-func (n *NtInteger) Class() *NtClass {
-	return nil
+func (n *NtInteger) arithmetic(sel string, other *NtInteger) (Object, error) {
+	switch sel {
+	case "+":
+		return NewInteger(n.Value + other.Value), nil
+	case "-":
+		return NewInteger(n.Value - other.Value), nil
+	case "*":
+		return NewInteger(n.Value * other.Value), nil
+	case "/":
+		if other.Value == 0 {
+			return nil, fmt.Errorf("NtInteger division by zero")
+		}
+		return NewInteger(n.Value / other.Value), nil
+	case "%":
+		if other.Value == 0 {
+			return nil, fmt.Errorf("NtInteger modulo by zero")
+		}
+		return NewInteger(n.Value % other.Value), nil
+	default:
+		return nil, fmt.Errorf("NtInteger does not understand %q", sel)
+	}
 }
+
+func (n *NtInteger) compare(sel string, other *NtInteger) (Object, error) {
+	switch sel {
+	case "<":
+		return NewBool(n.Value < other.Value), nil
+	case ">":
+		return NewBool(n.Value > other.Value), nil
+	case "<=":
+		return NewBool(n.Value <= other.Value), nil
+	case ">=":
+		return NewBool(n.Value >= other.Value), nil
+	default:
+		return nil, fmt.Errorf("NtInteger does not understand %q", sel)
+	}
+}
+
+func (n *NtInteger) Class() *NtClass { return nil }
 
 func (n *NtInteger) String() string {
 	return fmt.Sprintf("%d", n.Value)
@@ -34,4 +120,313 @@ func (n *NtInteger) String() string {
 // NewInteger creates a new NtInteger with the given value.
 func NewInteger(v int64) *NtInteger {
 	return &NtInteger{Value: v}
+}
+
+// ---------------------------------------------------------------------------
+// NtFloat
+// ---------------------------------------------------------------------------
+
+// NtFloat represents a floating-point value in the Newtalk runtime.
+type NtFloat struct {
+	Value float64
+}
+
+func (n *NtFloat) Send(sel string, args []Object) (Object, error) {
+	switch sel {
+	case "+", "-", "*", "/":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtFloat %q expects exactly 1 argument, got %d", sel, len(args))
+		}
+		other, ok := args[0].(*NtFloat)
+		if !ok {
+			return nil, fmt.Errorf("NtFloat %q expects *NtFloat argument, got %T", sel, args[0])
+		}
+		return n.arithmetic(sel, other)
+
+	case "==", "!=":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtFloat %q expects exactly 1 argument, got %d", sel, len(args))
+		}
+		other, ok := args[0].(*NtFloat)
+		if !ok {
+			if sel == "==" {
+				return NtFalse, nil
+			}
+			return NtTrue, nil
+		}
+		if sel == "==" {
+			return NewBool(n.Value == other.Value), nil
+		}
+		return NewBool(n.Value != other.Value), nil
+
+	case "<", ">", "<=", ">=":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtFloat %q expects exactly 1 argument, got %d", sel, len(args))
+		}
+		other, ok := args[0].(*NtFloat)
+		if !ok {
+			return nil, fmt.Errorf("NtFloat %q expects *NtFloat argument, got %T", sel, args[0])
+		}
+		return n.compare(sel, other)
+
+	case "sqrt":
+		return NewFloat(math.Sqrt(n.Value)), nil
+
+	default:
+		return nil, fmt.Errorf("NtFloat does not understand %q", sel)
+	}
+}
+
+func (n *NtFloat) arithmetic(sel string, other *NtFloat) (Object, error) {
+	switch sel {
+	case "+":
+		return NewFloat(n.Value + other.Value), nil
+	case "-":
+		return NewFloat(n.Value - other.Value), nil
+	case "*":
+		return NewFloat(n.Value * other.Value), nil
+	case "/":
+		if other.Value == 0 {
+			return nil, fmt.Errorf("NtFloat division by zero")
+		}
+		return NewFloat(n.Value / other.Value), nil
+	default:
+		return nil, fmt.Errorf("NtFloat does not understand %q", sel)
+	}
+}
+
+func (n *NtFloat) compare(sel string, other *NtFloat) (Object, error) {
+	switch sel {
+	case "<":
+		return NewBool(n.Value < other.Value), nil
+	case ">":
+		return NewBool(n.Value > other.Value), nil
+	case "<=":
+		return NewBool(n.Value <= other.Value), nil
+	case ">=":
+		return NewBool(n.Value >= other.Value), nil
+	default:
+		return nil, fmt.Errorf("NtFloat does not understand %q", sel)
+	}
+}
+
+func (n *NtFloat) Class() *NtClass { return nil }
+
+func (n *NtFloat) String() string {
+	return fmt.Sprintf("%g", n.Value)
+}
+
+// NewFloat creates a new NtFloat with the given value.
+func NewFloat(v float64) *NtFloat {
+	return &NtFloat{Value: v}
+}
+
+// ---------------------------------------------------------------------------
+// NtString
+// ---------------------------------------------------------------------------
+
+// NtString represents a string value in the Newtalk runtime.
+type NtString struct {
+	Value string
+}
+
+func (n *NtString) Send(sel string, args []Object) (Object, error) {
+	switch sel {
+	case "++":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtString \"++\" expects exactly 1 argument, got %d", len(args))
+		}
+		return NewString(n.Value + args[0].String()), nil
+
+	case "length":
+		return NewInteger(int64(len(n.Value))), nil
+
+	case "==", "!=":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtString %q expects exactly 1 argument, got %d", sel, len(args))
+		}
+		other, ok := args[0].(*NtString)
+		if !ok {
+			if sel == "==" {
+				return NtFalse, nil
+			}
+			return NtTrue, nil
+		}
+		if sel == "==" {
+			return NewBool(n.Value == other.Value), nil
+		}
+		return NewBool(n.Value != other.Value), nil
+
+	default:
+		return nil, fmt.Errorf("NtString does not understand %q", sel)
+	}
+}
+
+func (n *NtString) Class() *NtClass { return nil }
+
+func (n *NtString) String() string {
+	return n.Value
+}
+
+// NewString creates a new NtString with the given value.
+func NewString(v string) *NtString {
+	return &NtString{Value: v}
+}
+
+// ---------------------------------------------------------------------------
+// NtBool
+// ---------------------------------------------------------------------------
+
+// NtTrue and NtFalse are the singleton boolean values.
+var (
+	NtTrue  = &NtBool{Value: true}
+	NtFalse = &NtBool{Value: false}
+)
+
+// NtBool represents a boolean value in the Newtalk runtime.
+type NtBool struct {
+	Value bool
+}
+
+func (n *NtBool) Send(sel string, args []Object) (Object, error) {
+	switch sel {
+	case "!":
+		return NewBool(!n.Value), nil
+
+	case "&&":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtBool \"&&\" expects exactly 1 argument, got %d", len(args))
+		}
+		other, ok := args[0].(*NtBool)
+		if !ok {
+			return nil, fmt.Errorf("NtBool \"&&\" expects *NtBool argument, got %T", args[0])
+		}
+		return NewBool(n.Value && other.Value), nil
+
+	case "||":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtBool \"||\" expects exactly 1 argument, got %d", len(args))
+		}
+		other, ok := args[0].(*NtBool)
+		if !ok {
+			return nil, fmt.Errorf("NtBool \"||\" expects *NtBool argument, got %T", args[0])
+		}
+		return NewBool(n.Value || other.Value), nil
+
+	case "==", "!=":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtBool %q expects exactly 1 argument, got %d", sel, len(args))
+		}
+		other, ok := args[0].(*NtBool)
+		if !ok {
+			if sel == "==" {
+				return NtFalse, nil
+			}
+			return NtTrue, nil
+		}
+		if sel == "==" {
+			return NewBool(n.Value == other.Value), nil
+		}
+		return NewBool(n.Value != other.Value), nil
+
+	default:
+		return nil, fmt.Errorf("NtBool does not understand %q", sel)
+	}
+}
+
+func (n *NtBool) Class() *NtClass { return nil }
+
+func (n *NtBool) String() string {
+	if n.Value {
+		return "true"
+	}
+	return "false"
+}
+
+// NewBool returns the appropriate singleton boolean value.
+func NewBool(b bool) *NtBool {
+	if b {
+		return NtTrue
+	}
+	return NtFalse
+}
+
+// ---------------------------------------------------------------------------
+// NtNil
+// ---------------------------------------------------------------------------
+
+// NtNilValue is the singleton nil value.
+var NtNilValue = &NtNil{}
+
+// NtNil represents the nil value in the Newtalk runtime.
+type NtNil struct{}
+
+func (n *NtNil) Send(sel string, args []Object) (Object, error) {
+	switch sel {
+	case "==":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtNil \"==\" expects exactly 1 argument, got %d", len(args))
+		}
+		_, ok := args[0].(*NtNil)
+		return NewBool(ok), nil
+
+	case "!=":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtNil \"!=\" expects exactly 1 argument, got %d", len(args))
+		}
+		_, ok := args[0].(*NtNil)
+		return NewBool(!ok), nil
+
+	default:
+		return nil, fmt.Errorf("NtNil does not understand %q", sel)
+	}
+}
+
+func (n *NtNil) Class() *NtClass { return nil }
+
+func (n *NtNil) String() string {
+	return "nil"
+}
+
+// ---------------------------------------------------------------------------
+// NtSymbol
+// ---------------------------------------------------------------------------
+
+// NtSymbol represents a symbolic name in the Newtalk runtime.
+type NtSymbol struct {
+	Name string
+}
+
+func (n *NtSymbol) Send(sel string, args []Object) (Object, error) {
+	switch sel {
+	case "==", "!=":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtSymbol %q expects exactly 1 argument, got %d", sel, len(args))
+		}
+		other, ok := args[0].(*NtSymbol)
+		if !ok {
+			if sel == "==" {
+				return NtFalse, nil
+			}
+			return NtTrue, nil
+		}
+		if sel == "==" {
+			return NewBool(n.Name == other.Name), nil
+		}
+		return NewBool(n.Name != other.Name), nil
+
+	default:
+		return nil, fmt.Errorf("NtSymbol does not understand %q", sel)
+	}
+}
+
+func (n *NtSymbol) Class() *NtClass { return nil }
+
+func (n *NtSymbol) String() string {
+	return ":" + n.Name
+}
+
+// NewSymbol creates a new NtSymbol with the given name.
+func NewSymbol(name string) *NtSymbol {
+	return &NtSymbol{Name: name}
 }

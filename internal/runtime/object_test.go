@@ -1,0 +1,715 @@
+package runtime
+
+import (
+	"math"
+	"strings"
+	"testing"
+)
+
+func TestIntegerArithmetic(t *testing.T) {
+	tests := []struct {
+		name     string
+		left     int64
+		selector string
+		right    int64
+		want     int64
+	}{
+		{"addition", 10, "+", 3, 13},
+		{"subtraction", 10, "-", 3, 7},
+		{"multiplication", 4, "*", 5, 20},
+		{"division", 20, "/", 4, 5},
+		{"modulo", 10, "%", 3, 1},
+		{"add negative", 5, "+", -3, 2},
+		{"multiply by zero", 99, "*", 0, 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			left := NewInteger(tt.left)
+			right := NewInteger(tt.right)
+
+			result, err := left.Send(tt.selector, []Object{right})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			intResult, ok := result.(*NtInteger)
+			if !ok {
+				t.Fatalf("expected *NtInteger, got %T", result)
+			}
+			if intResult.Value != tt.want {
+				t.Errorf("expected %d, got %d", tt.want, intResult.Value)
+			}
+		})
+	}
+}
+
+func TestIntegerDivisionByZero(t *testing.T) {
+	left := NewInteger(10)
+	right := NewInteger(0)
+
+	_, err := left.Send("/", []Object{right})
+	if err == nil {
+		t.Fatal("expected error for division by zero, got nil")
+	}
+}
+
+func TestIntegerModuloByZero(t *testing.T) {
+	left := NewInteger(10)
+	right := NewInteger(0)
+
+	_, err := left.Send("%", []Object{right})
+	if err == nil {
+		t.Fatal("expected error for modulo by zero, got nil")
+	}
+}
+
+func TestIntegerComparison(t *testing.T) {
+	tests := []struct {
+		name     string
+		left     int64
+		selector string
+		right    int64
+		want     bool
+	}{
+		{"equal true", 5, "==", 5, true},
+		{"equal false", 5, "==", 6, false},
+		{"not equal true", 5, "!=", 6, true},
+		{"not equal false", 5, "!=", 5, false},
+		{"less than true", 3, "<", 5, true},
+		{"less than false", 5, "<", 3, false},
+		{"less than equal", 5, "<", 5, false},
+		{"greater than true", 5, ">", 3, true},
+		{"greater than false", 3, ">", 5, false},
+		{"greater than equal", 5, ">", 5, false},
+		{"less or equal true", 5, "<=", 5, true},
+		{"less or equal less", 3, "<=", 5, true},
+		{"less or equal false", 6, "<=", 5, false},
+		{"greater or equal true", 5, ">=", 5, true},
+		{"greater or equal greater", 6, ">=", 5, true},
+		{"greater or equal false", 3, ">=", 5, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			left := NewInteger(tt.left)
+			right := NewInteger(tt.right)
+
+			result, err := left.Send(tt.selector, []Object{right})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			boolResult, ok := result.(*NtBool)
+			if !ok {
+				t.Fatalf("expected *NtBool, got %T", result)
+			}
+			if boolResult.Value != tt.want {
+				t.Errorf("expected %v, got %v", tt.want, boolResult.Value)
+			}
+		})
+	}
+}
+
+func TestIntegerSqrt(t *testing.T) {
+	n := NewInteger(9)
+
+	result, err := n.Send("sqrt", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	floatResult, ok := result.(*NtFloat)
+	if !ok {
+		t.Fatalf("expected *NtFloat, got %T", result)
+	}
+	if floatResult.Value != 3.0 {
+		t.Errorf("expected 3.0, got %f", floatResult.Value)
+	}
+}
+
+func TestIntegerUnknownMessage(t *testing.T) {
+	n := NewInteger(1)
+
+	_, err := n.Send("bogus", nil)
+	if err == nil {
+		t.Fatal("expected error for unknown message, got nil")
+	}
+	if !strings.Contains(err.Error(), "does not understand") {
+		t.Errorf("expected 'does not understand' in error, got: %v", err)
+	}
+	if !strings.Contains(err.Error(), "bogus") {
+		t.Errorf("expected 'bogus' in error, got: %v", err)
+	}
+}
+
+func TestIntegerEqualityWithNil(t *testing.T) {
+	n := NewInteger(1)
+
+	result, err := n.Send("==", []Object{NtNilValue})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != false {
+		t.Error("expected 1 == nil to be false")
+	}
+}
+
+func TestIntegerNotEqualWithNil(t *testing.T) {
+	n := NewInteger(1)
+
+	result, err := n.Send("!=", []Object{NtNilValue})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != true {
+		t.Error("expected 1 != nil to be true")
+	}
+}
+
+func TestIntegerArithmeticTypeMismatch(t *testing.T) {
+	n := NewInteger(1)
+
+	_, err := n.Send("+", []Object{NewString("oops")})
+	if err == nil {
+		t.Fatal("expected error for type mismatch, got nil")
+	}
+}
+
+func TestIntegerArithmeticWrongArgCount(t *testing.T) {
+	n := NewInteger(1)
+
+	_, err := n.Send("+", nil)
+	if err == nil {
+		t.Fatal("expected error for wrong arg count, got nil")
+	}
+
+	_, err = n.Send("+", []Object{NewInteger(1), NewInteger(2)})
+	if err == nil {
+		t.Fatal("expected error for too many args, got nil")
+	}
+}
+
+func TestFloatArithmetic(t *testing.T) {
+	tests := []struct {
+		name     string
+		left     float64
+		selector string
+		right    float64
+		want     float64
+	}{
+		{"addition", 1.5, "+", 2.5, 4.0},
+		{"subtraction", 10.0, "-", 3.5, 6.5},
+		{"multiplication", 2.5, "*", 4.0, 10.0},
+		{"division", 10.0, "/", 4.0, 2.5},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			left := NewFloat(tt.left)
+			right := NewFloat(tt.right)
+
+			result, err := left.Send(tt.selector, []Object{right})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			floatResult, ok := result.(*NtFloat)
+			if !ok {
+				t.Fatalf("expected *NtFloat, got %T", result)
+			}
+			if floatResult.Value != tt.want {
+				t.Errorf("expected %f, got %f", tt.want, floatResult.Value)
+			}
+		})
+	}
+}
+
+func TestFloatDivisionByZero(t *testing.T) {
+	left := NewFloat(10.0)
+	right := NewFloat(0.0)
+
+	_, err := left.Send("/", []Object{right})
+	if err == nil {
+		t.Fatal("expected error for division by zero, got nil")
+	}
+}
+
+func TestFloatComparison(t *testing.T) {
+	tests := []struct {
+		name     string
+		left     float64
+		selector string
+		right    float64
+		want     bool
+	}{
+		{"equal true", 3.14, "==", 3.14, true},
+		{"equal false", 3.14, "==", 2.71, false},
+		{"not equal true", 3.14, "!=", 2.71, true},
+		{"not equal false", 3.14, "!=", 3.14, false},
+		{"less than true", 1.0, "<", 2.0, true},
+		{"less than false", 2.0, "<", 1.0, false},
+		{"greater than true", 2.0, ">", 1.0, true},
+		{"greater than false", 1.0, ">", 2.0, false},
+		{"less or equal true", 1.0, "<=", 1.0, true},
+		{"less or equal false", 2.0, "<=", 1.0, false},
+		{"greater or equal true", 1.0, ">=", 1.0, true},
+		{"greater or equal false", 1.0, ">=", 2.0, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			left := NewFloat(tt.left)
+			right := NewFloat(tt.right)
+
+			result, err := left.Send(tt.selector, []Object{right})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			boolResult, ok := result.(*NtBool)
+			if !ok {
+				t.Fatalf("expected *NtBool, got %T", result)
+			}
+			if boolResult.Value != tt.want {
+				t.Errorf("expected %v, got %v", tt.want, boolResult.Value)
+			}
+		})
+	}
+}
+
+func TestFloatSqrt(t *testing.T) {
+	n := NewFloat(2.0)
+
+	result, err := n.Send("sqrt", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	floatResult, ok := result.(*NtFloat)
+	if !ok {
+		t.Fatalf("expected *NtFloat, got %T", result)
+	}
+
+	expected := math.Sqrt(2.0)
+	if floatResult.Value != expected {
+		t.Errorf("expected %f, got %f", expected, floatResult.Value)
+	}
+}
+
+func TestFloatEqualityCrossType(t *testing.T) {
+	f := NewFloat(1.0)
+
+	result, err := f.Send("==", []Object{NewInteger(1)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != false {
+		t.Error("expected cross-type equality to be false")
+	}
+}
+
+func TestStringConcat(t *testing.T) {
+	left := NewString("hello")
+	right := NewString(" world")
+
+	result, err := left.Send("++", []Object{right})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	strResult, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if strResult.Value != "hello world" {
+		t.Errorf("expected %q, got %q", "hello world", strResult.Value)
+	}
+}
+
+func TestStringConcatMixedType(t *testing.T) {
+	left := NewString("x=")
+	right := NewInteger(42)
+
+	result, err := left.Send("++", []Object{right})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	strResult, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if strResult.Value != "x=42" {
+		t.Errorf("expected %q, got %q", "x=42", strResult.Value)
+	}
+}
+
+func TestStringLength(t *testing.T) {
+	s := NewString("hello")
+
+	result, err := s.Send("length", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	intResult, ok := result.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", result)
+	}
+	if intResult.Value != 5 {
+		t.Errorf("expected 5, got %d", intResult.Value)
+	}
+}
+
+func TestStringEquality(t *testing.T) {
+	a1 := NewString("a")
+	a2 := NewString("a")
+	b := NewString("b")
+
+	result, err := a1.Send("==", []Object{a2})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != true {
+		t.Error("expected \"a\" == \"a\" to be true")
+	}
+
+	result, err = a1.Send("==", []Object{b})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok = result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != false {
+		t.Error("expected \"a\" == \"b\" to be false")
+	}
+}
+
+func TestStringNotEqual(t *testing.T) {
+	a := NewString("a")
+	b := NewString("b")
+
+	result, err := a.Send("!=", []Object{b})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != true {
+		t.Error("expected \"a\" != \"b\" to be true")
+	}
+}
+
+func TestBoolNot(t *testing.T) {
+	result, err := NtTrue.Send("!", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != false {
+		t.Error("expected !true to be false")
+	}
+
+	result, err = NtFalse.Send("!", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok = result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != true {
+		t.Error("expected !false to be true")
+	}
+}
+
+func TestBoolAnd(t *testing.T) {
+	result, err := NtTrue.Send("&&", []Object{NtFalse})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != false {
+		t.Error("expected true && false to be false")
+	}
+
+	result, err = NtTrue.Send("&&", []Object{NtTrue})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok = result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != true {
+		t.Error("expected true && true to be true")
+	}
+}
+
+func TestBoolOr(t *testing.T) {
+	result, err := NtFalse.Send("||", []Object{NtTrue})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != true {
+		t.Error("expected false || true to be true")
+	}
+
+	result, err = NtFalse.Send("||", []Object{NtFalse})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok = result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != false {
+		t.Error("expected false || false to be false")
+	}
+}
+
+func TestBoolEquality(t *testing.T) {
+	result, err := NtTrue.Send("==", []Object{NtTrue})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != true {
+		t.Error("expected true == true to be true")
+	}
+
+	result, err = NtTrue.Send("!=", []Object{NtFalse})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok = result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != true {
+		t.Error("expected true != false to be true")
+	}
+}
+
+func TestBoolSingletons(t *testing.T) {
+	if NewBool(true) != NtTrue {
+		t.Error("NewBool(true) should return NtTrue singleton")
+	}
+	if NewBool(false) != NtFalse {
+		t.Error("NewBool(false) should return NtFalse singleton")
+	}
+}
+
+func TestNilEquality(t *testing.T) {
+	result, err := NtNilValue.Send("==", []Object{NtNilValue})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != true {
+		t.Error("expected nil == nil to be true")
+	}
+
+	result, err = NtNilValue.Send("==", []Object{NewInteger(1)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok = result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != false {
+		t.Error("expected nil == 1 to be false")
+	}
+}
+
+func TestNilNotEqual(t *testing.T) {
+	result, err := NtNilValue.Send("!=", []Object{NewInteger(1)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != true {
+		t.Error("expected nil != 1 to be true")
+	}
+
+	result, err = NtNilValue.Send("!=", []Object{NtNilValue})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok = result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != false {
+		t.Error("expected nil != nil to be false")
+	}
+}
+
+func TestSymbolEquality(t *testing.T) {
+	foo1 := NewSymbol("foo")
+	foo2 := NewSymbol("foo")
+	bar := NewSymbol("bar")
+
+	result, err := foo1.Send("==", []Object{foo2})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != true {
+		t.Error("expected :foo == :foo to be true")
+	}
+
+	result, err = foo1.Send("==", []Object{bar})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok = result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != false {
+		t.Error("expected :foo == :bar to be false")
+	}
+}
+
+func TestSymbolNotEqual(t *testing.T) {
+	foo := NewSymbol("foo")
+	bar := NewSymbol("bar")
+
+	result, err := foo.Send("!=", []Object{bar})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != true {
+		t.Error("expected :foo != :bar to be true")
+	}
+}
+
+func TestStringOutput(t *testing.T) {
+	tests := []struct {
+		name string
+		obj  Object
+		want string
+	}{
+		{"integer", NewInteger(42), "42"},
+		{"negative integer", NewInteger(-7), "-7"},
+		{"float", NewFloat(3.14), "3.14"},
+		{"string", NewString("hello"), "hello"},
+		{"bool true", NtTrue, "true"},
+		{"bool false", NtFalse, "false"},
+		{"nil", NtNilValue, "nil"},
+		{"symbol", NewSymbol("foo"), ":foo"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.obj.String()
+			if got != tt.want {
+				t.Errorf("expected %q, got %q", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestNilUnknownMessage(t *testing.T) {
+	_, err := NtNilValue.Send("bogus", nil)
+	if err == nil {
+		t.Fatal("expected error for unknown message on nil, got nil")
+	}
+}
+
+func TestSymbolUnknownMessage(t *testing.T) {
+	_, err := NewSymbol("foo").Send("bogus", nil)
+	if err == nil {
+		t.Fatal("expected error for unknown message on symbol, got nil")
+	}
+}
+
+func TestFloatUnknownMessage(t *testing.T) {
+	_, err := NewFloat(1.0).Send("bogus", nil)
+	if err == nil {
+		t.Fatal("expected error for unknown message on float, got nil")
+	}
+}
+
+func TestStringUnknownMessage(t *testing.T) {
+	_, err := NewString("hello").Send("bogus", nil)
+	if err == nil {
+		t.Fatal("expected error for unknown message on string, got nil")
+	}
+}
+
+func TestBoolUnknownMessage(t *testing.T) {
+	_, err := NtTrue.Send("bogus", nil)
+	if err == nil {
+		t.Fatal("expected error for unknown message on bool, got nil")
+	}
+}
+
+func TestAllTypesClassReturnsNil(t *testing.T) {
+	types := []Object{
+		NewInteger(1),
+		NewFloat(1.0),
+		NewString("x"),
+		NtTrue,
+		NtNilValue,
+		NewSymbol("x"),
+	}
+
+	for _, obj := range types {
+		if obj.Class() != nil {
+			t.Errorf("expected Class() to return nil for %T, got %v", obj, obj.Class())
+		}
+	}
+}
