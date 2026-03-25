@@ -3,6 +3,7 @@ package runtime
 import (
 	"fmt"
 	"math"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -252,6 +253,60 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 			return NewBool(n.Value == other.Value), nil
 		}
 		return NewBool(n.Value != other.Value), nil
+
+	case "split":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtString \"split\" expects exactly 1 argument, got %d", len(args))
+		}
+		sep, ok := args[0].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"split\" expects *NtString separator, got %T", args[0])
+		}
+		parts := strings.Split(n.Value, sep.Value)
+		elements := make([]Object, len(parts))
+		for i, p := range parts {
+			elements[i] = NewString(p)
+		}
+		return NewArray(elements), nil
+
+	case "contains":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtString \"contains\" expects exactly 1 argument, got %d", len(args))
+		}
+		substr, ok := args[0].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"contains\" expects *NtString argument, got %T", args[0])
+		}
+		return NewBool(strings.Contains(n.Value, substr.Value)), nil
+
+	case "trim":
+		return NewString(strings.TrimSpace(n.Value)), nil
+
+	case "toUpper":
+		return NewString(strings.ToUpper(n.Value)), nil
+
+	case "toLower":
+		return NewString(strings.ToLower(n.Value)), nil
+
+	case "substring":
+		if len(args) != 2 {
+			return nil, fmt.Errorf("NtString \"substring\" expects exactly 2 arguments, got %d", len(args))
+		}
+		startArg, ok := args[0].(*NtInteger)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"substring\" expects *NtInteger start, got %T", args[0])
+		}
+		endArg, ok := args[1].(*NtInteger)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"substring\" expects *NtInteger end, got %T", args[1])
+		}
+		runes := []rune(n.Value)
+		start := startArg.Value
+		end := endArg.Value
+		if start < 0 || end < start || end > int64(len(runes)) {
+			return nil, fmt.Errorf("NtString \"substring\" index out of bounds: start=%d end=%d length=%d", start, end, len(runes))
+		}
+		return NewString(string(runes[start:end])), nil
 
 	default:
 		return nil, fmt.Errorf("NtString does not understand %q", sel)

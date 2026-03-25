@@ -827,6 +827,154 @@ func TestBoolTrueOrFalse(t *testing.T) {
 	}
 }
 
+// ---------------------------------------------------------------------------
+// NtString: split, contains, trim, toUpper, toLower, substring
+// ---------------------------------------------------------------------------
+
+func TestStringSplit(t *testing.T) {
+	s := NewString("a,b,c")
+	result, err := s.Send("split", []Object{NewString(",")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	arr, ok := result.(*NtArray)
+	if !ok {
+		t.Fatalf("expected *NtArray, got %T", result)
+	}
+	if len(arr.Elements) != 3 {
+		t.Fatalf("expected 3 elements, got %d", len(arr.Elements))
+	}
+
+	want := []string{"a", "b", "c"}
+	for i, w := range want {
+		str, ok := arr.Elements[i].(*NtString)
+		if !ok {
+			t.Fatalf("element %d: expected *NtString, got %T", i, arr.Elements[i])
+		}
+		if str.Value != w {
+			t.Errorf("element %d: expected %q, got %q", i, w, str.Value)
+		}
+	}
+}
+
+func TestStringContainsTrue(t *testing.T) {
+	s := NewString("hello world")
+	result, err := s.Send("contains", []Object{NewString("world")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != true {
+		t.Error("expected contains(\"world\") to be true")
+	}
+}
+
+func TestStringContainsFalse(t *testing.T) {
+	s := NewString("hello")
+	result, err := s.Send("contains", []Object{NewString("xyz")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value != false {
+		t.Error("expected contains(\"xyz\") to be false")
+	}
+}
+
+func TestStringTrim(t *testing.T) {
+	s := NewString("  hello  ")
+	result, err := s.Send("trim", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	strResult, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if strResult.Value != "hello" {
+		t.Errorf("expected %q, got %q", "hello", strResult.Value)
+	}
+}
+
+func TestStringToUpper(t *testing.T) {
+	s := NewString("hello")
+	result, err := s.Send("toUpper", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	strResult, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if strResult.Value != "HELLO" {
+		t.Errorf("expected %q, got %q", "HELLO", strResult.Value)
+	}
+}
+
+func TestStringToLower(t *testing.T) {
+	s := NewString("HELLO")
+	result, err := s.Send("toLower", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	strResult, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if strResult.Value != "hello" {
+		t.Errorf("expected %q, got %q", "hello", strResult.Value)
+	}
+}
+
+func TestStringSubstring(t *testing.T) {
+	s := NewString("hello world")
+	result, err := s.Send("substring", []Object{NewInteger(0), NewInteger(5)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	strResult, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if strResult.Value != "hello" {
+		t.Errorf("expected %q, got %q", "hello", strResult.Value)
+	}
+}
+
+func TestStringSubstringOutOfBounds(t *testing.T) {
+	s := NewString("hello")
+
+	_, err := s.Send("substring", []Object{NewInteger(0), NewInteger(100)})
+	if err == nil {
+		t.Fatal("expected error for out-of-bounds substring, got nil")
+	}
+	if !strings.Contains(err.Error(), "out of bounds") {
+		t.Errorf("expected 'out of bounds' in error, got: %v", err)
+	}
+}
+
+func TestStringSplitWrongArity(t *testing.T) {
+	s := NewString("a,b")
+
+	_, err := s.Send("split", nil)
+	if err == nil {
+		t.Fatal("expected error for wrong arity on split, got nil")
+	}
+}
+
 func TestAllTypesClassReturnsNil(t *testing.T) {
 	types := []Object{
 		NewInteger(1),
