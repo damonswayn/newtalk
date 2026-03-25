@@ -79,39 +79,6 @@ func (n *NtInteger) Send(sel string, args []Object) (Object, error) {
 	case "sqrt":
 		return NewFloat(math.Sqrt(float64(n.Value))), nil
 
-	case "abs":
-		v := n.Value
-		if v < 0 {
-			v = -v
-		}
-		return NewInteger(v), nil
-
-	case "min":
-		if len(args) != 1 {
-			return nil, fmt.Errorf("NtInteger \"min\" expects exactly 1 argument, got %d", len(args))
-		}
-		other, ok := args[0].(*NtInteger)
-		if !ok {
-			return nil, fmt.Errorf("NtInteger \"min\" expects *NtInteger argument, got %T", args[0])
-		}
-		if n.Value < other.Value {
-			return NewInteger(n.Value), nil
-		}
-		return NewInteger(other.Value), nil
-
-	case "max":
-		if len(args) != 1 {
-			return nil, fmt.Errorf("NtInteger \"max\" expects exactly 1 argument, got %d", len(args))
-		}
-		other, ok := args[0].(*NtInteger)
-		if !ok {
-			return nil, fmt.Errorf("NtInteger \"max\" expects *NtInteger argument, got %T", args[0])
-		}
-		if n.Value > other.Value {
-			return NewInteger(n.Value), nil
-		}
-		return NewInteger(other.Value), nil
-
 	default:
 		if IntegerClass != nil {
 			if m, ok := IntegerClass.Lookup(sel); ok {
@@ -220,29 +187,6 @@ func (n *NtFloat) Send(sel string, args []Object) (Object, error) {
 
 	case "sqrt":
 		return NewFloat(math.Sqrt(n.Value)), nil
-
-	case "abs":
-		return NewFloat(math.Abs(n.Value)), nil
-
-	case "min":
-		if len(args) != 1 {
-			return nil, fmt.Errorf("NtFloat \"min\" expects exactly 1 argument, got %d", len(args))
-		}
-		other, ok := args[0].(*NtFloat)
-		if !ok {
-			return nil, fmt.Errorf("NtFloat \"min\" expects *NtFloat argument, got %T", args[0])
-		}
-		return NewFloat(math.Min(n.Value, other.Value)), nil
-
-	case "max":
-		if len(args) != 1 {
-			return nil, fmt.Errorf("NtFloat \"max\" expects exactly 1 argument, got %d", len(args))
-		}
-		other, ok := args[0].(*NtFloat)
-		if !ok {
-			return nil, fmt.Errorf("NtFloat \"max\" expects *NtFloat argument, got %T", args[0])
-		}
-		return NewFloat(math.Max(n.Value, other.Value)), nil
 
 	default:
 		if FloatClass != nil {
