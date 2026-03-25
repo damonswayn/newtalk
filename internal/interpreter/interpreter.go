@@ -1,6 +1,7 @@
 package interpreter
 
 import (
+	"fmt"
 	"io"
 
 	"github.com/damonswayn/newtalk/internal/parser"
@@ -17,7 +18,11 @@ type Interpreter struct {
 func New(w io.Writer, r io.Reader) *Interpreter {
 	env := runtime.NewEnv(nil)
 	runtime.RegisterBuiltins(env, w, r)
-	return &Interpreter{globals: env, output: w}
+	interp := &Interpreter{globals: env, output: w}
+	if err := interp.loadStdlib(); err != nil {
+		panic(fmt.Sprintf("failed to load stdlib: %v", err))
+	}
+	return interp
 }
 
 // Globals returns the top-level environment, primarily for testing.

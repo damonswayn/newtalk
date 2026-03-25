@@ -1,0 +1,82 @@
+// Newtalk Standard Library
+// Loaded at interpreter startup. Adds methods to built-in classes.
+
+class Array {
+    func map(fn) {
+        var result = []
+        for (item in self) {
+            result = result.push(fn.call(item))
+        }
+        return result
+    }
+
+    func filter(fn) {
+        var result = []
+        for (item in self) {
+            if (fn.call(item)) {
+                result = result.push(item)
+            }
+        }
+        return result
+    }
+
+    func reduce(initial, fn) {
+        var acc = initial
+        for (item in self) {
+            acc = fn.call(acc, item)
+        }
+        return acc
+    }
+
+    func first {
+        if (self.isEmpty) { return nil }
+        return self.at(0)
+    }
+
+    func last {
+        if (self.isEmpty) { return nil }
+        return self.at(self.length - 1)
+    }
+
+    func isEmpty {
+        return self.length == 0
+    }
+}
+
+class Integer {
+    func abs {
+        if (self < 0) {
+            return 0 - self
+        }
+        return self
+    }
+
+    func min(other) {
+        if (self < other) { return self }
+        return other
+    }
+
+    func max(other) {
+        if (self > other) { return self }
+        return other
+    }
+}
+
+class Float {
+    func abs {
+        if (self < 0.0) {
+            return 0.0 - self
+        }
+        return self
+    }
+
+    func min(other) {
+        if (self < other) { return self }
+        return other
+    }
+
+    func max(other) {
+        if (self > other) { return self }
+        return other
+    }
+}
