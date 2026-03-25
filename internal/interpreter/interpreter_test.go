@@ -1,0 +1,325 @@
+package interpreter
+
+import (
+	"io"
+	"math"
+	"testing"
+
+	"github.com/damonswayn/newtalk/internal/lexer"
+	"github.com/damonswayn/newtalk/internal/parser"
+	"github.com/damonswayn/newtalk/internal/runtime"
+)
+
+// ---------------------------------------------------------------------------
+// Test helpers
+// ---------------------------------------------------------------------------
+
+// evalProgram lexes, parses, and runs the input, then returns the value of the
+// first variable found by checking "_result", "_r", and "x" in that order.
+func evalProgram(t *testing.T, input string) runtime.Object {
+	t.Helper()
+	obj, err := tryEvalProgram(input)
+	if err != nil {
+		t.Fatalf("evalProgram failed: %v", err)
+	}
+	if obj == nil {
+		t.Fatal("evalProgram: no result variable found (tried _result, _r, x)")
+	}
+	return obj
+}
+
+// tryEvalProgram is like evalProgram but returns the error instead of failing.
+func tryEvalProgram(input string) (runtime.Object, error) {
+	tokens, err := lexer.Tokenize(input)
+	if err != nil {
+		return nil, err
+	}
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		return nil, err
+	}
+	interp := New(io.Discard)
+	if err := interp.Run(prog); err != nil {
+		return nil, err
+	}
+	env := interp.Globals()
+	for _, name := range []string{"_result", "_r", "x"} {
+		if val, lookupErr := env.Get(name); lookupErr == nil {
+			return val, nil
+		}
+	}
+	return nil, nil
+}
+
+func assertInt(t *testing.T, obj runtime.Object, want int64) {
+	t.Helper()
+	v, ok := obj.(*runtime.NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T (%v)", obj, obj)
+	}
+	if v.Value != want {
+		t.Errorf("got %d, want %d", v.Value, want)
+	}
+}
+
+func assertFloat(t *testing.T, obj runtime.Object, want float64) {
+	t.Helper()
+	v, ok := obj.(*runtime.NtFloat)
+	if !ok {
+		t.Fatalf("expected *NtFloat, got %T (%v)", obj, obj)
+	}
+	if math.Abs(v.Value-want) > 1e-9 {
+		t.Errorf("got %g, want %g", v.Value, want)
+	}
+}
+
+func assertString(t *testing.T, obj runtime.Object, want string) {
+	t.Helper()
+	v, ok := obj.(*runtime.NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T (%v)", obj, obj)
+	}
+	if v.Value != want {
+		t.Errorf("got %q, want %q", v.Value, want)
+	}
+}
+
+func assertBool(t *testing.T, obj runtime.Object, want bool) {
+	t.Helper()
+	v, ok := obj.(*runtime.NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T (%v)", obj, obj)
+	}
+	if v.Value != want {
+		t.Errorf("got %v, want %v", v.Value, want)
+	}
+}
+
+func assertNil(t *testing.T, obj runtime.Object) {
+	t.Helper()
+	if _, ok := obj.(*runtime.NtNil); !ok {
+		t.Fatalf("expected *NtNil, got %T (%v)", obj, obj)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Literal evaluation
+// ---------------------------------------------------------------------------
+
+func TestEvalIntLiteral(t *testing.T) {
+	assertInt(t, evalProgram(t, "let x = 42"), 42)
+}
+
+func TestEvalFloatLiteral(t *testing.T) {
+	assertFloat(t, evalProgram(t, "let x = 3.14"), 3.14)
+}
+
+func TestEvalStringLiteral(t *testing.T) {
+	assertString(t, evalProgram(t, `let x = "hello"`), "hello")
+}
+
+func TestEvalBoolLiteral(t *testing.T) {
+	assertBool(t, evalProgram(t, "let x = true"), true)
+}
+
+func TestEvalBoolFalseLiteral(t *testing.T) {
+	assertBool(t, evalProgram(t, "let x = false"), false)
+}
+
+func TestEvalNilLiteral(t *testing.T) {
+	assertNil(t, evalProgram(t, "let x = nil"))
+}
+
+func TestEvalSymbolLiteral(t *testing.T) {
+	result := evalProgram(t, "let x = :foo")
+	sym, ok := result.(*runtime.NtSymbol)
+	if !ok {
+		t.Fatalf("expected *NtSymbol, got %T", result)
+	}
+	if sym.Name != "foo" {
+		t.Errorf("got %q, want %q", sym.Name, "foo")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Arithmetic
+// ---------------------------------------------------------------------------
+
+func TestEvalArithmetic(t *testing.T) {
+	assertInt(t, evalProgram(t, "let x = 3 + 4 * 2"), 11)
+}
+
+func TestEvalIntSubtraction(t *testing.T) {
+	assertInt(t, evalProgram(t, "let x = 10 - 3"), 7)
+}
+
+func TestEvalIntDivision(t *testing.T) {
+	assertInt(t, evalProgram(t, "let x = 10 / 3"), 3)
+}
+
+func TestEvalIntModulo(t *testing.T) {
+	assertInt(t, evalProgram(t, "let x = 10 % 3"), 1)
+}
+
+func TestEvalFloatArithmetic(t *testing.T) {
+	assertFloat(t, evalProgram(t, "let x = 1.5 + 2.5"), 4.0)
+}
+
+// ---------------------------------------------------------------------------
+// String concatenation
+// ---------------------------------------------------------------------------
+
+func TestEvalStringConcat(t *testing.T) {
+	assertString(t, evalProgram(t, `let x = "hello" ++ " world"`), "hello world")
+}
+
+func TestEvalMixedConcat(t *testing.T) {
+	assertString(t, evalProgram(t, `let x = "val=" ++ 42`), "val=42")
+}
+
+// ---------------------------------------------------------------------------
+// Unary operators
+// ---------------------------------------------------------------------------
+
+func TestEvalNegation(t *testing.T) {
+	assertBool(t, evalProgram(t, "let x = !false"), true)
+}
+
+func TestEvalNegationTrue(t *testing.T) {
+	assertBool(t, evalProgram(t, "let x = !true"), false)
+}
+
+func TestEvalUnaryMinus(t *testing.T) {
+	assertInt(t, evalProgram(t, "let x = -42"), -42)
+}
+
+func TestEvalUnaryMinusFloat(t *testing.T) {
+	assertFloat(t, evalProgram(t, "let x = -3.14"), -3.14)
+}
+
+// ---------------------------------------------------------------------------
+// Comparison and logic
+// ---------------------------------------------------------------------------
+
+func TestEvalComparison(t *testing.T) {
+	assertBool(t, evalProgram(t, "let x = 3 > 2"), true)
+}
+
+func TestEvalComparisonLess(t *testing.T) {
+	assertBool(t, evalProgram(t, "let x = 3 < 2"), false)
+}
+
+func TestEvalComparisonEqual(t *testing.T) {
+	assertBool(t, evalProgram(t, "let x = 5 == 5"), true)
+}
+
+func TestEvalComparisonNotEqual(t *testing.T) {
+	assertBool(t, evalProgram(t, "let x = 5 != 3"), true)
+}
+
+func TestEvalLogicalAnd(t *testing.T) {
+	assertBool(t, evalProgram(t, "let x = true && false"), false)
+}
+
+func TestEvalLogicalOr(t *testing.T) {
+	assertBool(t, evalProgram(t, "let x = true || false"), true)
+}
+
+// ---------------------------------------------------------------------------
+// Precedence and parentheses
+// ---------------------------------------------------------------------------
+
+func TestEvalPrecedence(t *testing.T) {
+	assertInt(t, evalProgram(t, "let x = 1 + 2 * 3"), 7)
+}
+
+func TestEvalParens(t *testing.T) {
+	assertInt(t, evalProgram(t, "let x = (1 + 2) * 3"), 9)
+}
+
+// ---------------------------------------------------------------------------
+// Variables
+// ---------------------------------------------------------------------------
+
+func TestEvalVarReassignment(t *testing.T) {
+	assertInt(t, evalProgram(t, "var x = 1\nvar _r = x"), 1)
+}
+
+func TestEvalUndefinedVariable(t *testing.T) {
+	_, err := tryEvalProgram("let x = y")
+	if err == nil {
+		t.Fatal("expected error for undefined variable")
+	}
+}
+
+func TestEvalLetCreatesBinding(t *testing.T) {
+	assertInt(t, evalProgram(t, "let x = 99"), 99)
+}
+
+func TestEvalVarCreatesBinding(t *testing.T) {
+	assertInt(t, evalProgram(t, "var x = 77"), 77)
+}
+
+// ---------------------------------------------------------------------------
+// Range
+// ---------------------------------------------------------------------------
+
+func TestEvalRange(t *testing.T) {
+	result := evalProgram(t, "let x = 1..10")
+	r, ok := result.(*runtime.NtRange)
+	if !ok {
+		t.Fatalf("expected *NtRange, got %T", result)
+	}
+	if r.Start != 1 || r.End != 10 {
+		t.Errorf("got %d..%d, want 1..10", r.Start, r.End)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Multiple declarations
+// ---------------------------------------------------------------------------
+
+func TestEvalMultipleDecls(t *testing.T) {
+	input := "let a = 10\nlet b = 20\nlet x = a + b"
+	assertInt(t, evalProgram(t, input), 30)
+}
+
+// ---------------------------------------------------------------------------
+// Error cases
+// ---------------------------------------------------------------------------
+
+func TestEvalDivisionByZero(t *testing.T) {
+	_, err := tryEvalProgram("let x = 10 / 0")
+	if err == nil {
+		t.Fatal("expected error for division by zero")
+	}
+}
+
+func TestEvalUnaryMinusOnString(t *testing.T) {
+	_, err := tryEvalProgram(`let x = -"hello"`)
+	if err == nil {
+		t.Fatal("expected error for unary minus on string")
+	}
+}
+
+func TestEvalBangOnInt(t *testing.T) {
+	_, err := tryEvalProgram("let x = !42")
+	if err == nil {
+		t.Fatal("expected error for ! on integer")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Interpreter constructor
+// ---------------------------------------------------------------------------
+
+func TestNewRegistersBuiltins(t *testing.T) {
+	interp := New(io.Discard)
+	val, err := interp.Globals().Get("println")
+	if err != nil {
+		t.Fatalf("expected println to be defined: %v", err)
+	}
+	if val == nil {
+		t.Fatal("println should not be nil")
+	}
+}
