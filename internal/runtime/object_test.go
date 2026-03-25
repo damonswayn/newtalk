@@ -1386,8 +1386,6 @@ func TestStringReplaceRegexWrongArity(t *testing.T) {
 
 func TestAllTypesClassReturnsNil(t *testing.T) {
 	types := []Object{
-		NewInteger(1),
-		NewFloat(1.0),
 		NewString("x"),
 		NtTrue,
 		NtNilValue,
@@ -1398,5 +1396,81 @@ func TestAllTypesClassReturnsNil(t *testing.T) {
 		if obj.Class() != nil {
 			t.Errorf("expected Class() to return nil for %T, got %v", obj, obj.Class())
 		}
+	}
+}
+
+func TestIntegerClassFallback(t *testing.T) {
+	InitBuiltinClasses()
+	IntegerClass.Define("double", &NtMethod{
+		Name: "double",
+		Fn: func(self Object, args []Object) (Object, error) {
+			return NewInteger(self.(*NtInteger).Value * 2), nil
+		},
+	})
+	defer delete(IntegerClass.Methods, "double")
+
+	result, err := NewInteger(5).Send("double", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.(*NtInteger).Value != 10 {
+		t.Errorf("got %d, want 10", result.(*NtInteger).Value)
+	}
+}
+
+func TestIntegerClassReturnsClass(t *testing.T) {
+	InitBuiltinClasses()
+	n := NewInteger(42)
+	if n.Class() != IntegerClass {
+		t.Error("expected IntegerClass")
+	}
+}
+
+func TestFloatClassFallback(t *testing.T) {
+	InitBuiltinClasses()
+	FloatClass.Define("negate", &NtMethod{
+		Name: "negate",
+		Fn: func(self Object, args []Object) (Object, error) {
+			return NewFloat(-self.(*NtFloat).Value), nil
+		},
+	})
+	defer delete(FloatClass.Methods, "negate")
+
+	result, err := NewFloat(3.14).Send("negate", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.(*NtFloat).Value != -3.14 {
+		t.Errorf("got %g, want -3.14", result.(*NtFloat).Value)
+	}
+}
+
+func TestFloatClassReturnsClass(t *testing.T) {
+	InitBuiltinClasses()
+	f := NewFloat(1.5)
+	if f.Class() != FloatClass {
+		t.Error("expected FloatClass")
+	}
+}
+
+func TestIntegerFallbackStillErrorsForUnknown(t *testing.T) {
+	InitBuiltinClasses()
+	_, err := NewInteger(1).Send("nonexistent", nil)
+	if err == nil {
+		t.Fatal("expected error for unknown selector after fallback")
+	}
+	if !strings.Contains(err.Error(), "does not understand") {
+		t.Errorf("expected 'does not understand' in error, got: %v", err)
+	}
+}
+
+func TestFloatFallbackStillErrorsForUnknown(t *testing.T) {
+	InitBuiltinClasses()
+	_, err := NewFloat(1.0).Send("nonexistent", nil)
+	if err == nil {
+		t.Fatal("expected error for unknown selector after fallback")
+	}
+	if !strings.Contains(err.Error(), "does not understand") {
+		t.Errorf("expected 'does not understand' in error, got: %v", err)
 	}
 }

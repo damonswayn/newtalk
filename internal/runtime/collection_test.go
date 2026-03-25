@@ -195,10 +195,11 @@ func TestArrayUnknownMessage(t *testing.T) {
 	}
 }
 
-func TestArrayClassReturnsNil(t *testing.T) {
+func TestArrayClassReturnsArrayClass(t *testing.T) {
+	InitBuiltinClasses()
 	arr := NewArray(nil)
-	if arr.Class() != nil {
-		t.Error("expected array Class() to return nil")
+	if arr.Class() != ArrayClass {
+		t.Errorf("expected array Class() to return ArrayClass, got %v", arr.Class())
 	}
 }
 
@@ -746,5 +747,35 @@ func TestArrayFilterNonBoolReturn(t *testing.T) {
 	_, err := arr.Send("filter", []Object{badBlk})
 	if err == nil {
 		t.Fatal("expected error when filter block returns non-bool")
+	}
+}
+
+func TestArrayClassFallback(t *testing.T) {
+	InitBuiltinClasses()
+	ArrayClass.Define("size", &NtMethod{
+		Name: "size",
+		Fn: func(self Object, args []Object) (Object, error) {
+			return NewInteger(int64(len(self.(*NtArray).Elements))), nil
+		},
+	})
+	defer delete(ArrayClass.Methods, "size")
+
+	result, err := NewArray([]Object{NewInteger(1), NewInteger(2)}).Send("size", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.(*NtInteger).Value != 2 {
+		t.Errorf("got %d, want 2", result.(*NtInteger).Value)
+	}
+}
+
+func TestArrayFallbackStillErrorsForUnknown(t *testing.T) {
+	InitBuiltinClasses()
+	_, err := NewArray(nil).Send("nonexistent", nil)
+	if err == nil {
+		t.Fatal("expected error for unknown selector after fallback")
+	}
+	if !strings.Contains(err.Error(), "does not understand") {
+		t.Errorf("expected 'does not understand' in error, got: %v", err)
 	}
 }

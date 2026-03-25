@@ -12,6 +12,11 @@ import (
 // RegisterBuiltins defines the built-in functions (print, println) in the given
 // environment, writing their output to w.
 func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
+	InitBuiltinClasses()
+	env.Define("Integer", IntegerClass, false)
+	env.Define("Float", FloatClass, false)
+	env.Define("Array", ArrayClass, false)
+
 	env.Define("print", NewBuiltinFunc("print", func(args []Object) (Object, error) {
 		for _, arg := range args {
 			_, err := fmt.Fprint(w, arg.String())

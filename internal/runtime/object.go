@@ -15,6 +15,19 @@ type Object interface {
 	String() string
 }
 
+var (
+	IntegerClass *NtClass
+	FloatClass   *NtClass
+	ArrayClass   *NtClass
+)
+
+// InitBuiltinClasses creates the class objects for built-in types.
+func InitBuiltinClasses() {
+	IntegerClass = NewClass("Integer", nil, nil)
+	FloatClass = NewClass("Float", nil, nil)
+	ArrayClass = NewClass("Array", nil, nil)
+}
+
 // ---------------------------------------------------------------------------
 // NtInteger
 // ---------------------------------------------------------------------------
@@ -100,6 +113,11 @@ func (n *NtInteger) Send(sel string, args []Object) (Object, error) {
 		return NewInteger(other.Value), nil
 
 	default:
+		if IntegerClass != nil {
+			if m, ok := IntegerClass.Lookup(sel); ok {
+				return m.Fn(n, args)
+			}
+		}
 		return nil, fmt.Errorf("NtInteger does not understand %q", sel)
 	}
 }
@@ -142,7 +160,7 @@ func (n *NtInteger) compare(sel string, other *NtInteger) (Object, error) {
 	}
 }
 
-func (n *NtInteger) Class() *NtClass { return nil }
+func (n *NtInteger) Class() *NtClass { return IntegerClass }
 
 func (n *NtInteger) String() string {
 	return fmt.Sprintf("%d", n.Value)
@@ -227,6 +245,11 @@ func (n *NtFloat) Send(sel string, args []Object) (Object, error) {
 		return NewFloat(math.Max(n.Value, other.Value)), nil
 
 	default:
+		if FloatClass != nil {
+			if m, ok := FloatClass.Lookup(sel); ok {
+				return m.Fn(n, args)
+			}
+		}
 		return nil, fmt.Errorf("NtFloat does not understand %q", sel)
 	}
 }
@@ -264,7 +287,7 @@ func (n *NtFloat) compare(sel string, other *NtFloat) (Object, error) {
 	}
 }
 
-func (n *NtFloat) Class() *NtClass { return nil }
+func (n *NtFloat) Class() *NtClass { return FloatClass }
 
 func (n *NtFloat) String() string {
 	return fmt.Sprintf("%g", n.Value)

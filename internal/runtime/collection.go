@@ -139,11 +139,16 @@ func (a *NtArray) Send(sel string, args []Object) (Object, error) {
 		return NewBool(len(a.Elements) == 0), nil
 
 	default:
+		if ArrayClass != nil {
+			if m, ok := ArrayClass.Lookup(sel); ok {
+				return m.Fn(a, args)
+			}
+		}
 		return nil, fmt.Errorf("NtArray does not understand %q", sel)
 	}
 }
 
-func (a *NtArray) Class() *NtClass { return nil }
+func (a *NtArray) Class() *NtClass { return ArrayClass }
 
 func (a *NtArray) String() string {
 	if len(a.Elements) == 0 {
