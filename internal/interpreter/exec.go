@@ -2,6 +2,7 @@ package interpreter
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/damonswayn/newtalk/internal/parser"
 	"github.com/damonswayn/newtalk/internal/runtime"
@@ -72,13 +73,46 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 		return interp.execTraitDecl(node, env)
 
 	case *parser.ModuleDecl:
-		return &RuntimeError{Pos: node.Pos(), Message: "module declarations not yet supported"}
+		mod := runtime.NewModule(node.Name)
+		childEnv := runtime.NewEnv(env)
+		for _, d := range node.Decls {
+			if err := interp.execDecl(d, childEnv); err != nil {
+				return err
+			}
+		}
+		for name, val := range childEnv.AllBindings() {
+			mod.Define(name, val)
+		}
+		env.Define(node.Name, mod, false)
+		return nil
 
 	case *parser.ImportDecl:
-		return &RuntimeError{Pos: node.Pos(), Message: "import not yet supported"}
+		segments := strings.Split(node.Path, ".")
+		val, err := env.Get(segments[0])
+		if err != nil {
+			return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("unknown module %q", segments[0])}
+		}
+		if len(segments) == 1 {
+			env.Define(segments[0], val, false)
+			return nil
+		}
+		current := val
+		for _, seg := range segments[1:] {
+			mod, ok := current.(*runtime.NtModule)
+			if !ok {
+				return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("%q is not a module", seg)}
+			}
+			member, found := mod.Get(seg)
+			if !found {
+				return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("module %s has no member %q", mod.Name, seg)}
+			}
+			current = member
+		}
+		env.Define(segments[len(segments)-1], current, false)
+		return nil
 
 	case *parser.ExportDecl:
-		return &RuntimeError{Pos: node.Pos(), Message: "export not yet supported"}
+		return interp.execDecl(node.Inner, env)
 
 	default:
 		return &RuntimeError{

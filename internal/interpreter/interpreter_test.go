@@ -971,3 +971,82 @@ func TestEvalForCollectionError(t *testing.T) {
 		t.Fatal("expected error for undefined var in for collection")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Modules, import, export
+// ---------------------------------------------------------------------------
+
+func TestEvalModuleDecl(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		module Greeting { let message = "hello" }
+		let _r = Greeting.message
+	`), "hello")
+}
+
+func TestEvalModuleWithClass(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		module Geometry {
+			class Point {
+				let x: Number
+				let y: Number
+				class func new(x, y) { return self.alloc().init(x, y) }
+				func init(x, y) {
+					self.x = x
+					self.y = y
+					return self
+				}
+			}
+		}
+		let p = Geometry.Point.new(3, 4)
+		let _r = p.x
+	`), 3)
+}
+
+func TestEvalImportFromModule(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		module Geometry {
+			class Point {
+				let x: Number
+				class func new(x) { return self.alloc().init(x) }
+				func init(x) {
+					self.x = x
+					return self
+				}
+			}
+		}
+		import Geometry.Point
+		let _r = Point.new(42).x
+	`), 42)
+}
+
+func TestEvalImportModule(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		module Greeting { let msg = "hi" }
+		import Greeting
+		let _r = Greeting.msg
+	`), "hi")
+}
+
+func TestEvalExportIsTransparent(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		module M { export let x = 42 }
+		let _r = M.x
+	`), 42)
+}
+
+func TestEvalImportUnknownModule(t *testing.T) {
+	_, err := tryEvalProgram(`import Missing.Foo`)
+	if err == nil {
+		t.Fatal("expected error for importing from unknown module")
+	}
+}
+
+func TestEvalImportUnknownMember(t *testing.T) {
+	_, err := tryEvalProgram(`
+		module M { let x = 1 }
+		import M.missing
+	`)
+	if err == nil {
+		t.Fatal("expected error for importing unknown member")
+	}
+}

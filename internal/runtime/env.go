@@ -41,6 +41,15 @@ func (e *Env) Get(name string) (Object, error) {
 	return nil, fmt.Errorf("undefined variable %q", name)
 }
 
+// AllBindings returns a copy of all bindings in the current scope (not parents).
+func (e *Env) AllBindings() map[string]Object {
+	result := make(map[string]Object, len(e.bindings))
+	for name, b := range e.bindings {
+		result[name] = b.value
+	}
+	return result
+}
+
 // Set updates an existing mutable binding, walking the scope chain.
 // Returns an error if the variable is undefined or immutable.
 func (e *Env) Set(name string, val Object) error {

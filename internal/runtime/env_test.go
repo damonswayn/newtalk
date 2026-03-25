@@ -172,3 +172,46 @@ func TestEnvIsDefinedDoesNotCheckParent(t *testing.T) {
 		t.Error("IsDefined should not check parent scope")
 	}
 }
+
+func TestEnvAllBindingsReturnsCurrentScope(t *testing.T) {
+	outer := NewEnv(nil)
+	outer.Define("a", NewInteger(1), false)
+
+	inner := NewEnv(outer)
+	inner.Define("b", NewInteger(2), false)
+	inner.Define("c", NewInteger(3), true)
+
+	bindings := inner.AllBindings()
+	if len(bindings) != 2 {
+		t.Fatalf("expected 2 bindings, got %d", len(bindings))
+	}
+
+	bVal, ok := bindings["b"]
+	if !ok {
+		t.Fatal("expected binding 'b' to exist")
+	}
+	if bVal.(*NtInteger).Value != 2 {
+		t.Errorf("expected b=2, got %d", bVal.(*NtInteger).Value)
+	}
+
+	cVal, ok := bindings["c"]
+	if !ok {
+		t.Fatal("expected binding 'c' to exist")
+	}
+	if cVal.(*NtInteger).Value != 3 {
+		t.Errorf("expected c=3, got %d", cVal.(*NtInteger).Value)
+	}
+
+	// Parent binding should not appear.
+	if _, ok := bindings["a"]; ok {
+		t.Error("AllBindings should not include parent scope bindings")
+	}
+}
+
+func TestEnvAllBindingsEmptyScope(t *testing.T) {
+	env := NewEnv(nil)
+	bindings := env.AllBindings()
+	if len(bindings) != 0 {
+		t.Fatalf("expected 0 bindings, got %d", len(bindings))
+	}
+}
