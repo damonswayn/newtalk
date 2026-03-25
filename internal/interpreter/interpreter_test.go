@@ -509,3 +509,94 @@ func TestEvalMatchBlockBody(t *testing.T) {
         let _r = test(1)
     `), 11)
 }
+
+// ---------------------------------------------------------------------------
+// Classes and object construction
+// ---------------------------------------------------------------------------
+
+func TestEvalPointClass(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+        class Point {
+            let x: Number
+            let y: Number
+            class func new(x, y) { return self.alloc().init(x, y) }
+            func init(x, y) {
+                self.x = x
+                self.y = y
+                return self
+            }
+            func + (other: Point) {
+                return Point.new(self.x + other.x, self.y + other.y)
+            }
+        }
+        let a = Point.new(1, 2)
+        let b = Point.new(3, 4)
+        let c = a + b
+        let _r = c.x
+    `), 4)
+}
+
+func TestEvalClassInheritance(t *testing.T) {
+	assertString(t, evalProgram(t, `
+        class Animal {
+            func speak { return "..." }
+        }
+        class Dog : Animal {
+            func speak { return "woof" }
+        }
+        class Puppy : Dog {}
+        let _r = Puppy.alloc().speak
+    `), "woof")
+}
+
+func TestEvalFieldAccess(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+        class Box {
+            let value: Number
+            func init(v) {
+                self.value = v
+                return self
+            }
+        }
+        let b = Box.alloc().init(42)
+        let _r = b.value
+    `), 42)
+}
+
+func TestEvalSelfInMethod(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+        class Counter {
+            var count: Number
+            func init {
+                self.count = 0
+                return self
+            }
+            func inc {
+                self.count = self.count + 1
+                return self
+            }
+        }
+        let c = Counter.alloc().init.inc.inc.inc
+        let _r = c.count
+    `), 3)
+}
+
+func TestEvalKeywordMessage(t *testing.T) {
+	assertString(t, evalProgram(t, `
+        class Greeter {
+            func greet(name: String) { return "hello " ++ name }
+        }
+        let g = Greeter.alloc()
+        let _r = g.greet(name: "world")
+    `), "hello world")
+}
+
+func TestEvalInheritedMethod(t *testing.T) {
+	assertString(t, evalProgram(t, `
+        class Base {
+            func greet { return "hi" }
+        }
+        class Child : Base {}
+        let _r = Child.alloc().greet
+    `), "hi")
+}

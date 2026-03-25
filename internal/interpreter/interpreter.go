@@ -396,7 +396,73 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 		return interp.execStmt(node.Stmt, env)
 
 	case *parser.ClassDecl:
-		return &RuntimeError{Pos: node.Pos(), Message: "not yet implemented: *parser.ClassDecl"}
+		// Resolve superclass if specified.
+		var super *runtime.NtClass
+		if node.Superclass != "" {
+			superVal, err := env.Get(node.Superclass)
+			if err != nil {
+				return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("unknown superclass %q", node.Superclass)}
+			}
+			var ok bool
+			super, ok = superVal.(*runtime.NtClass)
+			if !ok {
+				return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("%q is not a class", node.Superclass)}
+			}
+		}
+
+		// Create metaclass and class.
+		meta := runtime.NewClass(node.Name+" metaclass", nil, nil)
+		cls := runtime.NewClass(node.Name, super, meta)
+
+		// Add built-in alloc method to metaclass.
+		meta.Define("alloc", &runtime.NtMethod{
+			Name: "alloc",
+			Fn: func(self runtime.Object, args []runtime.Object, callEnv *runtime.Env) (runtime.Object, error) {
+				return runtime.NewInstance(cls), nil
+			},
+		})
+
+		// Register user-defined methods.
+		definingEnv := env
+		for i := range node.Methods {
+			md := &node.Methods[i]
+			methodParams := md.Params
+			methodBody := md.Body
+
+			ntMethod := &runtime.NtMethod{
+				Name: md.Selector,
+				Fn: func(self runtime.Object, args []runtime.Object, callEnv *runtime.Env) (runtime.Object, error) {
+					childEnv := runtime.NewEnv(definingEnv)
+					childEnv.Define("self", self, false)
+					for j, param := range methodParams {
+						if j < len(args) {
+							childEnv.Define(param.Name, args[j], false)
+						} else {
+							childEnv.Define(param.Name, runtime.NtNilValue, false)
+						}
+					}
+					for _, stmt := range methodBody {
+						if err := interp.execStmt(stmt, childEnv); err != nil {
+							if ret, ok := err.(*ReturnSignal); ok {
+								return ret.Value, nil
+							}
+							return nil, err
+						}
+					}
+					return runtime.NtNilValue, nil
+				},
+			}
+
+			if md.IsClassFunc {
+				meta.Define(md.Selector, ntMethod)
+			} else {
+				cls.Define(md.Selector, ntMethod)
+			}
+		}
+
+		// Register the class in the environment.
+		env.Define(node.Name, cls, false)
+		return nil
 
 	case *parser.TraitDecl:
 		return &RuntimeError{Pos: node.Pos(), Message: "trait declarations not yet supported"}
@@ -524,7 +590,16 @@ func (interp *Interpreter) execStmt(stmt parser.Stmt, env *runtime.Env) error {
 			}
 			return nil
 		case *parser.MessageSend:
-			return &RuntimeError{Pos: node.Pos(), Message: "field assignment not yet implemented"}
+			receiver, err := interp.eval(target.Receiver, env)
+			if err != nil {
+				return err
+			}
+			inst, ok := receiver.(*runtime.NtInstance)
+			if !ok {
+				return &RuntimeError{Pos: node.Pos(), Message: "can only assign fields on instances"}
+			}
+			inst.Fields[target.Selector] = val
+			return nil
 		default:
 			return &RuntimeError{
 				Pos:     node.Pos(),
