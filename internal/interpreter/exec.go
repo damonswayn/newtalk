@@ -125,6 +125,13 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 // execClassDecl evaluates a class declaration: resolves superclass, creates
 // metaclass, registers methods, and defines the class in the environment.
 func (interp *Interpreter) execClassDecl(node *parser.ClassDecl, env *runtime.Env) error {
+	// Class reopening: if the class already exists, merge new methods.
+	if existingVal, err := env.Get(node.Name); err == nil {
+		if existingCls, ok := existingVal.(*runtime.NtClass); ok {
+			return interp.reopenClass(existingCls, node, env)
+		}
+	}
+
 	// Resolve superclass. If the name resolves to a trait instead of a class,
 	// treat it as the first trait (no superclass).
 	var super *runtime.NtClass
@@ -215,6 +222,42 @@ func (interp *Interpreter) execClassDecl(node *parser.ClassDecl, env *runtime.En
 	}
 
 	env.Define(node.Name, cls, false)
+	return nil
+}
+
+// reopenClass merges methods from a second class declaration into an existing
+// class, allowing Ruby-style class reopening.
+func (interp *Interpreter) reopenClass(cls *runtime.NtClass, node *parser.ClassDecl, env *runtime.Env) error {
+	definingEnv := env
+	for i := range node.Methods {
+		md := &node.Methods[i]
+		methodParams := md.Params
+		methodBody := md.Body
+
+		ntMethod := &runtime.NtMethod{
+			Name: md.Selector,
+			Fn: func(self runtime.Object, args []runtime.Object) (runtime.Object, error) {
+				childEnv := runtime.NewEnv(definingEnv)
+				childEnv.Define("self", self, false)
+				for j, param := range methodParams {
+					if j < len(args) {
+						childEnv.Define(param.Name, args[j], false)
+					} else {
+						childEnv.Define(param.Name, runtime.NtNilValue, false)
+					}
+				}
+				return interp.execBody(methodBody, childEnv)
+			},
+		}
+
+		if md.IsClassFunc {
+			if cls.MetaClass != nil {
+				cls.MetaClass.Define(md.Selector, ntMethod)
+			}
+		} else {
+			cls.Define(md.Selector, ntMethod)
+		}
+	}
 	return nil
 }
 

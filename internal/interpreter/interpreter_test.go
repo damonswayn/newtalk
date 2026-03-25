@@ -1250,3 +1250,62 @@ func TestEvalRegexReplace(t *testing.T) {
 func TestEvalRegexFindAll(t *testing.T) {
 	assertInt(t, evalProgram(t, `let _r = "a1b2c3".findAllRegex("[0-9]").length`), 3)
 }
+
+// ---------------------------------------------------------------------------
+// Class reopening
+// ---------------------------------------------------------------------------
+
+func TestEvalClassReopening(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		class Counter {
+			func value { return 42 }
+		}
+		class Counter {
+			func doubled { return 84 }
+		}
+		let _r = Counter.alloc().doubled
+	`), 84)
+}
+
+func TestEvalClassReopeningPreservesExisting(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		class Foo {
+			func a { return 1 }
+		}
+		class Foo {
+			func b { return 2 }
+		}
+		let f = Foo.alloc()
+		let _r = f.a + f.b
+	`), 3)
+}
+
+func TestEvalClassReopeningOverride(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		class Greet {
+			func hello { return "hi" }
+		}
+		class Greet {
+			func hello { return "hey" }
+		}
+		let _r = Greet.alloc().hello
+	`), "hey")
+}
+
+func TestEvalReopenBuiltinArray(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		class Array {
+			func second { return self.at(1) }
+		}
+		let _r = [10, 20, 30].second
+	`), 20)
+}
+
+func TestEvalReopenBuiltinInteger(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		class Integer {
+			func double { return self + self }
+		}
+		let _r = 21.double
+	`), 42)
+}
