@@ -556,3 +556,195 @@ func TestRangeEachErrorPropagation(t *testing.T) {
 		t.Fatal("expected error propagation from block")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// NtArray: map, filter, reduce, first, last, isEmpty
+// ---------------------------------------------------------------------------
+
+func TestArrayMap(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(1), NewInteger(2), NewInteger(3)})
+	doubleBlk := NewBlock([]string{"x"}, func(args []Object, env *Env) (Object, error) {
+		n := args[0].(*NtInteger)
+		return NewInteger(n.Value * 2), nil
+	}, NewEnv(nil))
+
+	result, err := arr.Send("map", []Object{doubleBlk})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	mapped, ok := result.(*NtArray)
+	if !ok {
+		t.Fatalf("expected *NtArray, got %T", result)
+	}
+	if len(mapped.Elements) != 3 {
+		t.Fatalf("expected 3 elements, got %d", len(mapped.Elements))
+	}
+
+	want := []int64{2, 4, 6}
+	for i, w := range want {
+		v := mapped.Elements[i].(*NtInteger).Value
+		if v != w {
+			t.Errorf("mapped[%d]: got %d, want %d", i, v, w)
+		}
+	}
+}
+
+func TestArrayFilter(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(1), NewInteger(2), NewInteger(3), NewInteger(4)})
+	isEvenBlk := NewBlock([]string{"x"}, func(args []Object, env *Env) (Object, error) {
+		n := args[0].(*NtInteger)
+		return NewBool(n.Value%2 == 0), nil
+	}, NewEnv(nil))
+
+	result, err := arr.Send("filter", []Object{isEvenBlk})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	filtered, ok := result.(*NtArray)
+	if !ok {
+		t.Fatalf("expected *NtArray, got %T", result)
+	}
+	if len(filtered.Elements) != 2 {
+		t.Fatalf("expected 2 elements, got %d", len(filtered.Elements))
+	}
+
+	want := []int64{2, 4}
+	for i, w := range want {
+		v := filtered.Elements[i].(*NtInteger).Value
+		if v != w {
+			t.Errorf("filtered[%d]: got %d, want %d", i, v, w)
+		}
+	}
+}
+
+func TestArrayReduce(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(1), NewInteger(2), NewInteger(3)})
+	sumBlk := NewBlock([]string{"acc", "x"}, func(args []Object, env *Env) (Object, error) {
+		acc := args[0].(*NtInteger)
+		x := args[1].(*NtInteger)
+		return NewInteger(acc.Value + x.Value), nil
+	}, NewEnv(nil))
+
+	result, err := arr.Send("reduce", []Object{NewInteger(0), sumBlk})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	intResult, ok := result.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", result)
+	}
+	if intResult.Value != 6 {
+		t.Errorf("got %d, want 6", intResult.Value)
+	}
+}
+
+func TestArrayFirst(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(10), NewInteger(20)})
+
+	result, err := arr.Send("first", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	intResult, ok := result.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", result)
+	}
+	if intResult.Value != 10 {
+		t.Errorf("got %d, want 10", intResult.Value)
+	}
+}
+
+func TestArrayFirstEmpty(t *testing.T) {
+	arr := NewArray([]Object{})
+
+	result, err := arr.Send("first", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result != NtNilValue {
+		t.Errorf("expected NtNilValue, got %T (%v)", result, result)
+	}
+}
+
+func TestArrayLast(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(10), NewInteger(20)})
+
+	result, err := arr.Send("last", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	intResult, ok := result.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", result)
+	}
+	if intResult.Value != 20 {
+		t.Errorf("got %d, want 20", intResult.Value)
+	}
+}
+
+func TestArrayLastEmpty(t *testing.T) {
+	arr := NewArray([]Object{})
+
+	result, err := arr.Send("last", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if result != NtNilValue {
+		t.Errorf("expected NtNilValue, got %T (%v)", result, result)
+	}
+}
+
+func TestArrayIsEmpty(t *testing.T) {
+	empty := NewArray([]Object{})
+	result, err := empty.Send("isEmpty", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok := result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if !boolResult.Value {
+		t.Error("expected true for empty array")
+	}
+
+	nonEmpty := NewArray([]Object{NewInteger(1)})
+	result, err = nonEmpty.Send("isEmpty", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	boolResult, ok = result.(*NtBool)
+	if !ok {
+		t.Fatalf("expected *NtBool, got %T", result)
+	}
+	if boolResult.Value {
+		t.Error("expected false for non-empty array")
+	}
+}
+
+func TestArrayMapWrongArity(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(1)})
+	_, err := arr.Send("map", nil)
+	if err == nil {
+		t.Fatal("expected error for map with 0 args")
+	}
+}
+
+func TestArrayFilterNonBoolReturn(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(1)})
+	badBlk := NewBlock([]string{"x"}, func(args []Object, env *Env) (Object, error) {
+		return NewInteger(42), nil // returns int, not bool
+	}, NewEnv(nil))
+
+	_, err := arr.Send("filter", []Object{badBlk})
+	if err == nil {
+		t.Fatal("expected error when filter block returns non-bool")
+	}
+}

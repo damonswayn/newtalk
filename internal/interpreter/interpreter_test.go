@@ -1050,3 +1050,63 @@ func TestEvalImportUnknownMember(t *testing.T) {
 		t.Fatal("expected error for importing unknown member")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// String methods (split, trim, contains, toUpper, toLower)
+// ---------------------------------------------------------------------------
+
+func TestEvalStringSplit(t *testing.T) {
+	assertInt(t, evalProgram(t, `let _r = "a,b,c".split(",").length`), 3)
+}
+
+func TestEvalStringTrim(t *testing.T) {
+	assertString(t, evalProgram(t, `let _r = "  hello  ".trim`), "hello")
+}
+
+func TestEvalStringContains(t *testing.T) {
+	assertBool(t, evalProgram(t, `let _r = "hello world".contains("world")`), true)
+}
+
+func TestEvalStringToUpper(t *testing.T) {
+	assertString(t, evalProgram(t, `let _r = "hello".toUpper`), "HELLO")
+}
+
+// ---------------------------------------------------------------------------
+// Array higher-order methods
+// ---------------------------------------------------------------------------
+
+func TestEvalArrayMap(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = [1, 2, 3].map({ |x| x * 2 }).at(1)"), 4)
+}
+
+func TestEvalArrayFilter(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = [1, 2, 3, 4].filter({ |x| x % 2 == 0 }).length"), 2)
+}
+
+func TestEvalArrayReduce(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = [1, 2, 3, 4].reduce(0, { |acc, x| acc + x })"), 10)
+}
+
+func TestEvalArrayFirst(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = [10, 20, 30].first"), 10)
+}
+
+func TestEvalArrayIsEmpty(t *testing.T) {
+	assertBool(t, evalProgram(t, "let _r = [].isEmpty"), true)
+}
+
+func TestEvalArrayIsEmptyNonEmpty(t *testing.T) {
+	assertBool(t, evalProgram(t, "let _r = [1].isEmpty"), false)
+}
+
+func TestEvalArrayLast(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = [10, 20, 30].last"), 30)
+}
+
+func TestEvalArrayFirstEmpty(t *testing.T) {
+	assertNil(t, evalProgram(t, "let _r = [].first"))
+}
+
+func TestEvalArrayLastEmpty(t *testing.T) {
+	assertNil(t, evalProgram(t, "let _r = [].last"))
+}
