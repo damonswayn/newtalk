@@ -280,3 +280,60 @@ func TestFibonacciCorrectness(t *testing.T) {
 	`)
 	assertInt(t, result, 55)
 }
+
+func TestRunModulesNt(t *testing.T) {
+	interp := runFile(t, "modules.nt")
+
+	assertGlobal := func(name string, check func(runtime.Object)) {
+		t.Helper()
+		v, err := interp.Globals().Get(name)
+		if err != nil {
+			t.Fatalf("%s not defined: %v", name, err)
+		}
+		check(v)
+	}
+
+	assertGlobal("dist", func(v runtime.Object) {
+		if v.(*runtime.NtFloat).Value != 5.0 {
+			t.Errorf("dist: got %f, want 5.0", v.(*runtime.NtFloat).Value)
+		}
+	})
+
+	// evens = [2,4,6,8,10], doubled = [4,8,12,16,20], sum = 60
+	assertGlobal("sum", func(v runtime.Object) {
+		if v.(*runtime.NtInteger).Value != 60 {
+			t.Errorf("sum: got %d, want 60", v.(*runtime.NtInteger).Value)
+		}
+	})
+
+	assertGlobal("trimmed", func(v runtime.Object) {
+		if v.(*runtime.NtString).Value != "Hello, Newtalk!" {
+			t.Errorf("trimmed: got %q", v.String())
+		}
+	})
+
+	assertGlobal("upper", func(v runtime.Object) {
+		if v.(*runtime.NtString).Value != "HELLO, NEWTALK!" {
+			t.Errorf("upper: got %q", v.String())
+		}
+	})
+
+	assertGlobal("parts", func(v runtime.Object) {
+		arr := v.(*runtime.NtArray)
+		if len(arr.Elements) != 3 {
+			t.Errorf("parts: got %d elements, want 3", len(arr.Elements))
+		}
+	})
+
+	assertGlobal("pi", func(v runtime.Object) {
+		if v.(*runtime.NtFloat).Value != 3.141592653589793 {
+			t.Errorf("pi: got %f", v.(*runtime.NtFloat).Value)
+		}
+	})
+
+	assertGlobal("rounded", func(v runtime.Object) {
+		if v.(*runtime.NtInteger).Value != 4 {
+			t.Errorf("rounded: got %d, want 4", v.(*runtime.NtInteger).Value)
+		}
+	})
+}

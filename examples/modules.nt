@@ -1,0 +1,40 @@
+// Modules and imports demonstration
+module Geometry {
+    class Point {
+        let x: Number
+        let y: Number
+
+        class func new(x, y) { return self.alloc().init(x, y) }
+
+        func init(x, y) {
+            self.x = x
+            self.y = y
+            return self
+        }
+
+        func distance {
+            return (self.x * self.x + self.y * self.y).sqrt
+        }
+    }
+}
+
+import Geometry.Point
+
+let p = Point.new(3, 4)
+let dist = p.distance
+
+// Functional array operations
+let numbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+let evens = numbers.filter({ |x| x % 2 == 0 })
+let doubled = evens.map({ |x| x * 2 })
+let sum = doubled.reduce(0, { |acc, x| acc + x })
+
+// String methods
+let greeting = "  Hello, Newtalk!  "
+let trimmed = greeting.trim
+let upper = trimmed.toUpper
+let parts = "a,b,c".split(",")
+
+// Math module
+let pi = Math.pi
+let rounded = Math.round(3.7)

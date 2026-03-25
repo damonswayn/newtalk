@@ -17,10 +17,11 @@ internal/
   runtime/           — Object model (no parser/interpreter dependency)
     object.go        — Object interface, NtInteger, NtFloat, NtString, NtBool, NtNil, NtSymbol
     class.go         — NtClass, NtMethod, NtInstance, NtTrait
+    module.go        — NtModule (namespace with member dictionary)
     block.go         — NtBlock (closures), NtBuiltinFunc
     collection.go    — NtArray, NtDict, NtRange
     env.go           — Scope chain with immutability tracking
-    builtins.go      — print, println
+    builtins.go      — print, println, Math module
 examples/            — .nt example programs
 ```
 
@@ -52,6 +53,11 @@ go run ./cmd/newtalk/ examples/hello.nt
 - Blocks (closures) with lexical scoping
 - Control flow: if/else, while, for-in, match
 - Short-circuit && and ||
+- Modules as namespace objects, import for bringing names into scope
+- Functional array methods: map, filter, reduce, first, last, isEmpty
+- String utilities: split, trim, contains, toUpper, toLower, substring
+- Numeric methods: abs, min, max on integers and floats
+- Math module: pi, e, floor, ceil, round
 - print/println built-in functions
 
 ## Conventions
