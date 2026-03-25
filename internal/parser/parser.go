@@ -1,0 +1,1352 @@
+package parser
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/damonswayn/newtalk/internal/lexer"
+)
+
+// Parser is a recursive descent parser for Newtalk.
+type Parser struct {
+	tokens []lexer.Token
+	pos    int
+}
+
+// Parse parses a token slice into a Program AST.
+func Parse(tokens []lexer.Token) (*Program, error) {
+	p := &Parser{tokens: tokens}
+	return p.parseProgram()
+}
+
+// ---------------------------------------------------------------------------
+// Token helpers
+// ---------------------------------------------------------------------------
+
+func (p *Parser) current() lexer.Token {
+	if p.pos >= len(p.tokens) {
+		return lexer.Token{Type: lexer.TokenEOF}
+	}
+	return p.tokens[p.pos]
+}
+
+func (p *Parser) peek() lexer.Token {
+	next := p.pos + 1
+	if next >= len(p.tokens) {
+		return lexer.Token{Type: lexer.TokenEOF}
+	}
+	return p.tokens[next]
+}
+
+func (p *Parser) advance() lexer.Token {
+	tok := p.current()
+	p.pos++
+	return tok
+}
+
+func (p *Parser) expect(tt lexer.TokenType) (lexer.Token, error) {
+	tok := p.current()
+	if tok.Type != tt {
+		return tok, p.errorf("expected %s, got %s", tt, tok.Type)
+	}
+	p.advance()
+	return tok, nil
+}
+
+func (p *Parser) check(tt lexer.TokenType) bool {
+	return p.current().Type == tt
+}
+
+func (p *Parser) match(tt lexer.TokenType) bool {
+	if p.check(tt) {
+		p.advance()
+		return true
+	}
+	return false
+}
+
+func (p *Parser) errorf(format string, args ...any) error {
+	tok := p.current()
+	return fmt.Errorf("%s: %s", tok.Pos, fmt.Sprintf(format, args...))
+}
+
+// ---------------------------------------------------------------------------
+// Program
+// ---------------------------------------------------------------------------
+
+func (p *Parser) parseProgram() (*Program, error) {
+	prog := &Program{}
+	for !p.check(lexer.TokenEOF) {
+		decl, err := p.parseTopLevel()
+		if err != nil {
+			return nil, err
+		}
+		prog.Decls = append(prog.Decls, decl)
+	}
+	return prog, nil
+}
+
+func (p *Parser) parseTopLevel() (Decl, error) {
+	switch p.current().Type {
+	case lexer.TokenLet:
+		return p.parseLetDecl()
+	case lexer.TokenVar:
+		return p.parseVarDecl()
+	case lexer.TokenFunc:
+		return p.parseFuncDecl()
+	case lexer.TokenClass:
+		return p.parseClassDecl()
+	case lexer.TokenTrait:
+		return p.parseTraitDecl()
+	case lexer.TokenModule:
+		return p.parseModuleDecl()
+	case lexer.TokenImport:
+		return p.parseImportDecl()
+	case lexer.TokenExport:
+		return p.parseExportDecl()
+	default:
+		return nil, p.errorf("expected declaration, got %s", p.current().Type)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Declarations
+// ---------------------------------------------------------------------------
+
+func (p *Parser) parseLetDecl() (*LetDecl, error) {
+	tok, _ := p.expect(lexer.TokenLet)
+	name, err := p.expect(lexer.TokenIdent)
+	if err != nil {
+		return nil, err
+	}
+
+	typeAnno := ""
+	if p.match(lexer.TokenColon) {
+		typeTok, err := p.expect(lexer.TokenIdent)
+		if err != nil {
+			return nil, err
+		}
+		typeAnno = typeTok.Literal
+	}
+
+	if _, err := p.expect(lexer.TokenAssign); err != nil {
+		return nil, err
+	}
+
+	value, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+
+	return &LetDecl{
+		Name:     name.Literal,
+		TypeAnno: typeAnno,
+		Value:    value,
+		DeclPos:  tok.Pos,
+	}, nil
+}
+
+func (p *Parser) parseVarDecl() (*VarDecl, error) {
+	tok, _ := p.expect(lexer.TokenVar)
+	name, err := p.expect(lexer.TokenIdent)
+	if err != nil {
+		return nil, err
+	}
+
+	typeAnno := ""
+	if p.match(lexer.TokenColon) {
+		typeTok, err := p.expect(lexer.TokenIdent)
+		if err != nil {
+			return nil, err
+		}
+		typeAnno = typeTok.Literal
+	}
+
+	if _, err := p.expect(lexer.TokenAssign); err != nil {
+		return nil, err
+	}
+
+	value, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+
+	return &VarDecl{
+		Name:     name.Literal,
+		TypeAnno: typeAnno,
+		Value:    value,
+		DeclPos:  tok.Pos,
+	}, nil
+}
+
+func (p *Parser) parseFuncDecl() (*MethodDecl, error) {
+	return p.parseMethodDecl(false)
+}
+
+func (p *Parser) parseMethodDecl(isClassFunc bool) (*MethodDecl, error) {
+	var tok lexer.Token
+	if isClassFunc {
+		tok = p.advance() // consume "class func"
+	} else {
+		tok, _ = p.expect(lexer.TokenFunc)
+	}
+
+	selector, params, err := p.parseMethodSignature()
+	if err != nil {
+		return nil, err
+	}
+
+	returnType := ""
+	if p.match(lexer.TokenArrow) {
+		typeTok, err := p.expect(lexer.TokenIdent)
+		if err != nil {
+			return nil, err
+		}
+		returnType = typeTok.Literal
+	}
+
+	body, err := p.parseBlock()
+	if err != nil {
+		return nil, err
+	}
+
+	return &MethodDecl{
+		Selector:    selector,
+		Params:      params,
+		ReturnType:  returnType,
+		Body:        body,
+		IsClassFunc: isClassFunc,
+		DeclPos:     tok.Pos,
+	}, nil
+}
+
+func (p *Parser) parseMethodSignature() (string, []Param, error) {
+	// Binary operator method: func + (other: Point)
+	if p.isBinaryOp(p.current().Type) {
+		op := p.advance()
+		if _, err := p.expect(lexer.TokenLParen); err != nil {
+			return "", nil, err
+		}
+		params, err := p.parseParamList()
+		if err != nil {
+			return "", nil, err
+		}
+		if _, err := p.expect(lexer.TokenRParen); err != nil {
+			return "", nil, err
+		}
+		return op.Literal, params, nil
+	}
+
+	// Regular method name
+	name, err := p.expect(lexer.TokenIdent)
+	if err != nil {
+		return "", nil, err
+	}
+
+	// Unary method: no parens
+	if !p.check(lexer.TokenLParen) {
+		return name.Literal, nil, nil
+	}
+
+	p.advance() // consume '('
+	if p.check(lexer.TokenRParen) {
+		p.advance()
+		return name.Literal, nil, nil
+	}
+
+	params, err := p.parseParamList()
+	if err != nil {
+		return "", nil, err
+	}
+
+	if _, err := p.expect(lexer.TokenRParen); err != nil {
+		return "", nil, err
+	}
+
+	// Build keyword selector from labels.
+	// If any param has a label (including the name used as label for keyword messages),
+	// we build a keyword selector.
+	hasLabels := false
+	for _, param := range params {
+		if param.Label != "" {
+			hasLabels = true
+			break
+		}
+	}
+
+	if hasLabels {
+		selector := ""
+		for _, param := range params {
+			if param.Label != "" {
+				selector += param.Label + ":"
+			}
+		}
+		return selector, params, nil
+	}
+
+	return name.Literal, params, nil
+}
+
+func (p *Parser) parseParamList() ([]Param, error) {
+	var params []Param
+	for {
+		param, err := p.parseParam()
+		if err != nil {
+			return nil, err
+		}
+		params = append(params, param)
+		if !p.match(lexer.TokenComma) {
+			break
+		}
+	}
+	return params, nil
+}
+
+func (p *Parser) parseParam() (Param, error) {
+	first, err := p.expect(lexer.TokenIdent)
+	if err != nil {
+		return Param{}, err
+	}
+
+	// Check for "label: type" pattern in method signature params
+	if p.match(lexer.TokenColon) {
+		// This is "label: Type" — label is the external name.
+		// In a method param like "other: Point", the label is "other" and so is the name.
+		// Skip the type annotation if it's an identifier.
+		if p.check(lexer.TokenIdent) {
+			p.advance() // consume type annotation
+		}
+		return Param{Label: first.Literal, Name: first.Literal}, nil
+	}
+
+	return Param{Name: first.Literal}, nil
+}
+
+func (p *Parser) isBinaryOp(tt lexer.TokenType) bool {
+	switch tt {
+	case lexer.TokenPlus, lexer.TokenMinus, lexer.TokenStar, lexer.TokenSlash,
+		lexer.TokenPercent, lexer.TokenEq, lexer.TokenNotEq, lexer.TokenLess,
+		lexer.TokenGreater, lexer.TokenLessEq, lexer.TokenGreaterEq, lexer.TokenConcat:
+		return true
+	}
+	return false
+}
+
+func (p *Parser) parseClassDecl() (*ClassDecl, error) {
+	tok, _ := p.expect(lexer.TokenClass)
+	name, err := p.expect(lexer.TokenIdent)
+	if err != nil {
+		return nil, err
+	}
+
+	superclass := ""
+	var traits []string
+
+	// Parse inheritance: "class Foo : Bar + Trait1 + Trait2"
+	if p.match(lexer.TokenColon) {
+		superName, err := p.expect(lexer.TokenIdent)
+		if err != nil {
+			return nil, err
+		}
+		superclass = superName.Literal
+
+		for p.match(lexer.TokenPlus) {
+			traitName, err := p.expect(lexer.TokenIdent)
+			if err != nil {
+				return nil, err
+			}
+			traits = append(traits, traitName.Literal)
+		}
+	}
+
+	if _, err := p.expect(lexer.TokenLBrace); err != nil {
+		return nil, err
+	}
+
+	var ivars []InstanceVar
+	var methods []MethodDecl
+
+	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
+		switch p.current().Type {
+		case lexer.TokenLet, lexer.TokenVar:
+			ivar, err := p.parseInstanceVar()
+			if err != nil {
+				return nil, err
+			}
+			ivars = append(ivars, ivar...)
+		case lexer.TokenFunc:
+			m, err := p.parseMethodDecl(false)
+			if err != nil {
+				return nil, err
+			}
+			methods = append(methods, *m)
+		case lexer.TokenClassFunc:
+			m, err := p.parseMethodDecl(true)
+			if err != nil {
+				return nil, err
+			}
+			methods = append(methods, *m)
+		default:
+			return nil, p.errorf("unexpected %s in class body", p.current().Type)
+		}
+	}
+
+	if _, err := p.expect(lexer.TokenRBrace); err != nil {
+		return nil, err
+	}
+
+	return &ClassDecl{
+		Name:         name.Literal,
+		Superclass:   superclass,
+		Traits:       traits,
+		InstanceVars: ivars,
+		Methods:      methods,
+		DeclPos:      tok.Pos,
+	}, nil
+}
+
+func (p *Parser) parseInstanceVar() ([]InstanceVar, error) {
+	mutable := p.current().Type == lexer.TokenVar
+	p.advance() // consume let/var
+
+	// Parse comma-separated names: "let x, y, z: Type"
+	var names []string
+	first, err := p.expect(lexer.TokenIdent)
+	if err != nil {
+		return nil, err
+	}
+	names = append(names, first.Literal)
+
+	for p.match(lexer.TokenComma) {
+		n, err := p.expect(lexer.TokenIdent)
+		if err != nil {
+			return nil, err
+		}
+		names = append(names, n.Literal)
+	}
+
+	typeAnno := ""
+	if p.match(lexer.TokenColon) {
+		t, err := p.expect(lexer.TokenIdent)
+		if err != nil {
+			return nil, err
+		}
+		typeAnno = t.Literal
+	}
+
+	var ivars []InstanceVar
+	for _, name := range names {
+		ivars = append(ivars, InstanceVar{
+			Mutable:  mutable,
+			Name:     name,
+			TypeAnno: typeAnno,
+		})
+	}
+	return ivars, nil
+}
+
+func (p *Parser) parseTraitDecl() (*TraitDecl, error) {
+	tok, _ := p.expect(lexer.TokenTrait)
+	name, err := p.expect(lexer.TokenIdent)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := p.expect(lexer.TokenLBrace); err != nil {
+		return nil, err
+	}
+
+	var required []MethodDecl
+	var provided []MethodDecl
+
+	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
+		if p.match(lexer.TokenRequire) {
+			m, err := p.parseMethodDecl(false)
+			if err != nil {
+				return nil, err
+			}
+			required = append(required, *m)
+		} else if p.check(lexer.TokenFunc) {
+			m, err := p.parseMethodDecl(false)
+			if err != nil {
+				return nil, err
+			}
+			provided = append(provided, *m)
+		} else {
+			return nil, p.errorf("unexpected %s in trait body", p.current().Type)
+		}
+	}
+
+	if _, err := p.expect(lexer.TokenRBrace); err != nil {
+		return nil, err
+	}
+
+	return &TraitDecl{
+		Name:            name.Literal,
+		RequiredMethods: required,
+		ProvidedMethods: provided,
+		DeclPos:         tok.Pos,
+	}, nil
+}
+
+func (p *Parser) parseModuleDecl() (*ModuleDecl, error) {
+	tok, _ := p.expect(lexer.TokenModule)
+	name, err := p.expect(lexer.TokenIdent)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := p.expect(lexer.TokenLBrace); err != nil {
+		return nil, err
+	}
+
+	var decls []Decl
+	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
+		d, err := p.parseTopLevel()
+		if err != nil {
+			return nil, err
+		}
+		decls = append(decls, d)
+	}
+
+	if _, err := p.expect(lexer.TokenRBrace); err != nil {
+		return nil, err
+	}
+
+	return &ModuleDecl{
+		Name:    name.Literal,
+		Decls:   decls,
+		DeclPos: tok.Pos,
+	}, nil
+}
+
+func (p *Parser) parseImportDecl() (*ImportDecl, error) {
+	tok, _ := p.expect(lexer.TokenImport)
+	first, err := p.expect(lexer.TokenIdent)
+	if err != nil {
+		return nil, err
+	}
+
+	path := first.Literal
+	for p.match(lexer.TokenDot) {
+		next, err := p.expect(lexer.TokenIdent)
+		if err != nil {
+			return nil, err
+		}
+		path += "." + next.Literal
+	}
+
+	return &ImportDecl{
+		Path:    path,
+		DeclPos: tok.Pos,
+	}, nil
+}
+
+func (p *Parser) parseExportDecl() (*ExportDecl, error) {
+	tok, _ := p.expect(lexer.TokenExport)
+	inner, err := p.parseTopLevel()
+	if err != nil {
+		return nil, err
+	}
+	return &ExportDecl{
+		Inner:   inner,
+		DeclPos: tok.Pos,
+	}, nil
+}
+
+// ---------------------------------------------------------------------------
+// Statements
+// ---------------------------------------------------------------------------
+
+func (p *Parser) parseBlock() ([]Stmt, error) {
+	if _, err := p.expect(lexer.TokenLBrace); err != nil {
+		return nil, err
+	}
+	var stmts []Stmt
+	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
+		s, err := p.parseStmt()
+		if err != nil {
+			return nil, err
+		}
+		stmts = append(stmts, s)
+	}
+	if _, err := p.expect(lexer.TokenRBrace); err != nil {
+		return nil, err
+	}
+	return stmts, nil
+}
+
+func (p *Parser) parseStmt() (Stmt, error) {
+	switch p.current().Type {
+	case lexer.TokenLet:
+		return p.parseLetDecl()
+	case lexer.TokenVar:
+		return p.parseVarDecl()
+	case lexer.TokenReturn:
+		return p.parseReturnStmt()
+	case lexer.TokenIf:
+		return p.parseIfStmt()
+	case lexer.TokenWhile:
+		return p.parseWhileStmt()
+	case lexer.TokenFor:
+		return p.parseForStmt()
+	default:
+		return p.parseExprOrAssignStmt()
+	}
+}
+
+func (p *Parser) parseReturnStmt() (*ReturnStmt, error) {
+	tok, _ := p.expect(lexer.TokenReturn)
+
+	// Bare return if next token starts a new statement or closes a block.
+	if p.check(lexer.TokenRBrace) || p.check(lexer.TokenEOF) {
+		return &ReturnStmt{StmtPos: tok.Pos}, nil
+	}
+
+	value, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+	return &ReturnStmt{Value: value, StmtPos: tok.Pos}, nil
+}
+
+func (p *Parser) parseIfStmt() (*IfStmt, error) {
+	tok, _ := p.expect(lexer.TokenIf)
+
+	if _, err := p.expect(lexer.TokenLParen); err != nil {
+		return nil, err
+	}
+	cond, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(lexer.TokenRParen); err != nil {
+		return nil, err
+	}
+
+	then, err := p.parseBlock()
+	if err != nil {
+		return nil, err
+	}
+
+	var elseBody []Stmt
+	if p.match(lexer.TokenElse) {
+		if p.check(lexer.TokenIf) {
+			elseIf, err := p.parseIfStmt()
+			if err != nil {
+				return nil, err
+			}
+			elseBody = []Stmt{elseIf}
+		} else {
+			elseBody, err = p.parseBlock()
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	return &IfStmt{
+		Condition: cond,
+		Then:      then,
+		Else:      elseBody,
+		StmtPos:   tok.Pos,
+	}, nil
+}
+
+func (p *Parser) parseWhileStmt() (*WhileStmt, error) {
+	tok, _ := p.expect(lexer.TokenWhile)
+
+	if _, err := p.expect(lexer.TokenLParen); err != nil {
+		return nil, err
+	}
+	cond, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(lexer.TokenRParen); err != nil {
+		return nil, err
+	}
+
+	body, err := p.parseBlock()
+	if err != nil {
+		return nil, err
+	}
+
+	return &WhileStmt{
+		Condition: cond,
+		Body:      body,
+		StmtPos:   tok.Pos,
+	}, nil
+}
+
+func (p *Parser) parseForStmt() (*ForStmt, error) {
+	tok, _ := p.expect(lexer.TokenFor)
+
+	if _, err := p.expect(lexer.TokenLParen); err != nil {
+		return nil, err
+	}
+	varName, err := p.expect(lexer.TokenIdent)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(lexer.TokenIn); err != nil {
+		return nil, err
+	}
+	collection, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(lexer.TokenRParen); err != nil {
+		return nil, err
+	}
+
+	body, err := p.parseBlock()
+	if err != nil {
+		return nil, err
+	}
+
+	return &ForStmt{
+		VarName:    varName.Literal,
+		Collection: collection,
+		Body:       body,
+		StmtPos:    tok.Pos,
+	}, nil
+}
+
+func (p *Parser) parseExprOrAssignStmt() (Stmt, error) {
+	pos := p.current().Pos
+	expr, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+
+	if p.match(lexer.TokenAssign) {
+		value, err := p.parseExpr()
+		if err != nil {
+			return nil, err
+		}
+		return &AssignStmt{
+			Target:  expr,
+			Value:   value,
+			StmtPos: pos,
+		}, nil
+	}
+
+	return &ExprStmt{Expr: expr, StmtPos: pos}, nil
+}
+
+// ---------------------------------------------------------------------------
+// Expressions — precedence climbing
+// ---------------------------------------------------------------------------
+
+func (p *Parser) parseExpr() (Expr, error) {
+	return p.parseOr()
+}
+
+func (p *Parser) parseOr() (Expr, error) {
+	left, err := p.parseAnd()
+	if err != nil {
+		return nil, err
+	}
+	for p.check(lexer.TokenOr) {
+		op := p.advance()
+		right, err := p.parseAnd()
+		if err != nil {
+			return nil, err
+		}
+		left = &BinaryExpr{Left: left, Op: op.Literal, Right: right, ExprPos: left.Pos()}
+	}
+	return left, nil
+}
+
+func (p *Parser) parseAnd() (Expr, error) {
+	left, err := p.parseEquality()
+	if err != nil {
+		return nil, err
+	}
+	for p.check(lexer.TokenAnd) {
+		op := p.advance()
+		right, err := p.parseEquality()
+		if err != nil {
+			return nil, err
+		}
+		left = &BinaryExpr{Left: left, Op: op.Literal, Right: right, ExprPos: left.Pos()}
+	}
+	return left, nil
+}
+
+func (p *Parser) parseEquality() (Expr, error) {
+	left, err := p.parseComparison()
+	if err != nil {
+		return nil, err
+	}
+	for p.check(lexer.TokenEq) || p.check(lexer.TokenNotEq) {
+		op := p.advance()
+		right, err := p.parseComparison()
+		if err != nil {
+			return nil, err
+		}
+		left = &BinaryExpr{Left: left, Op: op.Literal, Right: right, ExprPos: left.Pos()}
+	}
+	return left, nil
+}
+
+func (p *Parser) parseComparison() (Expr, error) {
+	left, err := p.parseConcat()
+	if err != nil {
+		return nil, err
+	}
+	for p.check(lexer.TokenLess) || p.check(lexer.TokenGreater) ||
+		p.check(lexer.TokenLessEq) || p.check(lexer.TokenGreaterEq) {
+		op := p.advance()
+		right, err := p.parseConcat()
+		if err != nil {
+			return nil, err
+		}
+		left = &BinaryExpr{Left: left, Op: op.Literal, Right: right, ExprPos: left.Pos()}
+	}
+	return left, nil
+}
+
+func (p *Parser) parseConcat() (Expr, error) {
+	left, err := p.parseAddition()
+	if err != nil {
+		return nil, err
+	}
+	for p.check(lexer.TokenConcat) {
+		op := p.advance()
+		right, err := p.parseAddition()
+		if err != nil {
+			return nil, err
+		}
+		left = &BinaryExpr{Left: left, Op: op.Literal, Right: right, ExprPos: left.Pos()}
+	}
+	return left, nil
+}
+
+func (p *Parser) parseAddition() (Expr, error) {
+	left, err := p.parseMultiplication()
+	if err != nil {
+		return nil, err
+	}
+	for p.check(lexer.TokenPlus) || p.check(lexer.TokenMinus) {
+		op := p.advance()
+		right, err := p.parseMultiplication()
+		if err != nil {
+			return nil, err
+		}
+		left = &BinaryExpr{Left: left, Op: op.Literal, Right: right, ExprPos: left.Pos()}
+	}
+	return left, nil
+}
+
+func (p *Parser) parseMultiplication() (Expr, error) {
+	left, err := p.parseRange()
+	if err != nil {
+		return nil, err
+	}
+	for p.check(lexer.TokenStar) || p.check(lexer.TokenSlash) || p.check(lexer.TokenPercent) {
+		op := p.advance()
+		right, err := p.parseRange()
+		if err != nil {
+			return nil, err
+		}
+		left = &BinaryExpr{Left: left, Op: op.Literal, Right: right, ExprPos: left.Pos()}
+	}
+	return left, nil
+}
+
+func (p *Parser) parseRange() (Expr, error) {
+	left, err := p.parseUnary()
+	if err != nil {
+		return nil, err
+	}
+	if p.check(lexer.TokenDotDot) {
+		p.advance()
+		right, err := p.parseUnary()
+		if err != nil {
+			return nil, err
+		}
+		return &RangeLit{Start: left, End: right, ExprPos: left.Pos()}, nil
+	}
+	return left, nil
+}
+
+func (p *Parser) parseUnary() (Expr, error) {
+	if p.check(lexer.TokenBang) || p.check(lexer.TokenMinus) {
+		op := p.advance()
+		operand, err := p.parseUnary()
+		if err != nil {
+			return nil, err
+		}
+		return &UnaryExpr{Op: op.Literal, Operand: operand, ExprPos: op.Pos}, nil
+	}
+	return p.parsePostfix()
+}
+
+func (p *Parser) parsePostfix() (Expr, error) {
+	expr, err := p.parsePrimary()
+	if err != nil {
+		return nil, err
+	}
+
+	for {
+		if p.check(lexer.TokenDot) {
+			p.advance()
+			name, err := p.expect(lexer.TokenIdent)
+			if err != nil {
+				return nil, err
+			}
+
+			// Check for keyword message: receiver.method(label1: arg1, label2: arg2)
+			if p.check(lexer.TokenLParen) {
+				p.advance()
+				if p.check(lexer.TokenRParen) {
+					p.advance()
+					expr = &MessageSend{
+						Receiver: expr,
+						Selector: name.Literal,
+						ExprPos:  expr.Pos(),
+					}
+					continue
+				}
+
+				args, labels, err := p.parseCallArgs()
+				if err != nil {
+					return nil, err
+				}
+				if _, err := p.expect(lexer.TokenRParen); err != nil {
+					return nil, err
+				}
+
+				selector := name.Literal
+				if len(labels) > 0 {
+					selector = ""
+					for _, l := range labels {
+						selector += l + ":"
+					}
+				}
+
+				expr = &MessageSend{
+					Receiver: expr,
+					Selector: selector,
+					Args:     args,
+					Labels:   labels,
+					ExprPos:  expr.Pos(),
+				}
+			} else {
+				// Unary message
+				expr = &MessageSend{
+					Receiver: expr,
+					Selector: name.Literal,
+					ExprPos:  expr.Pos(),
+				}
+			}
+		} else {
+			break
+		}
+	}
+
+	return expr, nil
+}
+
+func (p *Parser) parseCallArgs() ([]Expr, []string, error) {
+	var args []Expr
+	var labels []string
+	hasLabels := false
+
+	for {
+		// Check for "label: expr" pattern.
+		// We need lookahead: if current is IDENT and next is COLON, it's a keyword arg.
+		if p.check(lexer.TokenIdent) && p.peek().Type == lexer.TokenColon {
+			if !hasLabels {
+				// Retroactively fill empty labels for earlier positional args.
+				hasLabels = true
+				for range args {
+					labels = append(labels, "")
+				}
+			}
+			label := p.advance()
+			p.advance() // consume ':'
+			arg, err := p.parseExpr()
+			if err != nil {
+				return nil, nil, err
+			}
+			labels = append(labels, label.Literal)
+			args = append(args, arg)
+		} else {
+			arg, err := p.parseExpr()
+			if err != nil {
+				return nil, nil, err
+			}
+			if hasLabels {
+				labels = append(labels, "")
+			}
+			args = append(args, arg)
+		}
+
+		if !p.match(lexer.TokenComma) {
+			break
+		}
+	}
+
+	if !hasLabels {
+		return args, nil, nil
+	}
+	return args, labels, nil
+}
+
+// ---------------------------------------------------------------------------
+// Primary expressions
+// ---------------------------------------------------------------------------
+
+func (p *Parser) parsePrimary() (Expr, error) {
+	tok := p.current()
+
+	switch tok.Type {
+	case lexer.TokenInt:
+		p.advance()
+		val, err := strconv.ParseInt(tok.Literal, 10, 64)
+		if err != nil {
+			return nil, p.errorf("invalid integer: %s", tok.Literal)
+		}
+		return &IntLit{Value: val, ExprPos: tok.Pos}, nil
+
+	case lexer.TokenFloat:
+		p.advance()
+		val, err := strconv.ParseFloat(tok.Literal, 64)
+		if err != nil {
+			return nil, p.errorf("invalid float: %s", tok.Literal)
+		}
+		return &FloatLit{Value: val, ExprPos: tok.Pos}, nil
+
+	case lexer.TokenString:
+		p.advance()
+		return &StringLit{Value: tok.Literal, ExprPos: tok.Pos}, nil
+
+	case lexer.TokenSymbol:
+		p.advance()
+		return &SymbolLit{Name: tok.Literal, ExprPos: tok.Pos}, nil
+
+	case lexer.TokenTrue:
+		p.advance()
+		return &BoolLit{Value: true, ExprPos: tok.Pos}, nil
+
+	case lexer.TokenFalse:
+		p.advance()
+		return &BoolLit{Value: false, ExprPos: tok.Pos}, nil
+
+	case lexer.TokenNil:
+		p.advance()
+		return &NilLit{ExprPos: tok.Pos}, nil
+
+	case lexer.TokenSelf:
+		p.advance()
+		return &SelfExpr{ExprPos: tok.Pos}, nil
+
+	case lexer.TokenIdent:
+		p.advance()
+		ident := &Ident{Name: tok.Literal, ExprPos: tok.Pos}
+
+		// Check for function call: ident(args)
+		if p.check(lexer.TokenLParen) {
+			p.advance()
+			if p.check(lexer.TokenRParen) {
+				p.advance()
+				return &MessageSend{
+					Receiver: nil,
+					Selector: tok.Literal,
+					ExprPos:  tok.Pos,
+				}, nil
+			}
+			args, labels, err := p.parseCallArgs()
+			if err != nil {
+				return nil, err
+			}
+			if _, err := p.expect(lexer.TokenRParen); err != nil {
+				return nil, err
+			}
+			selector := tok.Literal
+			if len(labels) > 0 {
+				selector = ""
+				for _, l := range labels {
+					selector += l + ":"
+				}
+			}
+			return &MessageSend{
+				Receiver: nil,
+				Selector: selector,
+				Args:     args,
+				Labels:   labels,
+				ExprPos:  tok.Pos,
+			}, nil
+		}
+
+		return ident, nil
+
+	case lexer.TokenLParen:
+		p.advance()
+		inner, err := p.parseExpr()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.expect(lexer.TokenRParen); err != nil {
+			return nil, err
+		}
+		return &ParenExpr{Inner: inner, ExprPos: tok.Pos}, nil
+
+	case lexer.TokenLBrace:
+		return p.parseBlockLit()
+
+	case lexer.TokenLBracket:
+		return p.parseArrayLit()
+
+	case lexer.TokenHashBrace:
+		return p.parseDictLit()
+
+	case lexer.TokenMatch:
+		return p.parseMatchExpr()
+
+	default:
+		return nil, p.errorf("unexpected token %s", tok.Type)
+	}
+}
+
+func (p *Parser) parseBlockLit() (Expr, error) {
+	tok, _ := p.expect(lexer.TokenLBrace)
+
+	var params []string
+
+	// Check for param list: { |x, y| body }
+	if p.check(lexer.TokenPipe) {
+		p.advance() // consume '|'
+		for !p.check(lexer.TokenPipe) && !p.check(lexer.TokenEOF) {
+			name, err := p.expect(lexer.TokenIdent)
+			if err != nil {
+				return nil, err
+			}
+			params = append(params, name.Literal)
+			if !p.match(lexer.TokenComma) {
+				break
+			}
+		}
+		if _, err := p.expect(lexer.TokenPipe); err != nil {
+			return nil, err
+		}
+	}
+
+	var body []Stmt
+	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
+		s, err := p.parseStmt()
+		if err != nil {
+			return nil, err
+		}
+		body = append(body, s)
+	}
+
+	if _, err := p.expect(lexer.TokenRBrace); err != nil {
+		return nil, err
+	}
+
+	return &BlockLit{Params: params, Body: body, ExprPos: tok.Pos}, nil
+}
+
+func (p *Parser) parseArrayLit() (Expr, error) {
+	tok, _ := p.expect(lexer.TokenLBracket)
+
+	var elements []Expr
+	if !p.check(lexer.TokenRBracket) {
+		for {
+			elem, err := p.parseExpr()
+			if err != nil {
+				return nil, err
+			}
+			elements = append(elements, elem)
+			if !p.match(lexer.TokenComma) {
+				break
+			}
+		}
+	}
+
+	if _, err := p.expect(lexer.TokenRBracket); err != nil {
+		return nil, err
+	}
+
+	return &ArrayLit{Elements: elements, ExprPos: tok.Pos}, nil
+}
+
+func (p *Parser) parseDictLit() (Expr, error) {
+	tok, _ := p.expect(lexer.TokenHashBrace)
+
+	var entries []DictEntry
+	if !p.check(lexer.TokenRBrace) {
+		for {
+			key, err := p.parseExpr()
+			if err != nil {
+				return nil, err
+			}
+			if _, err := p.expect(lexer.TokenColon); err != nil {
+				return nil, err
+			}
+			value, err := p.parseExpr()
+			if err != nil {
+				return nil, err
+			}
+			entries = append(entries, DictEntry{Key: key, Value: value})
+			if !p.match(lexer.TokenComma) {
+				break
+			}
+		}
+	}
+
+	if _, err := p.expect(lexer.TokenRBrace); err != nil {
+		return nil, err
+	}
+
+	return &DictLit{Entries: entries, ExprPos: tok.Pos}, nil
+}
+
+func (p *Parser) parseMatchExpr() (Expr, error) {
+	tok, _ := p.expect(lexer.TokenMatch)
+
+	if _, err := p.expect(lexer.TokenLParen); err != nil {
+		return nil, err
+	}
+	subject, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(lexer.TokenRParen); err != nil {
+		return nil, err
+	}
+
+	if _, err := p.expect(lexer.TokenLBrace); err != nil {
+		return nil, err
+	}
+
+	var cases []MatchCase
+	var elseBody []Stmt
+
+	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
+		if p.check(lexer.TokenElse) {
+			p.advance()
+			if _, err := p.expect(lexer.TokenFatArrow); err != nil {
+				return nil, err
+			}
+			body, err := p.parseMatchBody()
+			if err != nil {
+				return nil, err
+			}
+			elseBody = body
+			break
+		}
+
+		if _, err := p.expect(lexer.TokenCase); err != nil {
+			return nil, err
+		}
+
+		mc, err := p.parseMatchCase()
+		if err != nil {
+			return nil, err
+		}
+		cases = append(cases, mc)
+	}
+
+	if _, err := p.expect(lexer.TokenRBrace); err != nil {
+		return nil, err
+	}
+
+	return &MatchExpr{
+		Subject:  subject,
+		Cases:    cases,
+		ElseBody: elseBody,
+		ExprPos:  tok.Pos,
+	}, nil
+}
+
+func (p *Parser) parseMatchCase() (MatchCase, error) {
+	var mc MatchCase
+
+	// "case let s: String => ..."
+	if p.check(lexer.TokenLet) {
+		p.advance()
+		name, err := p.expect(lexer.TokenIdent)
+		if err != nil {
+			return mc, err
+		}
+		mc.Binding = name.Literal
+		if p.match(lexer.TokenColon) {
+			typeTok, err := p.expect(lexer.TokenIdent)
+			if err != nil {
+				return mc, err
+			}
+			mc.BindingType = typeTok.Literal
+		}
+	} else {
+		pattern, err := p.parseExpr()
+		if err != nil {
+			return mc, err
+		}
+		mc.Pattern = pattern
+	}
+
+	if _, err := p.expect(lexer.TokenFatArrow); err != nil {
+		return mc, err
+	}
+
+	body, err := p.parseMatchBody()
+	if err != nil {
+		return mc, err
+	}
+	mc.Body = body
+	return mc, nil
+}
+
+func (p *Parser) parseMatchBody() ([]Stmt, error) {
+	// Match body can be a single expression or a block.
+	if p.check(lexer.TokenLBrace) {
+		return p.parseBlock()
+	}
+
+	// Single expression — wrap as ExprStmt.
+	expr, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+	return []Stmt{&ExprStmt{Expr: expr, StmtPos: expr.Pos()}}, nil
+}
+
+// RequiredMethodStub represents a required method in a trait that has no body.
+// We handle it by checking if there's a block following the signature.
+func (p *Parser) parseTraitMethodDecl() (*MethodDecl, error) {
+	tok, _ := p.expect(lexer.TokenFunc)
+	selector, params, err := p.parseMethodSignature()
+	if err != nil {
+		return nil, err
+	}
+
+	returnType := ""
+	if p.match(lexer.TokenArrow) {
+		typeTok, err := p.expect(lexer.TokenIdent)
+		if err != nil {
+			return nil, err
+		}
+		returnType = typeTok.Literal
+	}
+
+	var body []Stmt
+	if p.check(lexer.TokenLBrace) {
+		body, err = p.parseBlock()
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return &MethodDecl{
+		Selector:   selector,
+		Params:     params,
+		ReturnType: returnType,
+		Body:       body,
+		DeclPos:    tok.Pos,
+	}, nil
+}

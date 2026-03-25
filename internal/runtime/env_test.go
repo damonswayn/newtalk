@@ -1,0 +1,154 @@
+package runtime
+
+import (
+	"testing"
+)
+
+func TestEnvDefineAndGet(t *testing.T) {
+	env := NewEnv(nil)
+	env.Define("x", NewInteger(42), false)
+
+	val, err := env.Get("x")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	intVal, ok := val.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", val)
+	}
+	if intVal.Value != 42 {
+		t.Errorf("expected 42, got %d", intVal.Value)
+	}
+}
+
+func TestEnvGetUndefined(t *testing.T) {
+	env := NewEnv(nil)
+
+	_, err := env.Get("nope")
+	if err == nil {
+		t.Fatal("expected error for undefined variable, got nil")
+	}
+}
+
+func TestEnvSetMutable(t *testing.T) {
+	env := NewEnv(nil)
+	env.Define("x", NewInteger(1), true)
+
+	err := env.Set("x", NewInteger(99))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	val, err := env.Get("x")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	intVal, ok := val.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", val)
+	}
+	if intVal.Value != 99 {
+		t.Errorf("expected 99, got %d", intVal.Value)
+	}
+}
+
+func TestEnvSetImmutableFails(t *testing.T) {
+	env := NewEnv(nil)
+	env.Define("x", NewInteger(1), false)
+
+	err := env.Set("x", NewInteger(99))
+	if err == nil {
+		t.Fatal("expected error when assigning to immutable variable, got nil")
+	}
+}
+
+func TestEnvSetUndefined(t *testing.T) {
+	env := NewEnv(nil)
+
+	err := env.Set("nope", NewInteger(1))
+	if err == nil {
+		t.Fatal("expected error for undefined variable, got nil")
+	}
+}
+
+func TestEnvEnclosedScope(t *testing.T) {
+	outer := NewEnv(nil)
+	outer.Define("x", NewInteger(10), false)
+
+	inner := NewEnv(outer)
+
+	val, err := inner.Get("x")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	intVal, ok := val.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", val)
+	}
+	if intVal.Value != 10 {
+		t.Errorf("expected 10, got %d", intVal.Value)
+	}
+}
+
+func TestEnvInnerShadowsOuter(t *testing.T) {
+	outer := NewEnv(nil)
+	outer.Define("x", NewInteger(1), false)
+
+	inner := NewEnv(outer)
+	inner.Define("x", NewInteger(2), false)
+
+	// Inner sees shadowed value.
+	innerVal, err := inner.Get("x")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	innerInt, ok := innerVal.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", innerVal)
+	}
+	if innerInt.Value != 2 {
+		t.Errorf("expected inner to see 2, got %d", innerInt.Value)
+	}
+
+	// Outer is unaffected.
+	outerVal, err := outer.Get("x")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	outerInt, ok := outerVal.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", outerVal)
+	}
+	if outerInt.Value != 1 {
+		t.Errorf("expected outer to still see 1, got %d", outerInt.Value)
+	}
+}
+
+func TestEnvSetInEnclosingScope(t *testing.T) {
+	outer := NewEnv(nil)
+	outer.Define("x", NewInteger(1), true)
+
+	inner := NewEnv(outer)
+
+	err := inner.Set("x", NewInteger(99))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Outer should see the updated value.
+	val, err := outer.Get("x")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	intVal, ok := val.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", val)
+	}
+	if intVal.Value != 99 {
+		t.Errorf("expected 99, got %d", intVal.Value)
+	}
+}

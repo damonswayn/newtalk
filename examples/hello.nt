@@ -1,0 +1,4 @@
+// Hello World in Newtalk
+let greeting = "Hello, World!"
+let name = "Newtalk"
+let message = greeting ++ " Welcome to " ++ name ++ "."

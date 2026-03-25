@@ -1,0 +1,223 @@
+package lexer
+
+import "fmt"
+
+// TokenType represents the type of a lexical token.
+type TokenType int
+
+const (
+	// Special
+	TokenEOF TokenType = iota
+	TokenIllegal
+
+	// Literals
+	TokenIdent
+	TokenInt
+	TokenFloat
+	TokenString
+	TokenSymbol
+
+	// Keywords
+	TokenLet
+	TokenVar
+	TokenFunc
+	TokenClass
+	TokenClassFunc
+	TokenTrait
+	TokenActor
+	TokenModule
+	TokenImport
+	TokenExport
+	TokenIf
+	TokenElse
+	TokenWhile
+	TokenFor
+	TokenIn
+	TokenMatch
+	TokenCase
+	TokenReturn
+	TokenSelf
+	TokenNil
+	TokenTrue
+	TokenFalse
+	TokenRequire
+	TokenSpawn
+	TokenAwait
+	TokenReceive
+	TokenLoop
+
+	// Operators
+	TokenPlus
+	TokenMinus
+	TokenStar
+	TokenSlash
+	TokenPercent
+	TokenEq
+	TokenNotEq
+	TokenLess
+	TokenGreater
+	TokenLessEq
+	TokenGreaterEq
+	TokenConcat
+	TokenAnd
+	TokenOr
+	TokenBang
+	TokenAssign
+
+	// Delimiters
+	TokenLParen
+	TokenRParen
+	TokenLBrace
+	TokenRBrace
+	TokenLBracket
+	TokenRBracket
+	TokenHashBrace
+	TokenComma
+	TokenDot
+	TokenPipe
+	TokenColon
+	TokenArrow
+	TokenFatArrow
+	TokenDotDot
+	TokenSemicolon
+	TokenNewline
+)
+
+var tokenNames = map[TokenType]string{
+	TokenEOF:     "EOF",
+	TokenIllegal: "ILLEGAL",
+
+	TokenIdent:  "IDENT",
+	TokenInt:    "INT",
+	TokenFloat:  "FLOAT",
+	TokenString: "STRING",
+	TokenSymbol: "SYMBOL",
+
+	TokenLet:       "let",
+	TokenVar:       "var",
+	TokenFunc:      "func",
+	TokenClass:     "class",
+	TokenClassFunc: "class func",
+	TokenTrait:     "trait",
+	TokenActor:     "actor",
+	TokenModule:    "module",
+	TokenImport:    "import",
+	TokenExport:    "export",
+	TokenIf:        "if",
+	TokenElse:      "else",
+	TokenWhile:     "while",
+	TokenFor:       "for",
+	TokenIn:        "in",
+	TokenMatch:     "match",
+	TokenCase:      "case",
+	TokenReturn:    "return",
+	TokenSelf:      "self",
+	TokenNil:       "nil",
+	TokenTrue:      "true",
+	TokenFalse:     "false",
+	TokenRequire:   "require",
+	TokenSpawn:     "spawn",
+	TokenAwait:     "await",
+	TokenReceive:   "receive",
+	TokenLoop:      "loop",
+
+	TokenPlus:      "+",
+	TokenMinus:     "-",
+	TokenStar:      "*",
+	TokenSlash:     "/",
+	TokenPercent:   "%",
+	TokenEq:        "==",
+	TokenNotEq:     "!=",
+	TokenLess:      "<",
+	TokenGreater:   ">",
+	TokenLessEq:    "<=",
+	TokenGreaterEq: ">=",
+	TokenConcat:    "++",
+	TokenAnd:       "&&",
+	TokenOr:        "||",
+	TokenBang:      "!",
+	TokenAssign:    "=",
+
+	TokenLParen:    "(",
+	TokenRParen:    ")",
+	TokenLBrace:    "{",
+	TokenRBrace:    "}",
+	TokenLBracket:  "[",
+	TokenRBracket:  "]",
+	TokenHashBrace: "#{",
+	TokenComma:     ",",
+	TokenDot:       ".",
+	TokenPipe:      "|",
+	TokenColon:     ":",
+	TokenArrow:     "->",
+	TokenFatArrow:  "=>",
+	TokenDotDot:    "..",
+	TokenSemicolon: ";",
+	TokenNewline:   "NEWLINE",
+}
+
+func (t TokenType) String() string {
+	if name, ok := tokenNames[t]; ok {
+		return name
+	}
+	return fmt.Sprintf("TokenType(%d)", int(t))
+}
+
+// Position represents a source location.
+type Position struct {
+	Line   int
+	Column int
+}
+
+func (p Position) String() string {
+	return fmt.Sprintf("%d:%d", p.Line, p.Column)
+}
+
+// Token represents a single lexical token.
+type Token struct {
+	Type    TokenType
+	Literal string
+	Pos     Position
+}
+
+func (t Token) String() string {
+	return fmt.Sprintf("%s %s at %s", t.Type, t.Literal, t.Pos)
+}
+
+var keywords = map[string]TokenType{
+	"let":     TokenLet,
+	"var":     TokenVar,
+	"func":    TokenFunc,
+	"class":   TokenClass,
+	"trait":   TokenTrait,
+	"actor":   TokenActor,
+	"module":  TokenModule,
+	"import":  TokenImport,
+	"export":  TokenExport,
+	"if":      TokenIf,
+	"else":    TokenElse,
+	"while":   TokenWhile,
+	"for":     TokenFor,
+	"in":      TokenIn,
+	"match":   TokenMatch,
+	"case":    TokenCase,
+	"return":  TokenReturn,
+	"self":    TokenSelf,
+	"nil":     TokenNil,
+	"true":    TokenTrue,
+	"false":   TokenFalse,
+	"require": TokenRequire,
+	"spawn":   TokenSpawn,
+	"await":   TokenAwait,
+	"receive": TokenReceive,
+	"loop":    TokenLoop,
+}
+
+// LookupIdent returns the token type for an identifier string,
+// checking if it is a keyword.
+func LookupIdent(ident string) TokenType {
+	if tok, ok := keywords[ident]; ok {
+		return tok
+	}
+	return TokenIdent
+}

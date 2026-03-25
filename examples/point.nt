@@ -1,0 +1,35 @@
+// Point class demonstrating core Newtalk features
+class Point {
+    let x: Number
+    let y: Number
+
+    class func new(x, y) {
+        return self.alloc().init(x, y)
+    }
+
+    func init(x, y) {
+        self.x = x
+        self.y = y
+        return self
+    }
+
+    func distanceTo(other: Point) {
+        let dx = self.x - other.x
+        let dy = self.y - other.y
+        return (dx * dx + dy * dy).sqrt
+    }
+
+    func + (other: Point) {
+        return Point.new(self.x + other.x, self.y + other.y)
+    }
+
+    func toString {
+        return "(" ++ self.x ++ ", " ++ self.y ++ ")"
+    }
+}
+
+// Usage
+let origin = Point.new(0, 0)
+let p = Point.new(3, 4)
+let sum = origin + p
+let dist = origin.distanceTo(other: p)
