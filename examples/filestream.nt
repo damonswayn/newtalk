@@ -1,0 +1,43 @@
+// FileStream, regex, and I/O globals demonstration
+let path = "/tmp/newtalk_demo.txt"
+
+// Write to file
+let out = FileStream.create(path)
+out.writeLine("Hello from Newtalk!")
+out.writeLine("Line two")
+out.writeLine("Line three")
+out.close
+
+// Read entire contents
+let reader = FileStream.open(path)
+let content = reader.contents
+reader.close
+println("File contents:")
+println(content)
+
+// Read line by line
+let lineReader = FileStream.open(path)
+var line = lineReader.nextLine
+while (line != nil) {
+    println(">> " ++ line)
+    line = lineReader.nextLine
+}
+lineReader.close
+
+// Check existence
+println("File exists: " ++ FileStream.exists(path))
+
+// Regex on strings
+let text = "Contact: alice@example.com or bob@test.org"
+let emails = text.findAllRegex("[a-zA-Z]+@[a-zA-Z.]+")
+println("Found " ++ emails.length ++ " emails")
+
+let masked = text.replaceRegex("[a-zA-Z]+@", "***@")
+println("Masked: " ++ masked)
+
+// Timing
+let start = clock()
+var i = 0
+while (i < 100000) { i = i + 1 }
+let elapsed = clock() - start
+println("Counted to 100000 in " ++ elapsed ++ " seconds")

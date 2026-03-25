@@ -20,8 +20,9 @@ internal/
     module.go        — NtModule (namespace with member dictionary)
     block.go         — NtBlock (closures), NtBuiltinFunc
     collection.go    — NtArray, NtDict, NtRange
+    filestream.go    — NtFileStream, NtFileStreamClass (file I/O)
     env.go           — Scope chain with immutability tracking
-    builtins.go      — print, println, Math module
+    builtins.go      — print, println, Math module, FileStream, readLine, exit, clock
 examples/            — .nt example programs
 ```
 
@@ -58,6 +59,9 @@ go run ./cmd/newtalk/ examples/hello.nt
 - String utilities: split, trim, contains, toUpper, toLower, substring
 - Numeric methods: abs, min, max on integers and floats
 - Math module: pi, e, floor, ceil, round
+- FileStream class: open, create, exists, contents, nextLine, write, writeLine, close
+- Regex string methods: matchesRegex, findRegex, findAllRegex, replaceRegex
+- I/O globals: readLine (from stdin), exit(code), clock() (seconds since epoch)
 - print/println built-in functions
 
 ## Conventions
