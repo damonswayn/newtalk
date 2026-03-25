@@ -36,6 +36,19 @@ func (interp *Interpreter) Run(prog *parser.Program) error {
 	return nil
 }
 
+// isTruthy returns whether a runtime Object is considered truthy.
+// Only NtNil and NtBool{false} are falsy; everything else is truthy.
+func isTruthy(obj runtime.Object) bool {
+	switch v := obj.(type) {
+	case *runtime.NtNil:
+		return false
+	case *runtime.NtBool:
+		return v.Value
+	default:
+		return true
+	}
+}
+
 // eval evaluates an expression node and returns the resulting runtime Object.
 func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Object, error) {
 	switch node := expr.(type) {
@@ -145,6 +158,38 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 			}
 		}
 
+	case *parser.ArrayLit:
+		elements := make([]runtime.Object, len(node.Elements))
+		for i, elemExpr := range node.Elements {
+			val, err := interp.eval(elemExpr, env)
+			if err != nil {
+				return nil, err
+			}
+			elements[i] = val
+		}
+		return runtime.NewArray(elements), nil
+
+	case *parser.DictLit:
+		entries := make([]runtime.NtDictEntry, len(node.Entries))
+		for i, entry := range node.Entries {
+			key, err := interp.eval(entry.Key, env)
+			if err != nil {
+				return nil, err
+			}
+			val, err := interp.eval(entry.Value, env)
+			if err != nil {
+				return nil, err
+			}
+			entries[i] = runtime.NtDictEntry{Key: key, Value: val}
+		}
+		return runtime.NewDict(entries), nil
+
+	case *parser.BlockLit:
+		return interp.evalBlock(node, env), nil
+
+	case *parser.MessageSend:
+		return interp.evalMessageSend(node, env)
+
 	default:
 		return nil, &RuntimeError{
 			Pos:     expr.Pos(),
@@ -153,10 +198,92 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 	}
 }
 
+// evalBlock creates an NtBlock from a BlockLit AST node, capturing the current env.
+func (interp *Interpreter) evalBlock(node *parser.BlockLit, env *runtime.Env) *runtime.NtBlock {
+	params := node.Params
+	body := node.Body
+	return runtime.NewBlock(params, func(args []runtime.Object, closureEnv *runtime.Env) (runtime.Object, error) {
+		childEnv := runtime.NewEnv(closureEnv)
+		for i, param := range params {
+			if i < len(args) {
+				childEnv.Define(param, args[i], false)
+			} else {
+				childEnv.Define(param, runtime.NtNilValue, false)
+			}
+		}
+		var lastVal runtime.Object = runtime.NtNilValue
+		for _, stmt := range body {
+			if es, ok := stmt.(*parser.ExprStmt); ok {
+				val, err := interp.eval(es.Expr, childEnv)
+				if err != nil {
+					return nil, err
+				}
+				lastVal = val
+				continue
+			}
+			if err := interp.execStmt(stmt, childEnv); err != nil {
+				if ret, ok := err.(*ReturnSignal); ok {
+					return ret.Value, nil
+				}
+				return nil, err
+			}
+		}
+		return lastVal, nil
+	}, env)
+}
+
+// evalMessageSend handles both freestanding calls (Receiver==nil) and dot-syntax calls.
+func (interp *Interpreter) evalMessageSend(node *parser.MessageSend, env *runtime.Env) (runtime.Object, error) {
+	// Evaluate all arguments
+	args := make([]runtime.Object, len(node.Args))
+	for i, argExpr := range node.Args {
+		val, err := interp.eval(argExpr, env)
+		if err != nil {
+			return nil, err
+		}
+		args[i] = val
+	}
+
+	if node.Receiver == nil {
+		// Freestanding call: look up the selector in env
+		obj, err := env.Get(node.Selector)
+		if err != nil {
+			return nil, &RuntimeError{Pos: node.Pos(), Message: err.Error()}
+		}
+		result, sendErr := obj.Send("call", args)
+		if sendErr != nil {
+			return nil, &RuntimeError{Pos: node.Pos(), Message: sendErr.Error()}
+		}
+		return result, nil
+	}
+
+	// Dot-syntax: eval receiver, then send selector
+	receiver, err := interp.eval(node.Receiver, env)
+	if err != nil {
+		return nil, err
+	}
+	result, sendErr := receiver.Send(node.Selector, args)
+	if sendErr != nil {
+		return nil, &RuntimeError{Pos: node.Pos(), Message: sendErr.Error()}
+	}
+	return result, nil
+}
+
 // execDecl executes a top-level declaration.
 func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 	switch node := decl.(type) {
 	case *parser.LetDecl:
+		// Recursive block fix: if the value is a BlockLit, define a placeholder
+		// first so the block can reference itself via the variable name.
+		if _, isBlock := node.Value.(*parser.BlockLit); isBlock {
+			env.Define(node.Name, runtime.NtNilValue, false)
+			val, err := interp.eval(node.Value, env)
+			if err != nil {
+				return err
+			}
+			env.Define(node.Name, val, false)
+			return nil
+		}
 		val, err := interp.eval(node.Value, env)
 		if err != nil {
 			return err
@@ -173,7 +300,34 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 		return nil
 
 	case *parser.MethodDecl:
-		return &RuntimeError{Pos: node.Pos(), Message: "not yet implemented: *parser.MethodDecl"}
+		params := node.Params
+		body := node.Body
+		definingEnv := env
+		fn := runtime.NewBuiltinFunc(node.Selector, func(args []runtime.Object) (runtime.Object, error) {
+			childEnv := runtime.NewEnv(definingEnv)
+			childEnv.Define("self", runtime.NtNilValue, false)
+			for i, param := range params {
+				if i < len(args) {
+					childEnv.Define(param.Name, args[i], false)
+				} else {
+					childEnv.Define(param.Name, runtime.NtNilValue, false)
+				}
+			}
+			for _, stmt := range body {
+				if err := interp.execStmt(stmt, childEnv); err != nil {
+					if ret, ok := err.(*ReturnSignal); ok {
+						return ret.Value, nil
+					}
+					return nil, err
+				}
+			}
+			return runtime.NtNilValue, nil
+		})
+		env.Define(node.Selector, fn, false)
+		return nil
+
+	case *parser.StmtDecl:
+		return interp.execStmt(node.Stmt, env)
 
 	case *parser.ClassDecl:
 		return &RuntimeError{Pos: node.Pos(), Message: "not yet implemented: *parser.ClassDecl"}
@@ -210,6 +364,107 @@ func (interp *Interpreter) execStmt(stmt parser.Stmt, env *runtime.Env) error {
 	case *parser.ExprStmt:
 		_, err := interp.eval(node.Expr, env)
 		return err
+
+	case *parser.IfStmt:
+		condVal, err := interp.eval(node.Condition, env)
+		if err != nil {
+			return err
+		}
+		if isTruthy(condVal) {
+			for _, s := range node.Then {
+				if err := interp.execStmt(s, env); err != nil {
+					return err
+				}
+			}
+		} else {
+			for _, s := range node.Else {
+				if err := interp.execStmt(s, env); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+
+	case *parser.WhileStmt:
+		for {
+			condVal, err := interp.eval(node.Condition, env)
+			if err != nil {
+				return err
+			}
+			if !isTruthy(condVal) {
+				break
+			}
+			for _, s := range node.Body {
+				if err := interp.execStmt(s, env); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+
+	case *parser.ForStmt:
+		collVal, err := interp.eval(node.Collection, env)
+		if err != nil {
+			return err
+		}
+		switch coll := collVal.(type) {
+		case *runtime.NtArray:
+			for _, elem := range coll.Elements {
+				childEnv := runtime.NewEnv(env)
+				childEnv.Define(node.VarName, elem, false)
+				for _, s := range node.Body {
+					if err := interp.execStmt(s, childEnv); err != nil {
+						return err
+					}
+				}
+			}
+		case *runtime.NtRange:
+			for i := coll.Start; i <= coll.End; i++ {
+				childEnv := runtime.NewEnv(env)
+				childEnv.Define(node.VarName, runtime.NewInteger(i), false)
+				for _, s := range node.Body {
+					if err := interp.execStmt(s, childEnv); err != nil {
+						return err
+					}
+				}
+			}
+		default:
+			return &RuntimeError{
+				Pos:     node.Pos(),
+				Message: fmt.Sprintf("for-in requires an array or range, got %T", collVal),
+			}
+		}
+		return nil
+
+	case *parser.ReturnStmt:
+		if node.Value == nil {
+			return &ReturnSignal{Value: runtime.NtNilValue}
+		}
+		val, err := interp.eval(node.Value, env)
+		if err != nil {
+			return err
+		}
+		return &ReturnSignal{Value: val}
+
+	case *parser.AssignStmt:
+		val, err := interp.eval(node.Value, env)
+		if err != nil {
+			return err
+		}
+		switch target := node.Target.(type) {
+		case *parser.Ident:
+			if setErr := env.Set(target.Name, val); setErr != nil {
+				return &RuntimeError{Pos: node.Pos(), Message: setErr.Error()}
+			}
+			return nil
+		case *parser.MessageSend:
+			return &RuntimeError{Pos: node.Pos(), Message: "field assignment not yet implemented"}
+		default:
+			return &RuntimeError{
+				Pos:     node.Pos(),
+				Message: fmt.Sprintf("invalid assignment target: %T", node.Target),
+			}
+		}
 
 	default:
 		return &RuntimeError{

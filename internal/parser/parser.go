@@ -65,6 +65,19 @@ func (p *Parser) match(tt lexer.TokenType) bool {
 	return false
 }
 
+// isStatementTerminator returns true if the current token cannot begin an expression,
+// meaning a preceding 'return' should be treated as a bare return.
+func (p *Parser) isStatementTerminator() bool {
+	switch p.current().Type {
+	case lexer.TokenRBrace, lexer.TokenEOF,
+		lexer.TokenLet, lexer.TokenVar, lexer.TokenFunc, lexer.TokenClassFunc,
+		lexer.TokenClass, lexer.TokenTrait, lexer.TokenModule, lexer.TokenImport,
+		lexer.TokenExport, lexer.TokenCase, lexer.TokenElse, lexer.TokenReturn:
+		return true
+	}
+	return false
+}
+
 func (p *Parser) errorf(format string, args ...any) error {
 	tok := p.current()
 	return fmt.Errorf("%s: %s", tok.Pos, fmt.Sprintf(format, args...))
@@ -104,8 +117,17 @@ func (p *Parser) parseTopLevel() (Decl, error) {
 		return p.parseImportDecl()
 	case lexer.TokenExport:
 		return p.parseExportDecl()
+	case lexer.TokenActor:
+		return nil, p.errorf("actor declarations are not yet supported (planned for Phase 3)")
 	default:
-		return nil, p.errorf("expected declaration, got %s", p.current().Type)
+		// Allow statements (if, while, for, assignments, expression statements)
+		// at the top level by wrapping them in a StmtDecl.
+		pos := p.current().Pos
+		stmt, err := p.parseStmt()
+		if err != nil {
+			return nil, err
+		}
+		return &StmtDecl{Stmt: stmt, DeclPos: pos}, nil
 	}
 }
 
@@ -114,7 +136,7 @@ func (p *Parser) parseTopLevel() (Decl, error) {
 // ---------------------------------------------------------------------------
 
 func (p *Parser) parseLetDecl() (*LetDecl, error) {
-	tok, _ := p.expect(lexer.TokenLet)
+	tok := p.advance() // consume 'let'
 	name, err := p.expect(lexer.TokenIdent)
 	if err != nil {
 		return nil, err
@@ -147,7 +169,7 @@ func (p *Parser) parseLetDecl() (*LetDecl, error) {
 }
 
 func (p *Parser) parseVarDecl() (*VarDecl, error) {
-	tok, _ := p.expect(lexer.TokenVar)
+	tok := p.advance() // consume 'var'
 	name, err := p.expect(lexer.TokenIdent)
 	if err != nil {
 		return nil, err
@@ -180,15 +202,15 @@ func (p *Parser) parseVarDecl() (*VarDecl, error) {
 }
 
 func (p *Parser) parseFuncDecl() (*MethodDecl, error) {
-	return p.parseMethodDecl(false)
+	return p.parseMethodDecl(false, true)
 }
 
-func (p *Parser) parseMethodDecl(isClassFunc bool) (*MethodDecl, error) {
+func (p *Parser) parseMethodDecl(isClassFunc bool, bodyRequired bool) (*MethodDecl, error) {
 	var tok lexer.Token
 	if isClassFunc {
 		tok = p.advance() // consume "class func"
 	} else {
-		tok, _ = p.expect(lexer.TokenFunc)
+		tok = p.advance() // consume 'func'
 	}
 
 	selector, params, err := p.parseMethodSignature()
@@ -205,9 +227,14 @@ func (p *Parser) parseMethodDecl(isClassFunc bool) (*MethodDecl, error) {
 		returnType = typeTok.Literal
 	}
 
-	body, err := p.parseBlock()
-	if err != nil {
-		return nil, err
+	var body []Stmt
+	if p.check(lexer.TokenLBrace) {
+		body, err = p.parseBlock()
+		if err != nil {
+			return nil, err
+		}
+	} else if bodyRequired {
+		return nil, p.errorf("expected method body")
 	}
 
 	return &MethodDecl{
@@ -263,9 +290,7 @@ func (p *Parser) parseMethodSignature() (string, []Param, error) {
 		return "", nil, err
 	}
 
-	// Build keyword selector from labels.
-	// If any param has a label (including the name used as label for keyword messages),
-	// we build a keyword selector.
+	// Build keyword selector if any param has a label.
 	hasLabels := false
 	for _, param := range params {
 		if param.Label != "" {
@@ -275,13 +300,11 @@ func (p *Parser) parseMethodSignature() (string, []Param, error) {
 	}
 
 	if hasLabels {
-		selector := ""
+		var argLabels []string
 		for _, param := range params {
-			if param.Label != "" {
-				selector += param.Label + ":"
-			}
+			argLabels = append(argLabels, param.Label)
 		}
-		return selector, params, nil
+		return buildKeywordSelector(name.Literal, argLabels), params, nil
 	}
 
 	return name.Literal, params, nil
@@ -308,18 +331,29 @@ func (p *Parser) parseParam() (Param, error) {
 		return Param{}, err
 	}
 
-	// Check for "label: type" pattern in method signature params
+	// "label: Type" — label is the external name, Type is the annotation.
 	if p.match(lexer.TokenColon) {
-		// This is "label: Type" — label is the external name.
-		// In a method param like "other: Point", the label is "other" and so is the name.
-		// Skip the type annotation if it's an identifier.
+		typeAnno := ""
 		if p.check(lexer.TokenIdent) {
-			p.advance() // consume type annotation
+			typeAnno = p.advance().Literal
 		}
-		return Param{Label: first.Literal, Name: first.Literal}, nil
+		return Param{Label: first.Literal, Name: first.Literal, TypeAnno: typeAnno}, nil
 	}
 
 	return Param{Name: first.Literal}, nil
+}
+
+// buildKeywordSelector constructs a keyword selector. The method name is always
+// the first keyword segment. Additional non-empty argument labels append further
+// segments. Example: buildKeywordSelector("at", ["", "default"]) → "at:default:"
+func buildKeywordSelector(methodName string, argLabels []string) string {
+	selector := methodName + ":"
+	for _, l := range argLabels {
+		if l != "" {
+			selector += l + ":"
+		}
+	}
+	return selector
 }
 
 func (p *Parser) isBinaryOp(tt lexer.TokenType) bool {
@@ -333,7 +367,7 @@ func (p *Parser) isBinaryOp(tt lexer.TokenType) bool {
 }
 
 func (p *Parser) parseClassDecl() (*ClassDecl, error) {
-	tok, _ := p.expect(lexer.TokenClass)
+	tok := p.advance() // consume 'class'
 	name, err := p.expect(lexer.TokenIdent)
 	if err != nil {
 		return nil, err
@@ -375,13 +409,13 @@ func (p *Parser) parseClassDecl() (*ClassDecl, error) {
 			}
 			ivars = append(ivars, ivar...)
 		case lexer.TokenFunc:
-			m, err := p.parseMethodDecl(false)
+			m, err := p.parseMethodDecl(false, true)
 			if err != nil {
 				return nil, err
 			}
 			methods = append(methods, *m)
 		case lexer.TokenClassFunc:
-			m, err := p.parseMethodDecl(true)
+			m, err := p.parseMethodDecl(true, true)
 			if err != nil {
 				return nil, err
 			}
@@ -446,7 +480,7 @@ func (p *Parser) parseInstanceVar() ([]InstanceVar, error) {
 }
 
 func (p *Parser) parseTraitDecl() (*TraitDecl, error) {
-	tok, _ := p.expect(lexer.TokenTrait)
+	tok := p.advance() // consume 'trait'
 	name, err := p.expect(lexer.TokenIdent)
 	if err != nil {
 		return nil, err
@@ -461,13 +495,13 @@ func (p *Parser) parseTraitDecl() (*TraitDecl, error) {
 
 	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
 		if p.match(lexer.TokenRequire) {
-			m, err := p.parseMethodDecl(false)
+			m, err := p.parseMethodDecl(false, false)
 			if err != nil {
 				return nil, err
 			}
 			required = append(required, *m)
 		} else if p.check(lexer.TokenFunc) {
-			m, err := p.parseMethodDecl(false)
+			m, err := p.parseMethodDecl(false, true)
 			if err != nil {
 				return nil, err
 			}
@@ -490,7 +524,7 @@ func (p *Parser) parseTraitDecl() (*TraitDecl, error) {
 }
 
 func (p *Parser) parseModuleDecl() (*ModuleDecl, error) {
-	tok, _ := p.expect(lexer.TokenModule)
+	tok := p.advance() // consume 'module'
 	name, err := p.expect(lexer.TokenIdent)
 	if err != nil {
 		return nil, err
@@ -521,7 +555,7 @@ func (p *Parser) parseModuleDecl() (*ModuleDecl, error) {
 }
 
 func (p *Parser) parseImportDecl() (*ImportDecl, error) {
-	tok, _ := p.expect(lexer.TokenImport)
+	tok := p.advance() // consume 'import'
 	first, err := p.expect(lexer.TokenIdent)
 	if err != nil {
 		return nil, err
@@ -543,7 +577,7 @@ func (p *Parser) parseImportDecl() (*ImportDecl, error) {
 }
 
 func (p *Parser) parseExportDecl() (*ExportDecl, error) {
-	tok, _ := p.expect(lexer.TokenExport)
+	tok := p.advance() // consume 'export'
 	inner, err := p.parseTopLevel()
 	if err != nil {
 		return nil, err
@@ -596,10 +630,10 @@ func (p *Parser) parseStmt() (Stmt, error) {
 }
 
 func (p *Parser) parseReturnStmt() (*ReturnStmt, error) {
-	tok, _ := p.expect(lexer.TokenReturn)
+	tok := p.advance() // consume 'return'
 
-	// Bare return if next token starts a new statement or closes a block.
-	if p.check(lexer.TokenRBrace) || p.check(lexer.TokenEOF) {
+	// Bare return if next token cannot start an expression.
+	if p.isStatementTerminator() {
 		return &ReturnStmt{StmtPos: tok.Pos}, nil
 	}
 
@@ -611,7 +645,7 @@ func (p *Parser) parseReturnStmt() (*ReturnStmt, error) {
 }
 
 func (p *Parser) parseIfStmt() (*IfStmt, error) {
-	tok, _ := p.expect(lexer.TokenIf)
+	tok := p.advance() // consume 'if'
 
 	if _, err := p.expect(lexer.TokenLParen); err != nil {
 		return nil, err
@@ -654,7 +688,7 @@ func (p *Parser) parseIfStmt() (*IfStmt, error) {
 }
 
 func (p *Parser) parseWhileStmt() (*WhileStmt, error) {
-	tok, _ := p.expect(lexer.TokenWhile)
+	tok := p.advance() // consume 'while'
 
 	if _, err := p.expect(lexer.TokenLParen); err != nil {
 		return nil, err
@@ -680,7 +714,7 @@ func (p *Parser) parseWhileStmt() (*WhileStmt, error) {
 }
 
 func (p *Parser) parseForStmt() (*ForStmt, error) {
-	tok, _ := p.expect(lexer.TokenFor)
+	tok := p.advance() // consume 'for'
 
 	if _, err := p.expect(lexer.TokenLParen); err != nil {
 		return nil, err
@@ -921,10 +955,7 @@ func (p *Parser) parsePostfix() (Expr, error) {
 
 				selector := name.Literal
 				if len(labels) > 0 {
-					selector = ""
-					for _, l := range labels {
-						selector += l + ":"
-					}
+					selector = buildKeywordSelector(name.Literal, labels)
 				}
 
 				expr = &MessageSend{
@@ -1008,7 +1039,7 @@ func (p *Parser) parsePrimary() (Expr, error) {
 		p.advance()
 		val, err := strconv.ParseInt(tok.Literal, 10, 64)
 		if err != nil {
-			return nil, p.errorf("invalid integer: %s", tok.Literal)
+			return nil, fmt.Errorf("%s: invalid integer: %s", tok.Pos, tok.Literal)
 		}
 		return &IntLit{Value: val, ExprPos: tok.Pos}, nil
 
@@ -1016,7 +1047,7 @@ func (p *Parser) parsePrimary() (Expr, error) {
 		p.advance()
 		val, err := strconv.ParseFloat(tok.Literal, 64)
 		if err != nil {
-			return nil, p.errorf("invalid float: %s", tok.Literal)
+			return nil, fmt.Errorf("%s: invalid float: %s", tok.Pos, tok.Literal)
 		}
 		return &FloatLit{Value: val, ExprPos: tok.Pos}, nil
 
@@ -1068,10 +1099,7 @@ func (p *Parser) parsePrimary() (Expr, error) {
 			}
 			selector := tok.Literal
 			if len(labels) > 0 {
-				selector = ""
-				for _, l := range labels {
-					selector += l + ":"
-				}
+				selector = buildKeywordSelector(tok.Literal, labels)
 			}
 			return &MessageSend{
 				Receiver: nil,
@@ -1113,7 +1141,7 @@ func (p *Parser) parsePrimary() (Expr, error) {
 }
 
 func (p *Parser) parseBlockLit() (Expr, error) {
-	tok, _ := p.expect(lexer.TokenLBrace)
+	tok := p.advance() // consume '{'
 
 	var params []string
 
@@ -1152,7 +1180,7 @@ func (p *Parser) parseBlockLit() (Expr, error) {
 }
 
 func (p *Parser) parseArrayLit() (Expr, error) {
-	tok, _ := p.expect(lexer.TokenLBracket)
+	tok := p.advance() // consume '['
 
 	var elements []Expr
 	if !p.check(lexer.TokenRBracket) {
@@ -1176,7 +1204,7 @@ func (p *Parser) parseArrayLit() (Expr, error) {
 }
 
 func (p *Parser) parseDictLit() (Expr, error) {
-	tok, _ := p.expect(lexer.TokenHashBrace)
+	tok := p.advance() // consume '#{'
 
 	var entries []DictEntry
 	if !p.check(lexer.TokenRBrace) {
@@ -1207,7 +1235,7 @@ func (p *Parser) parseDictLit() (Expr, error) {
 }
 
 func (p *Parser) parseMatchExpr() (Expr, error) {
-	tok, _ := p.expect(lexer.TokenMatch)
+	tok := p.advance() // consume 'match'
 
 	if _, err := p.expect(lexer.TokenLParen); err != nil {
 		return nil, err
@@ -1316,37 +1344,3 @@ func (p *Parser) parseMatchBody() ([]Stmt, error) {
 	return []Stmt{&ExprStmt{Expr: expr, StmtPos: expr.Pos()}}, nil
 }
 
-// RequiredMethodStub represents a required method in a trait that has no body.
-// We handle it by checking if there's a block following the signature.
-func (p *Parser) parseTraitMethodDecl() (*MethodDecl, error) {
-	tok, _ := p.expect(lexer.TokenFunc)
-	selector, params, err := p.parseMethodSignature()
-	if err != nil {
-		return nil, err
-	}
-
-	returnType := ""
-	if p.match(lexer.TokenArrow) {
-		typeTok, err := p.expect(lexer.TokenIdent)
-		if err != nil {
-			return nil, err
-		}
-		returnType = typeTok.Literal
-	}
-
-	var body []Stmt
-	if p.check(lexer.TokenLBrace) {
-		body, err = p.parseBlock()
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	return &MethodDecl{
-		Selector:   selector,
-		Params:     params,
-		ReturnType: returnType,
-		Body:       body,
-		DeclPos:    tok.Pos,
-	}, nil
-}

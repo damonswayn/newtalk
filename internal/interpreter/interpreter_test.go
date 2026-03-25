@@ -1,6 +1,7 @@
 package interpreter
 
 import (
+	"bytes"
 	"io"
 	"math"
 	"testing"
@@ -100,6 +101,26 @@ func assertNil(t *testing.T, obj runtime.Object) {
 	if _, ok := obj.(*runtime.NtNil); !ok {
 		t.Fatalf("expected *NtNil, got %T (%v)", obj, obj)
 	}
+}
+
+// captureOutput lexes, parses, and runs the input, returning whatever was
+// written to the interpreter's output writer.
+func captureOutput(t *testing.T, input string) string {
+	t.Helper()
+	tokens, err := lexer.Tokenize(input)
+	if err != nil {
+		t.Fatalf("captureOutput tokenize failed: %v", err)
+	}
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		t.Fatalf("captureOutput parse failed: %v", err)
+	}
+	var buf bytes.Buffer
+	interp := New(&buf)
+	if err := interp.Run(prog); err != nil {
+		t.Fatalf("captureOutput run failed: %v", err)
+	}
+	return buf.String()
 }
 
 // ---------------------------------------------------------------------------
@@ -322,4 +343,90 @@ func TestNewRegistersBuiltins(t *testing.T) {
 	if val == nil {
 		t.Fatal("println should not be nil")
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Control flow
+// ---------------------------------------------------------------------------
+
+func TestEvalIfTrue(t *testing.T) {
+	assertInt(t, evalProgram(t, "var x = 0\nif (true) { x = 1 }\nvar _r = x"), 1)
+}
+
+func TestEvalIfFalse(t *testing.T) {
+	assertInt(t, evalProgram(t, "var x = 0\nif (false) { x = 1 } else { x = 2 }\nvar _r = x"), 2)
+}
+
+func TestEvalElseIf(t *testing.T) {
+	assertInt(t, evalProgram(t, "var x = 0\nif (false) { x = 1 } else if (true) { x = 2 } else { x = 3 }\nvar _r = x"), 2)
+}
+
+func TestEvalWhile(t *testing.T) {
+	assertInt(t, evalProgram(t, "var x = 0\nwhile (x < 5) { x = x + 1 }\nvar _r = x"), 5)
+}
+
+func TestEvalFor(t *testing.T) {
+	assertInt(t, evalProgram(t, "var s = 0\nfor (i in [1, 2, 3]) { s = s + i }\nvar _r = s"), 6)
+}
+
+func TestEvalForOverRange(t *testing.T) {
+	assertInt(t, evalProgram(t, "var s = 0\nfor (i in 1..4) { s = s + i }\nvar _r = s"), 10)
+}
+
+func TestEvalReturn(t *testing.T) {
+	assertInt(t, evalProgram(t, "func add(a, b) { return a + b }\nlet _r = add(3, 4)"), 7)
+}
+
+func TestEvalAssignment(t *testing.T) {
+	assertInt(t, evalProgram(t, "var x = 1\nx = 42\nvar _r = x"), 42)
+}
+
+func TestEvalLetReassignmentFails(t *testing.T) {
+	_, err := tryEvalProgram("let x = 1\nx = 2")
+	if err == nil {
+		t.Fatal("expected error for let reassignment")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Function calls
+// ---------------------------------------------------------------------------
+
+func TestEvalFreestandingCall(t *testing.T) {
+	output := captureOutput(t, `println("hello")`)
+	if output != "hello\n" {
+		t.Errorf("got %q", output)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Blocks
+// ---------------------------------------------------------------------------
+
+func TestEvalBlockCall(t *testing.T) {
+	assertInt(t, evalProgram(t, "let d = { |x| x * 2 }\nlet _r = d.call(5)"), 10)
+}
+
+func TestEvalBlockClosure(t *testing.T) {
+	assertInt(t, evalProgram(t, "let n = 10\nlet add = { |x| x + n }\nlet _r = add.call(5)"), 15)
+}
+
+func TestEvalBlockReturn(t *testing.T) {
+	assertInt(t, evalProgram(t, "let f = { |x| if (x > 0) { return x } else { return 0 } }\nlet _r = f.call(5)"), 5)
+}
+
+// ---------------------------------------------------------------------------
+// Top-level functions
+// ---------------------------------------------------------------------------
+
+func TestEvalFuncNoReturn(t *testing.T) {
+	assertNil(t, evalProgram(t, "func noop() { let x = 1 }\nlet _r = noop()"))
+}
+
+func TestEvalLocalVarInFunc(t *testing.T) {
+	assertInt(t, evalProgram(t, "func double(x) { let result = x * 2\nreturn result }\nlet _r = double(5)"), 10)
+}
+
+func TestEvalWhileWithLocalVar(t *testing.T) {
+	assertInt(t, evalProgram(t, "var sum = 0\nvar i = 0\nwhile (i < 3) { let inc = 1\nsum = sum + inc\ni = i + 1 }\nvar _r = sum"), 3)
 }

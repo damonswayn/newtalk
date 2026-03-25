@@ -275,6 +275,34 @@ func TestParseDictLiteral(t *testing.T) {
 	}
 }
 
+func TestParseEmptyDict(t *testing.T) {
+	prog := mustParse(t, `let d = #{}`)
+	decl := prog.Decls[0].(*LetDecl)
+	dict, ok := decl.Value.(*DictLit)
+	if !ok {
+		t.Fatalf("expected *DictLit, got %T", decl.Value)
+	}
+	if len(dict.Entries) != 0 {
+		t.Errorf("expected 0 entries, got %d", len(dict.Entries))
+	}
+}
+
+func TestParseParamTypeAnnotation(t *testing.T) {
+	input := `func distanceTo(other: Point) { return 0 }`
+	prog := mustParse(t, input)
+	m := prog.Decls[0].(*MethodDecl)
+	if len(m.Params) != 1 {
+		t.Fatalf("expected 1 param, got %d", len(m.Params))
+	}
+	p := m.Params[0]
+	if p.Label != "other" {
+		t.Errorf("label: got %q, want %q", p.Label, "other")
+	}
+	if p.TypeAnno != "Point" {
+		t.Errorf("type annotation: got %q, want %q", p.TypeAnno, "Point")
+	}
+}
+
 func TestParseRangeLiteral(t *testing.T) {
 	prog := mustParse(t, `let r = 1..10`)
 	decl := prog.Decls[0].(*LetDecl)
@@ -330,9 +358,11 @@ func TestParseKeywordMessage(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected *MessageSend, got %T", decl.Value)
 	}
-	// First arg has no label, second has "default" label
-	// Selector should be built from labels: "default:"
-	// But since the first arg has no label, we get ":default:"
+	// Method name "at" is the first keyword, "default" is the second.
+	// Selector = "at:default:"
+	if msg.Selector != "at:default:" {
+		t.Errorf("selector: got %q, want %q", msg.Selector, "at:default:")
+	}
 	if len(msg.Args) != 2 {
 		t.Fatalf("expected 2 args, got %d", len(msg.Args))
 	}
@@ -688,8 +718,7 @@ func TestParseMultipleInstanceVars(t *testing.T) {
 
 func TestParseTraitDecl(t *testing.T) {
 	input := `trait Printable {
-		require func toString -> String {
-		}
+		require func toString -> String
 
 		func printSelf {
 			print(self.toString)
@@ -707,8 +736,27 @@ func TestParseTraitDecl(t *testing.T) {
 	if len(trait.RequiredMethods) != 1 {
 		t.Errorf("expected 1 required method, got %d", len(trait.RequiredMethods))
 	}
+	if trait.RequiredMethods[0].Body != nil {
+		t.Error("expected nil body for required method")
+	}
+	if trait.RequiredMethods[0].ReturnType != "String" {
+		t.Errorf("required method return type: got %q, want %q",
+			trait.RequiredMethods[0].ReturnType, "String")
+	}
 	if len(trait.ProvidedMethods) != 1 {
 		t.Errorf("expected 1 provided method, got %d", len(trait.ProvidedMethods))
+	}
+}
+
+func TestParseTraitRequiredMethodWithBody(t *testing.T) {
+	input := `trait Foo {
+		require func bar { return 1 }
+	}`
+	prog := mustParse(t, input)
+	trait := prog.Decls[0].(*TraitDecl)
+	if len(trait.RequiredMethods[0].Body) != 1 {
+		t.Errorf("expected 1 body stmt for required method with body, got %d",
+			len(trait.RequiredMethods[0].Body))
 	}
 }
 
@@ -806,8 +854,8 @@ func TestParseFuncDecl(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected *MethodDecl, got %T", prog.Decls[0])
 	}
-	if m.Selector != "name:" {
-		t.Errorf("selector: got %q, want %q", m.Selector, "name:")
+	if m.Selector != "greet:name:" {
+		t.Errorf("selector: got %q, want %q", m.Selector, "greet:name:")
 	}
 }
 
@@ -840,8 +888,22 @@ func TestParseErrorMissingAssign(t *testing.T) {
 	expectError(t, `let x 42`)
 }
 
-func TestParseErrorUnexpectedToken(t *testing.T) {
-	expectError(t, `42`)
+func TestParseTopLevelExprStmt(t *testing.T) {
+	prog := mustParse(t, `42`)
+	if len(prog.Decls) != 1 {
+		t.Fatalf("expected 1 decl, got %d", len(prog.Decls))
+	}
+	sd, ok := prog.Decls[0].(*StmtDecl)
+	if !ok {
+		t.Fatalf("expected *StmtDecl, got %T", prog.Decls[0])
+	}
+	es, ok := sd.Stmt.(*ExprStmt)
+	if !ok {
+		t.Fatalf("expected *ExprStmt, got %T", sd.Stmt)
+	}
+	if _, ok := es.Expr.(*IntLit); !ok {
+		t.Fatalf("expected *IntLit, got %T", es.Expr)
+	}
 }
 
 func TestParseErrorUnclosedParen(t *testing.T) {
@@ -850,6 +912,37 @@ func TestParseErrorUnclosedParen(t *testing.T) {
 
 func TestParseErrorUnclosedBlock(t *testing.T) {
 	expectError(t, `func test { return 1`)
+}
+
+func TestParseErrorActorNotSupported(t *testing.T) {
+	tokens, err := lexer.Tokenize(`actor Counter { var count = 0 }`)
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	_, err = Parse(tokens)
+	if err == nil {
+		t.Fatal("expected error for actor declaration")
+	}
+	if !contains(err.Error(), "not yet supported") {
+		t.Errorf("expected 'not yet supported' in error, got: %v", err)
+	}
+}
+
+func TestParseErrorMissingMethodBody(t *testing.T) {
+	expectError(t, `func foo -> Number`)
+}
+
+func contains(s, substr string) bool {
+	return len(s) >= len(substr) && searchString(s, substr)
+}
+
+func searchString(s, substr string) bool {
+	for i := 0; i <= len(s)-len(substr); i++ {
+		if s[i:i+len(substr)] == substr {
+			return true
+		}
+	}
+	return false
 }
 
 // ---------------------------------------------------------------------------
@@ -864,5 +957,643 @@ let z = x`
 	prog := mustParse(t, input)
 	if len(prog.Decls) != 3 {
 		t.Fatalf("expected 3 decls, got %d", len(prog.Decls))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Edge cases — expressions
+// ---------------------------------------------------------------------------
+
+func TestParseDeepNesting(t *testing.T) {
+	prog := mustParse(t, `let x = ((((1 + 2))))`)
+	decl := prog.Decls[0].(*LetDecl)
+	// Walk down 4 ParenExprs to find the BinaryExpr.
+	var inner Expr = decl.Value
+	for i := 0; i < 4; i++ {
+		p, ok := inner.(*ParenExpr)
+		if !ok {
+			t.Fatalf("nesting level %d: expected *ParenExpr, got %T", i, inner)
+		}
+		inner = p.Inner
+	}
+	if _, ok := inner.(*BinaryExpr); !ok {
+		t.Fatalf("innermost: expected *BinaryExpr, got %T", inner)
+	}
+}
+
+func TestParseLeftAssociativity(t *testing.T) {
+	// 1 - 2 - 3 should be ((1 - 2) - 3), not (1 - (2 - 3)).
+	prog := mustParse(t, `let x = 1 - 2 - 3`)
+	decl := prog.Decls[0].(*LetDecl)
+	outer := decl.Value.(*BinaryExpr)
+	if outer.Op != "-" {
+		t.Fatalf("outer op: got %q, want %q", outer.Op, "-")
+	}
+	inner, ok := outer.Left.(*BinaryExpr)
+	if !ok {
+		t.Fatalf("left should be BinaryExpr for left-assoc, got %T", outer.Left)
+	}
+	if inner.Op != "-" {
+		t.Errorf("inner op: got %q, want %q", inner.Op, "-")
+	}
+	right := outer.Right.(*IntLit)
+	if right.Value != 3 {
+		t.Errorf("right: got %d, want 3", right.Value)
+	}
+}
+
+func TestParseUnaryMinusPrecedence(t *testing.T) {
+	// -a * b should be ((-a) * b), not -(a * b).
+	prog := mustParse(t, `let x = -a * b`)
+	decl := prog.Decls[0].(*LetDecl)
+	mul, ok := decl.Value.(*BinaryExpr)
+	if !ok {
+		t.Fatalf("expected *BinaryExpr, got %T", decl.Value)
+	}
+	if mul.Op != "*" {
+		t.Errorf("op: got %q, want %q", mul.Op, "*")
+	}
+	unary, ok := mul.Left.(*UnaryExpr)
+	if !ok {
+		t.Fatalf("left: expected *UnaryExpr, got %T", mul.Left)
+	}
+	if unary.Op != "-" {
+		t.Errorf("unary op: got %q, want %q", unary.Op, "-")
+	}
+}
+
+func TestParseNestedMessageSendArgs(t *testing.T) {
+	prog := mustParse(t, `let x = a.foo(b.bar(c))`)
+	decl := prog.Decls[0].(*LetDecl)
+	outer := decl.Value.(*MessageSend)
+	if outer.Selector != "foo" {
+		t.Errorf("outer selector: got %q, want %q", outer.Selector, "foo")
+	}
+	inner := outer.Args[0].(*MessageSend)
+	if inner.Selector != "bar" {
+		t.Errorf("inner selector: got %q, want %q", inner.Selector, "bar")
+	}
+}
+
+func TestParseParenReceiverMessage(t *testing.T) {
+	prog := mustParse(t, `let x = (a + b).length`)
+	decl := prog.Decls[0].(*LetDecl)
+	msg := decl.Value.(*MessageSend)
+	if msg.Selector != "length" {
+		t.Errorf("selector: got %q, want %q", msg.Selector, "length")
+	}
+	paren, ok := msg.Receiver.(*ParenExpr)
+	if !ok {
+		t.Fatalf("receiver: expected *ParenExpr, got %T", msg.Receiver)
+	}
+	if _, ok := paren.Inner.(*BinaryExpr); !ok {
+		t.Fatalf("paren inner: expected *BinaryExpr, got %T", paren.Inner)
+	}
+}
+
+func TestParseEmptyParenCall(t *testing.T) {
+	prog := mustParse(t, `let x = obj.method()`)
+	decl := prog.Decls[0].(*LetDecl)
+	msg := decl.Value.(*MessageSend)
+	if msg.Selector != "method" {
+		t.Errorf("selector: got %q, want %q", msg.Selector, "method")
+	}
+	if len(msg.Args) != 0 {
+		t.Errorf("expected 0 args, got %d", len(msg.Args))
+	}
+}
+
+func TestParseEmptyBlockLiteral(t *testing.T) {
+	prog := mustParse(t, `let f = {}`)
+	decl := prog.Decls[0].(*LetDecl)
+	block := decl.Value.(*BlockLit)
+	if len(block.Params) != 0 {
+		t.Errorf("expected 0 params, got %d", len(block.Params))
+	}
+	if len(block.Body) != 0 {
+		t.Errorf("expected 0 body stmts, got %d", len(block.Body))
+	}
+}
+
+func TestParseNestedArrayAndDict(t *testing.T) {
+	prog := mustParse(t, `let x = [[1, 2], [3, 4]]`)
+	decl := prog.Decls[0].(*LetDecl)
+	outer := decl.Value.(*ArrayLit)
+	if len(outer.Elements) != 2 {
+		t.Fatalf("expected 2 elements, got %d", len(outer.Elements))
+	}
+	inner := outer.Elements[0].(*ArrayLit)
+	if len(inner.Elements) != 2 {
+		t.Fatalf("expected 2 inner elements, got %d", len(inner.Elements))
+	}
+}
+
+func TestParseDictWithExpressionKeys(t *testing.T) {
+	prog := mustParse(t, `let x = #{1 + 1: "two"}`)
+	decl := prog.Decls[0].(*LetDecl)
+	dict := decl.Value.(*DictLit)
+	if len(dict.Entries) != 1 {
+		t.Fatalf("expected 1 entry, got %d", len(dict.Entries))
+	}
+	key, ok := dict.Entries[0].Key.(*BinaryExpr)
+	if !ok {
+		t.Fatalf("key: expected *BinaryExpr, got %T", dict.Entries[0].Key)
+	}
+	if key.Op != "+" {
+		t.Errorf("key op: got %q, want %q", key.Op, "+")
+	}
+}
+
+func TestParseFreestandingKeywordCall(t *testing.T) {
+	prog := mustParse(t, `func test { greet(name: "world") }`)
+	m := prog.Decls[0].(*MethodDecl)
+	es := m.Body[0].(*ExprStmt)
+	msg := es.Expr.(*MessageSend)
+	if msg.Receiver != nil {
+		t.Error("expected nil receiver for freestanding call")
+	}
+	if msg.Selector != "greet:name:" {
+		t.Errorf("selector: got %q, want %q", msg.Selector, "greet:name:")
+	}
+}
+
+func TestParseAllKeywordArgs(t *testing.T) {
+	// When all args are labeled, method name is still the first keyword.
+	prog := mustParse(t, `let x = dict.update(key: "a", value: 1)`)
+	decl := prog.Decls[0].(*LetDecl)
+	msg := decl.Value.(*MessageSend)
+	if msg.Selector != "update:key:value:" {
+		t.Errorf("selector: got %q, want %q", msg.Selector, "update:key:value:")
+	}
+	if len(msg.Args) != 2 {
+		t.Fatalf("expected 2 args, got %d", len(msg.Args))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Edge cases — statements
+// ---------------------------------------------------------------------------
+
+func TestParseVarWithTypeAnnotation(t *testing.T) {
+	prog := mustParse(t, `var count: Number = 0`)
+	decl := prog.Decls[0].(*VarDecl)
+	if decl.TypeAnno != "Number" {
+		t.Errorf("type annotation: got %q, want %q", decl.TypeAnno, "Number")
+	}
+}
+
+func TestParseIfWithoutElse(t *testing.T) {
+	input := `func test {
+		if (x > 0) {
+			return 1
+		}
+	}`
+	prog := mustParse(t, input)
+	m := prog.Decls[0].(*MethodDecl)
+	ifStmt := m.Body[0].(*IfStmt)
+	if len(ifStmt.Else) != 0 {
+		t.Errorf("expected 0 else stmts, got %d", len(ifStmt.Else))
+	}
+}
+
+func TestParseNestedControlFlow(t *testing.T) {
+	input := `func test {
+		while (x > 0) {
+			if (x == 1) {
+				for (i in items) {
+					return i
+				}
+			}
+		}
+	}`
+	prog := mustParse(t, input)
+	m := prog.Decls[0].(*MethodDecl)
+	ws := m.Body[0].(*WhileStmt)
+	ifStmt := ws.Body[0].(*IfStmt)
+	fs := ifStmt.Then[0].(*ForStmt)
+	if fs.VarName != "i" {
+		t.Errorf("for var: got %q, want %q", fs.VarName, "i")
+	}
+}
+
+func TestParseMultipleStatementsInBody(t *testing.T) {
+	input := `func test {
+		let a = 1
+		var b = 2
+		b = a + b
+		return b
+	}`
+	prog := mustParse(t, input)
+	m := prog.Decls[0].(*MethodDecl)
+	if len(m.Body) != 4 {
+		t.Fatalf("expected 4 body stmts, got %d", len(m.Body))
+	}
+	if _, ok := m.Body[0].(*LetDecl); !ok {
+		t.Errorf("stmt[0]: expected *LetDecl, got %T", m.Body[0])
+	}
+	if _, ok := m.Body[1].(*VarDecl); !ok {
+		t.Errorf("stmt[1]: expected *VarDecl, got %T", m.Body[1])
+	}
+	if _, ok := m.Body[2].(*AssignStmt); !ok {
+		t.Errorf("stmt[2]: expected *AssignStmt, got %T", m.Body[2])
+	}
+	if _, ok := m.Body[3].(*ReturnStmt); !ok {
+		t.Errorf("stmt[3]: expected *ReturnStmt, got %T", m.Body[3])
+	}
+}
+
+func TestParseChainedFieldAssignment(t *testing.T) {
+	// a.b.c = x should parse: target is MessageSend(MessageSend(a, "b"), "c")
+	input := `func test { a.b.c = 42 }`
+	prog := mustParse(t, input)
+	m := prog.Decls[0].(*MethodDecl)
+	assign := m.Body[0].(*AssignStmt)
+	outer := assign.Target.(*MessageSend)
+	if outer.Selector != "c" {
+		t.Errorf("outer selector: got %q, want %q", outer.Selector, "c")
+	}
+	inner := outer.Receiver.(*MessageSend)
+	if inner.Selector != "b" {
+		t.Errorf("inner selector: got %q, want %q", inner.Selector, "b")
+	}
+}
+
+func TestParseReturnComplexExpression(t *testing.T) {
+	input := `func test { return (dx * dx + dy * dy).sqrt }`
+	prog := mustParse(t, input)
+	m := prog.Decls[0].(*MethodDecl)
+	ret := m.Body[0].(*ReturnStmt)
+	msg := ret.Value.(*MessageSend)
+	if msg.Selector != "sqrt" {
+		t.Errorf("selector: got %q, want %q", msg.Selector, "sqrt")
+	}
+}
+
+func TestParseReturnBeforeLet(t *testing.T) {
+	// "return" followed by "let" should be bare return, not try to parse "let" as expr.
+	input := `func test {
+		return
+		let x = 1
+	}`
+	prog := mustParse(t, input)
+	m := prog.Decls[0].(*MethodDecl)
+	ret := m.Body[0].(*ReturnStmt)
+	if ret.Value != nil {
+		t.Errorf("expected bare return, got value %T", ret.Value)
+	}
+	if len(m.Body) != 2 {
+		t.Fatalf("expected 2 stmts, got %d", len(m.Body))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Edge cases — declarations
+// ---------------------------------------------------------------------------
+
+func TestParseEmptyClassBody(t *testing.T) {
+	prog := mustParse(t, `class Empty {}`)
+	cls := prog.Decls[0].(*ClassDecl)
+	if len(cls.InstanceVars) != 0 {
+		t.Errorf("expected 0 ivars, got %d", len(cls.InstanceVars))
+	}
+	if len(cls.Methods) != 0 {
+		t.Errorf("expected 0 methods, got %d", len(cls.Methods))
+	}
+}
+
+func TestParseClassOnlyClassFuncs(t *testing.T) {
+	input := `class Factory {
+		class func create {
+			return nil
+		}
+	}`
+	prog := mustParse(t, input)
+	cls := prog.Decls[0].(*ClassDecl)
+	if len(cls.Methods) != 1 {
+		t.Fatalf("expected 1 method, got %d", len(cls.Methods))
+	}
+	if !cls.Methods[0].IsClassFunc {
+		t.Error("expected class func")
+	}
+}
+
+func TestParseMutableInstanceVar(t *testing.T) {
+	input := `class Counter { var count: Number }`
+	prog := mustParse(t, input)
+	cls := prog.Decls[0].(*ClassDecl)
+	if len(cls.InstanceVars) != 1 {
+		t.Fatalf("expected 1 ivar, got %d", len(cls.InstanceVars))
+	}
+	if !cls.InstanceVars[0].Mutable {
+		t.Error("expected mutable ivar")
+	}
+}
+
+func TestParseEmptyTraitBody(t *testing.T) {
+	prog := mustParse(t, `trait Empty {}`)
+	trait := prog.Decls[0].(*TraitDecl)
+	if len(trait.RequiredMethods) != 0 {
+		t.Errorf("expected 0 required, got %d", len(trait.RequiredMethods))
+	}
+	if len(trait.ProvidedMethods) != 0 {
+		t.Errorf("expected 0 provided, got %d", len(trait.ProvidedMethods))
+	}
+}
+
+func TestParseSimpleImport(t *testing.T) {
+	prog := mustParse(t, `import Geometry`)
+	imp := prog.Decls[0].(*ImportDecl)
+	if imp.Path != "Geometry" {
+		t.Errorf("path: got %q, want %q", imp.Path, "Geometry")
+	}
+}
+
+func TestParseModuleMultipleExports(t *testing.T) {
+	input := `module Geo {
+		export class Point { let x: Number }
+		export class Line { let a: Number }
+	}`
+	prog := mustParse(t, input)
+	mod := prog.Decls[0].(*ModuleDecl)
+	if len(mod.Decls) != 2 {
+		t.Fatalf("expected 2 decls, got %d", len(mod.Decls))
+	}
+}
+
+func TestParseFuncWithReturnTypeAndKeywordParams(t *testing.T) {
+	input := `func find(source: Collection) -> Number { return 0 }`
+	prog := mustParse(t, input)
+	m := prog.Decls[0].(*MethodDecl)
+	if m.Selector != "find:source:" {
+		t.Errorf("selector: got %q, want %q", m.Selector, "find:source:")
+	}
+	if m.ReturnType != "Number" {
+		t.Errorf("return type: got %q, want %q", m.ReturnType, "Number")
+	}
+}
+
+func TestParseEmptyParamFunc(t *testing.T) {
+	input := `func doNothing() { return }`
+	prog := mustParse(t, input)
+	m := prog.Decls[0].(*MethodDecl)
+	if m.Selector != "doNothing" {
+		t.Errorf("selector: got %q, want %q", m.Selector, "doNothing")
+	}
+	if len(m.Params) != 0 {
+		t.Errorf("expected 0 params, got %d", len(m.Params))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Edge cases — match
+// ---------------------------------------------------------------------------
+
+func TestParseMatchWithBlockBody(t *testing.T) {
+	input := `func test {
+		match (x) {
+			case 1 => {
+				let a = 1
+				return a
+			}
+			else => { return 0 }
+		}
+	}`
+	prog := mustParse(t, input)
+	m := prog.Decls[0].(*MethodDecl)
+	es := m.Body[0].(*ExprStmt)
+	match := es.Expr.(*MatchExpr)
+	if len(match.Cases[0].Body) != 2 {
+		t.Errorf("case body: expected 2 stmts, got %d", len(match.Cases[0].Body))
+	}
+	if len(match.ElseBody) != 1 {
+		t.Errorf("else body: expected 1 stmt, got %d", len(match.ElseBody))
+	}
+}
+
+func TestParseMatchBindingWithoutType(t *testing.T) {
+	input := `func test {
+		match (x) {
+			case let v => v
+		}
+	}`
+	prog := mustParse(t, input)
+	m := prog.Decls[0].(*MethodDecl)
+	es := m.Body[0].(*ExprStmt)
+	match := es.Expr.(*MatchExpr)
+	if match.Cases[0].Binding != "v" {
+		t.Errorf("binding: got %q, want %q", match.Cases[0].Binding, "v")
+	}
+	if match.Cases[0].BindingType != "" {
+		t.Errorf("binding type: got %q, want empty", match.Cases[0].BindingType)
+	}
+}
+
+func TestParseMatchOnlyElse(t *testing.T) {
+	input := `func test {
+		match (x) {
+			else => "fallback"
+		}
+	}`
+	prog := mustParse(t, input)
+	m := prog.Decls[0].(*MethodDecl)
+	es := m.Body[0].(*ExprStmt)
+	match := es.Expr.(*MatchExpr)
+	if len(match.Cases) != 0 {
+		t.Errorf("expected 0 cases, got %d", len(match.Cases))
+	}
+	if len(match.ElseBody) != 1 {
+		t.Errorf("expected 1 else stmt, got %d", len(match.ElseBody))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Additional error cases
+// ---------------------------------------------------------------------------
+
+func TestParseErrorUnclosedArray(t *testing.T) {
+	expectError(t, `let x = [1, 2`)
+}
+
+func TestParseErrorUnclosedDict(t *testing.T) {
+	expectError(t, `let x = #{"a": 1`)
+}
+
+func TestParseErrorUnclosedBlockLit(t *testing.T) {
+	expectError(t, `let x = { |a| a`)
+}
+
+func TestParseErrorMissingClassName(t *testing.T) {
+	expectError(t, `class { }`)
+}
+
+func TestParseErrorMissingTraitName(t *testing.T) {
+	expectError(t, `trait { }`)
+}
+
+func TestParseErrorBadClassBody(t *testing.T) {
+	expectError(t, `class Foo { 42 }`)
+}
+
+func TestParseErrorBadTraitBody(t *testing.T) {
+	expectError(t, `trait Foo { 42 }`)
+}
+
+func TestParseErrorMissingIfConditionParen(t *testing.T) {
+	expectError(t, `func test { if x > 0 { return 1 } }`)
+}
+
+func TestParseErrorMissingForInKeyword(t *testing.T) {
+	expectError(t, `func test { for (x) { } }`)
+}
+
+func TestParseErrorMissingMatchSubject(t *testing.T) {
+	expectError(t, `func test { match { case 1 => 1 } }`)
+}
+
+func TestParseErrorMissingDictColon(t *testing.T) {
+	expectError(t, `let x = #{"a" 1}`)
+}
+
+func TestParseErrorMissingBlockPipeClose(t *testing.T) {
+	expectError(t, `let x = { |a, b 1 }`)
+}
+
+func TestParseErrorUnexpectedTokenInExpr(t *testing.T) {
+	expectError(t, `let x = class`)
+}
+
+func TestParseErrorWhileMissingParen(t *testing.T) {
+	expectError(t, `func test { while x < 10 { } }`)
+}
+
+func TestParseErrorWhileMissingCloseParen(t *testing.T) {
+	expectError(t, `func test { while (x < 10 { } }`)
+}
+
+func TestParseErrorWhileMissingBody(t *testing.T) {
+	expectError(t, `func test { while (x < 10) }`)
+}
+
+func TestParseErrorForMissingCloseParen(t *testing.T) {
+	expectError(t, `func test { for (x in items { } }`)
+}
+
+func TestParseErrorForMissingBody(t *testing.T) {
+	expectError(t, `func test { for (x in items) }`)
+}
+
+func TestParseErrorIfMissingCloseParen(t *testing.T) {
+	expectError(t, `func test { if (x > 0 { } }`)
+}
+
+func TestParseErrorIfMissingBody(t *testing.T) {
+	expectError(t, `func test { if (x > 0) }`)
+}
+
+func TestParseErrorMatchMissingCloseParen(t *testing.T) {
+	expectError(t, `func test { match (x { } }`)
+}
+
+func TestParseErrorMatchMissingBrace(t *testing.T) {
+	expectError(t, `func test { match (x) case 1 => 1 }`)
+}
+
+func TestParseErrorMatchMissingFatArrow(t *testing.T) {
+	expectError(t, `func test { match (x) { case 1 "one" } }`)
+}
+
+func TestParseErrorModuleMissingBrace(t *testing.T) {
+	expectError(t, `module Foo class Bar { }`)
+}
+
+func TestParseErrorImportMissingName(t *testing.T) {
+	expectError(t, `import 42`)
+}
+
+func TestParseExportExprStmt(t *testing.T) {
+	// export wrapping a top-level expression statement is now valid syntax
+	// (even if semantically questionable).
+	prog := mustParse(t, `export 42`)
+	if len(prog.Decls) != 1 {
+		t.Fatalf("expected 1 decl, got %d", len(prog.Decls))
+	}
+	ed, ok := prog.Decls[0].(*ExportDecl)
+	if !ok {
+		t.Fatalf("expected *ExportDecl, got %T", prog.Decls[0])
+	}
+	sd, ok := ed.Inner.(*StmtDecl)
+	if !ok {
+		t.Fatalf("expected *StmtDecl inner, got %T", ed.Inner)
+	}
+	if _, ok := sd.Stmt.(*ExprStmt); !ok {
+		t.Fatalf("expected *ExprStmt, got %T", sd.Stmt)
+	}
+}
+
+func TestParseErrorClassMissingBrace(t *testing.T) {
+	expectError(t, `class Foo let x: Number`)
+}
+
+func TestParseErrorTraitMissingBrace(t *testing.T) {
+	expectError(t, `trait Foo func bar { }`)
+}
+
+// ---------------------------------------------------------------------------
+// Mutation testing survivors
+// ---------------------------------------------------------------------------
+
+func TestParseSingleKeywordArgDotSyntax(t *testing.T) {
+	// Kills mutant: len(labels) > 0 → len(labels) > 1 in parsePostfix.
+	// A single keyword arg via dot syntax must still build a keyword selector.
+	prog := mustParse(t, `let x = obj.send(to: addr)`)
+	decl := prog.Decls[0].(*LetDecl)
+	msg := decl.Value.(*MessageSend)
+	if msg.Selector != "send:to:" {
+		t.Errorf("selector: got %q, want %q", msg.Selector, "send:to:")
+	}
+}
+
+func TestParseMatchCasePatternValue(t *testing.T) {
+	// Kills mutant: mc.Pattern = pattern removed in parseMatchCase.
+	input := `func test {
+		match (x) {
+			case 42 => "found"
+		}
+	}`
+	prog := mustParse(t, input)
+	m := prog.Decls[0].(*MethodDecl)
+	es := m.Body[0].(*ExprStmt)
+	match := es.Expr.(*MatchExpr)
+	if len(match.Cases) != 1 {
+		t.Fatalf("expected 1 case, got %d", len(match.Cases))
+	}
+	pat, ok := match.Cases[0].Pattern.(*IntLit)
+	if !ok {
+		t.Fatalf("pattern: expected *IntLit, got %T", match.Cases[0].Pattern)
+	}
+	if pat.Value != 42 {
+		t.Errorf("pattern value: got %d, want 42", pat.Value)
+	}
+}
+
+func TestParseFreestandingEmptyCallThenMore(t *testing.T) {
+	// Kills mutant: p.advance() removed when consuming ')' of ident().
+	// If ')' isn't consumed, the next statement would fail to parse.
+	input := `func test {
+		init()
+		return 1
+	}`
+	prog := mustParse(t, input)
+	m := prog.Decls[0].(*MethodDecl)
+	if len(m.Body) != 2 {
+		t.Fatalf("expected 2 stmts, got %d", len(m.Body))
+	}
+	es := m.Body[0].(*ExprStmt)
+	msg := es.Expr.(*MessageSend)
+	if msg.Selector != "init" {
+		t.Errorf("selector: got %q, want %q", msg.Selector, "init")
+	}
+	if _, ok := m.Body[1].(*ReturnStmt); !ok {
+		t.Fatalf("stmt[1]: expected *ReturnStmt, got %T", m.Body[1])
 	}
 }

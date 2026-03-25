@@ -15,6 +15,7 @@ type Expr interface {
 }
 
 // Stmt is the interface for statement nodes.
+// LetDecl and VarDecl also implement Stmt since they can appear inside function bodies.
 type Stmt interface {
 	Node
 	stmtNode()
@@ -33,6 +34,15 @@ type Decl interface {
 // Program is the root AST node containing all top-level declarations.
 type Program struct {
 	Decls []Decl
+}
+
+func (p *Program) nodeType() string { return "Program" }
+
+func (p *Program) Pos() lexer.Position {
+	if len(p.Decls) > 0 {
+		return p.Decls[0].Pos()
+	}
+	return lexer.Position{Line: 1, Column: 1}
 }
 
 // ---------------------------------------------------------------------------
@@ -67,8 +77,9 @@ func (d *VarDecl) stmtNode()              {}
 
 // Param represents a function parameter with an optional external label.
 type Param struct {
-	Label string // external label (empty if none)
-	Name  string // internal name
+	Label    string // external label (empty if none)
+	Name     string // internal name
+	TypeAnno string // optional type annotation
 }
 
 // MethodDecl represents a method or function declaration.
@@ -148,6 +159,16 @@ type ExportDecl struct {
 func (d *ExportDecl) nodeType() string      { return "ExportDecl" }
 func (d *ExportDecl) Pos() lexer.Position    { return d.DeclPos }
 func (d *ExportDecl) declNode()              {}
+
+// StmtDecl wraps a statement so it can appear at the top level as a declaration.
+type StmtDecl struct {
+	Stmt    Stmt
+	DeclPos lexer.Position
+}
+
+func (d *StmtDecl) nodeType() string      { return "StmtDecl" }
+func (d *StmtDecl) Pos() lexer.Position    { return d.DeclPos }
+func (d *StmtDecl) declNode()              {}
 
 // ---------------------------------------------------------------------------
 // Statements
