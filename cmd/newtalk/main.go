@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/damonswayn/newtalk/internal/interpreter"
 	"github.com/damonswayn/newtalk/internal/lexer"
 	"github.com/damonswayn/newtalk/internal/parser"
 )
@@ -26,11 +27,15 @@ func main() {
 		os.Exit(1)
 	}
 
-	program, err := parser.Parse(tokens)
+	prog, err := parser.Parse(tokens)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "parser error: %v\n", err)
 		os.Exit(1)
 	}
 
-	fmt.Printf("Parsed %d declarations.\n", len(program.Decls))
+	interp := interpreter.New(os.Stdout)
+	if err := interp.Run(prog); err != nil {
+		fmt.Fprintf(os.Stderr, "runtime error: %v\n", err)
+		os.Exit(1)
+	}
 }
