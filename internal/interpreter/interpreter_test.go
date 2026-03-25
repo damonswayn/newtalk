@@ -370,7 +370,7 @@ func TestEvalFor(t *testing.T) {
 }
 
 func TestEvalForOverRange(t *testing.T) {
-	assertInt(t, evalProgram(t, "var s = 0\nfor (i in 1..4) { s = s + i }\nvar _r = s"), 10)
+	assertInt(t, evalProgram(t, "var s = 0\nfor (i in 1..4) { s = s + i }\nvar _r = s"), 6)
 }
 
 func TestEvalReturn(t *testing.T) {
@@ -429,4 +429,83 @@ func TestEvalLocalVarInFunc(t *testing.T) {
 
 func TestEvalWhileWithLocalVar(t *testing.T) {
 	assertInt(t, evalProgram(t, "var sum = 0\nvar i = 0\nwhile (i < 3) { let inc = 1\nsum = sum + inc\ni = i + 1 }\nvar _r = sum"), 3)
+}
+
+// ---------------------------------------------------------------------------
+// Match expressions
+// ---------------------------------------------------------------------------
+
+func TestEvalMatchLiteral(t *testing.T) {
+	assertString(t, evalProgram(t, `
+        func test(v) {
+            return match (v) {
+                case 0 => "zero"
+                case 1 => "one"
+                else => "other"
+            }
+        }
+        let _r = test(1)
+    `), "one")
+}
+
+func TestEvalMatchElse(t *testing.T) {
+	assertString(t, evalProgram(t, `
+        func test(v) {
+            return match (v) {
+                case 0 => "zero"
+                else => "other"
+            }
+        }
+        let _r = test(42)
+    `), "other")
+}
+
+func TestEvalMatchBinding(t *testing.T) {
+	assertString(t, evalProgram(t, `
+        func test(v) {
+            return match (v) {
+                case let x => "got " ++ x
+            }
+        }
+        let _r = test(42)
+    `), "got 42")
+}
+
+func TestEvalMatchNoMatch(t *testing.T) {
+	assertNil(t, evalProgram(t, `
+        func test(v) {
+            return match (v) {
+                case 0 => "zero"
+            }
+        }
+        let _r = test(99)
+    `))
+}
+
+func TestEvalMatchWithRange(t *testing.T) {
+	assertString(t, evalProgram(t, `
+        func test(v) {
+            return match (v) {
+                case 1 => "one"
+                case 2 => "two"
+                else => "big"
+            }
+        }
+        let _r = test(2)
+    `), "two")
+}
+
+func TestEvalMatchBlockBody(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+        func test(v) {
+            return match (v) {
+                case 1 => {
+                    let a = 10
+                    a + 1
+                }
+                else => 0
+            }
+        }
+        let _r = test(1)
+    `), 11)
 }

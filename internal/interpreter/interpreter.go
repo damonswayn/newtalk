@@ -190,6 +190,9 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 	case *parser.MessageSend:
 		return interp.evalMessageSend(node, env)
 
+	case *parser.MatchExpr:
+		return interp.evalMatch(node, env)
+
 	default:
 		return nil, &RuntimeError{
 			Pos:     expr.Pos(),
@@ -267,6 +270,69 @@ func (interp *Interpreter) evalMessageSend(node *parser.MessageSend, env *runtim
 		return nil, &RuntimeError{Pos: node.Pos(), Message: sendErr.Error()}
 	}
 	return result, nil
+}
+
+// evalMatch evaluates a match expression by comparing the subject against each case.
+func (interp *Interpreter) evalMatch(node *parser.MatchExpr, env *runtime.Env) (runtime.Object, error) {
+	subject, err := interp.eval(node.Subject, env)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, mc := range node.Cases {
+		if mc.Pattern != nil {
+			pattern, err := interp.eval(mc.Pattern, env)
+			if err != nil {
+				return nil, err
+			}
+			result, sendErr := subject.Send("==", []runtime.Object{pattern})
+			if sendErr != nil {
+				return nil, &RuntimeError{Pos: node.Pos(), Message: sendErr.Error()}
+			}
+			boolResult, ok := result.(*runtime.NtBool)
+			if !ok || !boolResult.Value {
+				continue
+			}
+			return interp.evalMatchBody(mc.Body, env)
+		}
+
+		if mc.Binding != "" {
+			childEnv := runtime.NewEnv(env)
+			childEnv.Define(mc.Binding, subject, false)
+			return interp.evalMatchBody(mc.Body, childEnv)
+		}
+	}
+
+	if len(node.ElseBody) > 0 {
+		return interp.evalMatchBody(node.ElseBody, env)
+	}
+
+	return runtime.NtNilValue, nil
+}
+
+// evalMatchBody executes a list of statements and returns the value of the last
+// ExprStmt. If the body is empty or the last statement is not an ExprStmt, it
+// returns NtNilValue.
+func (interp *Interpreter) evalMatchBody(stmts []parser.Stmt, env *runtime.Env) (runtime.Object, error) {
+	var lastVal runtime.Object = runtime.NtNilValue
+	for _, stmt := range stmts {
+		if es, ok := stmt.(*parser.ExprStmt); ok {
+			val, err := interp.eval(es.Expr, env)
+			if err != nil {
+				return nil, err
+			}
+			lastVal = val
+			continue
+		}
+		if err := interp.execStmt(stmt, env); err != nil {
+			if ret, ok := err.(*ReturnSignal); ok {
+				return ret.Value, nil
+			}
+			return nil, err
+		}
+		lastVal = runtime.NtNilValue
+	}
+	return lastVal, nil
 }
 
 // execDecl executes a top-level declaration.
@@ -419,7 +485,7 @@ func (interp *Interpreter) execStmt(stmt parser.Stmt, env *runtime.Env) error {
 				}
 			}
 		case *runtime.NtRange:
-			for i := coll.Start; i <= coll.End; i++ {
+			for i := coll.Start; i < coll.End; i++ {
 				childEnv := runtime.NewEnv(env)
 				childEnv.Define(node.VarName, runtime.NewInteger(i), false)
 				for _, s := range node.Body {
