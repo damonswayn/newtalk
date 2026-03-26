@@ -249,10 +249,12 @@ func (interp *Interpreter) evalMessageSend(node *parser.MessageSend, env *runtim
 		}
 		result, sendErr := obj.Send("call", args)
 		if sendErr != nil {
-			if _, ok := sendErr.(*RuntimeError); ok {
+			switch sendErr.(type) {
+			case *RuntimeError, *ThrowSignal, *ReturnSignal:
 				return nil, sendErr
+			default:
+				return nil, interp.runtimeError(node.Pos(), sendErr.Error())
 			}
-			return nil, interp.runtimeError(node.Pos(), sendErr.Error())
 		}
 		return result, nil
 	}
@@ -263,10 +265,12 @@ func (interp *Interpreter) evalMessageSend(node *parser.MessageSend, env *runtim
 	}
 	result, sendErr := receiver.Send(node.Selector, args)
 	if sendErr != nil {
-		if _, ok := sendErr.(*RuntimeError); ok {
+		switch sendErr.(type) {
+		case *RuntimeError, *ThrowSignal, *ReturnSignal:
 			return nil, sendErr
+		default:
+			return nil, interp.runtimeError(node.Pos(), sendErr.Error())
 		}
-		return nil, interp.runtimeError(node.Pos(), sendErr.Error())
 	}
 	return result, nil
 }

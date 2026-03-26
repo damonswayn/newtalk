@@ -1,0 +1,64 @@
+// Error handling, string interpolation, and new stdlib demonstration
+
+// Basic try/catch
+try {
+    throw "something went wrong"
+} catch (e) {
+    println("Caught: #{e}")
+}
+
+// Try/catch/finally
+var resource = "open"
+try {
+    println("Working with resource: #{resource}")
+    throw "oops"
+} catch (e) {
+    println("Error: #{e}")
+} finally {
+    resource = "closed"
+    println("Resource is now: #{resource}")
+}
+
+// Nested exception handling
+func divide(a, b) {
+    if (b == 0) {
+        throw "division by zero"
+    }
+    return a / b
+}
+
+var result = 0
+try {
+    result = divide(10, 0)
+} catch (e) {
+    println("Caught in divide: #{e}")
+}
+
+// Type conversions
+let num = "42".toInteger
+println("Parsed: #{num}")
+
+let pi = 3.14159
+println("Truncated: #{pi.toInteger}")
+
+// Array methods
+let data = [3, 1, 4, 1, 5, 9, 2, 6]
+println("Sorted: #{data.sort()}")
+println("Reversed: #{data.reverse}")
+println("Contains 5: #{data.contains(5)}")
+println("Index of 9: #{data.indexOf(9)}")
+
+let pairs = [1, 2, 3].zip([10, 20, 30])
+println("Zipped: #{pairs}")
+
+let flat = [[1, 2], [3, 4]].flatMap({ |x| x })
+println("FlatMap: #{flat}")
+
+// Dict methods
+let config = #{"host": "localhost", "port": 8080}
+println("Keys: #{config.keys}")
+println("Has host: #{config.containsKey("host")}")
+
+let extra = #{"port": 9090, "debug": true}
+let merged = config.merge(extra)
+println("Merged: #{merged}")

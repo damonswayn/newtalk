@@ -63,6 +63,14 @@ go run ./cmd/newtalk/ examples/hello.nt
 - Regex string methods: matchesRegex, findRegex, findAllRegex, replaceRegex
 - I/O globals: readLine (from stdin), exit(code), clock() (seconds since epoch)
 - print/println built-in functions
+- String interpolation: "Hello, #{name}!" with arbitrary expressions
+- Error handling: try/catch/throw/finally with non-resumable exceptions
+- Call stack tracking with stack traces in error messages (max 256 frames)
+- Type conversions: toString (all types), toInteger/toFloat (String/Integer/Float)
+- Array: flatMap, contains, indexOf, reverse, zip, sort (natural and custom comparator)
+- Dict: keys, values, merge, containsKey, remove
+- String: < comparison operator
+- Interactive REPL (no-args mode)
 
 ## Conventions
 
