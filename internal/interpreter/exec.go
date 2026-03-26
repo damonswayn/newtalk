@@ -123,6 +123,9 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 		env.Define(segments[len(segments)-1], current, false)
 		return nil
 
+	case *parser.ActorDecl:
+		return interp.execActorDecl(node, env)
+
 	case *parser.ExportDecl:
 		return interp.execDecl(node.Inner, env)
 
@@ -535,4 +538,97 @@ func (interp *Interpreter) execStmtList(stmts []parser.Stmt, env *runtime.Env) e
 		}
 	}
 	return nil
+}
+
+// execActorDecl registers an actor class in the environment. The metaclass
+// provides a "new" method that spawns a fresh actor goroutine each time it is
+// called.
+func (interp *Interpreter) execActorDecl(node *parser.ActorDecl, env *runtime.Env) error {
+	actorName := node.Name
+	methods := node.Methods
+	vars := node.InstanceVars
+	definingEnv := env
+
+	meta := runtime.NewClass(actorName+" metaclass", nil, nil)
+	cls := runtime.NewClass(actorName, nil, meta)
+
+	meta.Define("new", &runtime.NtMethod{
+		Name: "new",
+		Fn: func(self runtime.Object, args []runtime.Object) (runtime.Object, error) {
+			return interp.spawnActor(actorName, vars, methods, args, definingEnv)
+		},
+	})
+
+	env.Define(actorName, cls, false)
+	return nil
+}
+
+// spawnActor creates a new actor instance: clones the interpreter for isolated
+// execution, sets up instance variables, builds method closures from the raw
+// AST, starts the actor goroutine via NewActorRef, and optionally runs init.
+func (interp *Interpreter) spawnActor(
+	name string,
+	vars []parser.ActorVar,
+	methods []parser.MethodDecl,
+	ctorArgs []runtime.Object,
+	definingEnv *runtime.Env,
+) (runtime.Object, error) {
+	actorInterp := interp.clone()
+	actorEnv := runtime.NewEnv(definingEnv)
+
+	// Initialize actor instance variables.
+	for _, v := range vars {
+		if v.Value != nil {
+			val, err := actorInterp.eval(v.Value, actorEnv)
+			if err != nil {
+				return nil, err
+			}
+			actorEnv.Define(v.Name, val, true)
+		} else {
+			actorEnv.Define(v.Name, runtime.NtNilValue, true)
+		}
+	}
+
+	// Build method closures from AST, closing over actorInterp and actorEnv.
+	methodMap := make(map[string]func(self runtime.Object, args []runtime.Object) (runtime.Object, error))
+	for i := range methods {
+		md := &methods[i]
+		methodParams := md.Params
+		methodBody := md.Body
+		methodName := name + "." + md.Selector
+
+		methodMap[md.Selector] = func(self runtime.Object, args []runtime.Object) (runtime.Object, error) {
+			childEnv := runtime.NewEnv(actorEnv)
+			childEnv.Define("self", self, false)
+			for j, param := range methodParams {
+				if j < len(args) {
+					childEnv.Define(param.Name, args[j], false)
+				} else {
+					childEnv.Define(param.Name, runtime.NtNilValue, false)
+				}
+			}
+			if err := actorInterp.pushFrame(methodName, md.DeclPos); err != nil {
+				return nil, err
+			}
+			result, err := actorInterp.execBody(methodBody, childEnv)
+			actorInterp.popFrame()
+			return result, err
+		}
+	}
+
+	// Create the actor (starts its goroutine).
+	ref := runtime.NewActorRef(name, methodMap)
+
+	// Run init if present, passing constructor args.
+	if _, hasInit := methodMap["init"]; hasInit {
+		initFuture, err := ref.SendMessage("init", ctorArgs)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := initFuture.Await(); err != nil {
+			return nil, err
+		}
+	}
+
+	return ref, nil
 }

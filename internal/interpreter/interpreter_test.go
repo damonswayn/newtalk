@@ -1746,3 +1746,89 @@ func TestMultipleSpawns(t *testing.T) {
 		let _r = (await f1) + (await f2) + (await f3)
 	`), 60)
 }
+
+// ---------------------------------------------------------------------------
+// Actor tests
+// ---------------------------------------------------------------------------
+
+func TestActorBasic(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		actor Counter {
+			var count = 0
+			func increment() {
+				count = count + 1
+			}
+			func get() {
+				return count
+			}
+		}
+		let c = Counter.new()
+		c.increment()
+		c.increment()
+		let _r = await c.get()
+	`), 2)
+}
+
+func TestActorWithInit(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		actor Greeter {
+			var name
+			func init(n) {
+				name = n
+			}
+			func greet() {
+				return "Hello, #{name}"
+			}
+		}
+		let g = Greeter.new("World")
+		let _r = await g.greet()
+	`), "Hello, World")
+}
+
+func TestActorIsolation(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		actor Counter {
+			var count = 0
+			func increment() { count = count + 1 }
+			func get() { return count }
+		}
+		let a = Counter.new()
+		let b = Counter.new()
+		a.increment()
+		a.increment()
+		a.increment()
+		b.increment()
+		let _r = await a.get()
+	`), 3)
+}
+
+func TestActorMethodError(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		actor Faulty {
+			func explode() {
+				throw "kaboom"
+			}
+		}
+		let f = Faulty.new()
+		var _r = "no error"
+		try {
+			await f.explode()
+		} catch (e) {
+			_r = "caught"
+		}
+	`), "caught")
+}
+
+func TestActorFireAndForget(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		actor Acc {
+			var total = 0
+			func add(n) { total = total + n }
+			func get() { return total }
+		}
+		let a = Acc.new()
+		a.add(10)
+		a.add(20)
+		let _r = await a.get()
+	`), 30)
+}
