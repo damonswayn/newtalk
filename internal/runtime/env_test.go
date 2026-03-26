@@ -1,6 +1,8 @@
 package runtime
 
 import (
+	"fmt"
+	"sync"
 	"testing"
 )
 
@@ -214,4 +216,47 @@ func TestEnvAllBindingsEmptyScope(t *testing.T) {
 	if len(bindings) != 0 {
 		t.Fatalf("expected 0 bindings, got %d", len(bindings))
 	}
+}
+
+func TestEnvConcurrentAccess(t *testing.T) {
+	env := NewEnv(nil)
+
+	// Pre-define mutable bindings that writer goroutines will update.
+	for i := 0; i < 10; i++ {
+		env.Define(fmt.Sprintf("var%d", i), NewInteger(0), true)
+	}
+
+	var wg sync.WaitGroup
+
+	// 10 writer goroutines, 100 Set operations each.
+	for w := 0; w < 10; w++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			key := fmt.Sprintf("var%d", id)
+			for n := 0; n < 100; n++ {
+				if err := env.Set(key, NewInteger(int64(n))); err != nil {
+					t.Errorf("Set(%q) failed: %v", key, err)
+					return
+				}
+			}
+		}(w)
+	}
+
+	// 10 reader goroutines, 100 Get operations each.
+	for r := 0; r < 10; r++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			key := fmt.Sprintf("var%d", id)
+			for n := 0; n < 100; n++ {
+				if _, err := env.Get(key); err != nil {
+					t.Errorf("Get(%q) failed: %v", key, err)
+					return
+				}
+			}
+		}(r)
+	}
+
+	wg.Wait()
 }
