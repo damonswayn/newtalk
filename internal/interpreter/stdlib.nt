@@ -41,6 +41,55 @@ class Array {
     func isEmpty {
         return self.length == 0
     }
+
+    func flatMap(fn) {
+        var result = []
+        for (item in self) {
+            let mapped = fn.call(item)
+            for (sub in mapped) {
+                result.push(sub)
+            }
+        }
+        return result
+    }
+
+    func contains(value) {
+        for (item in self) {
+            if (item == value) { return true }
+        }
+        return false
+    }
+
+    func indexOf(value) {
+        var i = 0
+        for (item in self) {
+            if (item == value) { return i }
+            i = i + 1
+        }
+        return -1
+    }
+
+    func reverse {
+        var result = []
+        var i = self.length - 1
+        while (i >= 0) {
+            result.push(self.at(i))
+            i = i - 1
+        }
+        return result
+    }
+
+    func zip(other) {
+        var len = self.length
+        if (other.length < len) { len = other.length }
+        var result = []
+        var i = 0
+        while (i < len) {
+            result.push([self.at(i), other.at(i)])
+            i = i + 1
+        }
+        return result
+    }
 }
 
 class Integer {

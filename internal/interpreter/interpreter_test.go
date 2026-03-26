@@ -1582,3 +1582,82 @@ func TestNestedTryCatch(t *testing.T) {
 		}
 	`), "inner outer")
 }
+
+// ---------------------------------------------------------------------------
+// Expanded stdlib Array methods
+// ---------------------------------------------------------------------------
+
+func TestStdlibExpandedArrayMethods(t *testing.T) {
+	t.Run("Array.flatMap", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+            let _r = [1, 2, 3].flatMap({ |x| [x, x * 10] }).length
+        `), 6)
+	})
+
+	t.Run("Array.flatMap_values", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+            let _r = [1, 2].flatMap({ |x| [x, x * 10] }).at(2)
+        `), 2)
+	})
+
+	t.Run("Array.contains_true", func(t *testing.T) {
+		assertBool(t, evalProgram(t, `
+            let _r = [1, 2, 3].contains(2)
+        `), true)
+	})
+
+	t.Run("Array.contains_false", func(t *testing.T) {
+		assertBool(t, evalProgram(t, `
+            let _r = [1, 2, 3].contains(99)
+        `), false)
+	})
+
+	t.Run("Array.indexOf_found", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+            let _r = [10, 20, 30].indexOf(20)
+        `), 1)
+	})
+
+	t.Run("Array.indexOf_notFound", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+            let _r = [10, 20, 30].indexOf(99)
+        `), -1)
+	})
+
+	t.Run("Array.reverse", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+            let _r = [1, 2, 3].reverse.at(0)
+        `), 3)
+	})
+
+	t.Run("Array.reverse_length", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+            let _r = [1, 2, 3].reverse.length
+        `), 3)
+	})
+
+	t.Run("Array.zip", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+            let pairs = [1, 2].zip([10, 20])
+            let _r = pairs.at(0).at(1)
+        `), 10)
+	})
+
+	t.Run("Array.zip_uneven", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+            let _r = [1, 2, 3].zip([10]).length
+        `), 1)
+	})
+
+	t.Run("Array.sort_endToEnd", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+            let _r = [3, 1, 2].sort().at(0)
+        `), 1)
+	})
+
+	t.Run("Array.sort_custom", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+            let _r = [1, 3, 2].sort({ |a, b| a > b }).at(0)
+        `), 3)
+	})
+}
