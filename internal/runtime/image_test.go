@@ -668,6 +668,588 @@ func TestSerializeIDsAreUnique(t *testing.T) {
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Deserialization tests
+// ---------------------------------------------------------------------------
+
+func TestDeserializePrimitives(t *testing.T) {
+	objects := []Object{
+		NewInteger(42), NewFloat(3.14), NewString("hello"),
+		NtTrue, NtFalse, NtNilValue, NewSymbol("ok"),
+	}
+	for _, obj := range objects {
+		s := NewSerializer()
+		data := s.Serialize(obj)
+		d := NewDeserializer(nil, nil, NewEnv(nil))
+		result, err := d.DeserializeObject(data)
+		if err != nil {
+			t.Fatalf("round-trip failed for %v: %v", obj, err)
+		}
+		if result.String() != obj.String() {
+			t.Errorf("mismatch: got %v, want %v", result, obj)
+		}
+	}
+}
+
+func TestDeserializeArray(t *testing.T) {
+	s := NewSerializer()
+	arr := NewArray([]Object{NewInteger(1), NewString("two")})
+	data := s.Serialize(arr)
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := result.(*NtArray)
+	if len(restored.Elements) != 2 {
+		t.Fatalf("expected 2 elements, got %d", len(restored.Elements))
+	}
+	if restored.Elements[0].(*NtInteger).Value != 1 {
+		t.Errorf("first element: got %v", restored.Elements[0])
+	}
+	if restored.Elements[1].(*NtString).Value != "two" {
+		t.Errorf("second element: got %v", restored.Elements[1])
+	}
+}
+
+func TestDeserializeDict(t *testing.T) {
+	s := NewSerializer()
+	dict := NewDict([]NtDictEntry{
+		{Key: NewString("a"), Value: NewInteger(1)},
+	})
+	data := s.Serialize(dict)
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := result.(*NtDict)
+	if len(restored.Entries) != 1 {
+		t.Fatalf("expected 1 entry, got %d", len(restored.Entries))
+	}
+	if restored.Entries[0].Key.(*NtString).Value != "a" {
+		t.Errorf("key: got %v", restored.Entries[0].Key)
+	}
+	if restored.Entries[0].Value.(*NtInteger).Value != 1 {
+		t.Errorf("value: got %v", restored.Entries[0].Value)
+	}
+}
+
+func TestDeserializeRange(t *testing.T) {
+	s := NewSerializer()
+	data := s.Serialize(NewRange(1, 10))
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := result.(*NtRange)
+	if r.Start != 1 {
+		t.Errorf("start = %d, want 1", r.Start)
+	}
+	if r.End != 10 {
+		t.Errorf("end = %d, want 10", r.End)
+	}
+}
+
+func TestDeserializeModule(t *testing.T) {
+	s := NewSerializer()
+	mod := NewModule("Config")
+	mod.Define("debug", NtTrue)
+	mod.Define("version", NewInteger(1))
+
+	data := s.Serialize(mod)
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := result.(*NtModule)
+	if restored.Name != "Config" {
+		t.Errorf("name = %q, want %q", restored.Name, "Config")
+	}
+	if len(restored.Members) != 2 {
+		t.Errorf("len(members) = %d, want 2", len(restored.Members))
+	}
+	debug, ok := restored.Members["debug"]
+	if !ok {
+		t.Fatal("missing member 'debug'")
+	}
+	if debug.(*NtBool).Value != true {
+		t.Errorf("debug = %v, want true", debug)
+	}
+}
+
+func TestDeserializeClassStubMethods(t *testing.T) {
+	// Without a MethodRebuilder, methods are restored as stubs preserving source.
+	s := NewSerializer()
+	cls := NewClass("Dog", nil, nil)
+	cls.Define("fetch", &NtMethod{Name: "fetch", Source: "func fetch() { }"})
+
+	data := s.Serialize(cls)
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := result.(*NtClass)
+	if restored.Name != "Dog" {
+		t.Errorf("name = %q, want %q", restored.Name, "Dog")
+	}
+	m, ok := restored.Methods["fetch"]
+	if !ok {
+		t.Fatal("missing method 'fetch'")
+	}
+	if m.Source != "func fetch() { }" {
+		t.Errorf("source = %q, want %q", m.Source, "func fetch() { }")
+	}
+}
+
+func TestDeserializeTraitStubMethods(t *testing.T) {
+	s := NewSerializer()
+	trait := &NtTrait{
+		Name:            "Printable",
+		RequiredMethods: []string{"toString"},
+		ProvidedMethods: map[string]*NtMethod{
+			"print": {Name: "print", Source: "func print() { println(self.toString()) }"},
+		},
+	}
+	data := s.Serialize(trait)
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := result.(*NtTrait)
+	if restored.Name != "Printable" {
+		t.Errorf("name = %q, want %q", restored.Name, "Printable")
+	}
+	if len(restored.RequiredMethods) != 1 || restored.RequiredMethods[0] != "toString" {
+		t.Errorf("requiredMethods = %v, want [toString]", restored.RequiredMethods)
+	}
+	pm, ok := restored.ProvidedMethods["print"]
+	if !ok {
+		t.Fatal("missing provided method 'print'")
+	}
+	if pm.Source != "func print() { println(self.toString()) }" {
+		t.Errorf("source = %q", pm.Source)
+	}
+}
+
+func TestDeserializeInstance(t *testing.T) {
+	env := NewEnv(nil)
+	cls := NewClass("Point", nil, nil)
+	env.Define("Point", cls, false)
+
+	s := NewSerializer()
+	inst := NewInstance(cls)
+	inst.Fields["x"] = NewInteger(10)
+	inst.Fields["y"] = NewInteger(20)
+
+	data := s.Serialize(inst)
+	d := NewDeserializer(nil, nil, env)
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := result.(*NtInstance)
+	if restored.Cls.Name != "Point" {
+		t.Errorf("class = %q, want %q", restored.Cls.Name, "Point")
+	}
+	// The restored instance's class should be the same object from globals.
+	if restored.Cls != cls {
+		t.Error("restored class is not the same pointer as the original")
+	}
+	xVal := restored.Fields["x"].(*NtInteger).Value
+	if xVal != 10 {
+		t.Errorf("x = %d, want 10", xVal)
+	}
+	yVal := restored.Fields["y"].(*NtInteger).Value
+	if yVal != 20 {
+		t.Errorf("y = %d, want 20", yVal)
+	}
+}
+
+func TestDeserializeBlockWithoutRebuilder(t *testing.T) {
+	s := NewSerializer()
+	closureEnv := NewEnv(nil)
+	closureEnv.Define("captured", NewInteger(99), false)
+	blk := &NtBlock{
+		Params:  []string{"x"},
+		Source:  "{ |x| x + captured }",
+		Closure: closureEnv,
+	}
+
+	data := s.Serialize(blk)
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := result.(*NtBlock)
+	if restored.Source != "{ |x| x + captured }" {
+		t.Errorf("source = %q, want %q", restored.Source, "{ |x| x + captured }")
+	}
+	// The capture should be restored in the closure env.
+	capturedVal, err := restored.Closure.Get("captured")
+	if err != nil {
+		t.Fatalf("getting capture: %v", err)
+	}
+	if capturedVal.(*NtInteger).Value != 99 {
+		t.Errorf("captured = %v, want 99", capturedVal)
+	}
+}
+
+func TestDeserializeBuiltinFromGlobals(t *testing.T) {
+	env := NewEnv(nil)
+	printFn := NewBuiltinFunc("print", func(args []Object) (Object, error) { return NtNilValue, nil })
+	env.Define("print", printFn, false)
+
+	data := map[string]interface{}{"type": "builtin", "name": "print"}
+	d := NewDeserializer(nil, nil, env)
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result != printFn {
+		t.Error("expected the same builtin object from globals")
+	}
+}
+
+func TestDeserializeBuiltinMissing(t *testing.T) {
+	// When the builtin is not in globals, a stub is returned.
+	data := map[string]interface{}{"type": "builtin", "name": "noSuchFn"}
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bf := result.(*NtBuiltinFunc)
+	if bf.Name != "noSuchFn" {
+		t.Errorf("name = %q, want %q", bf.Name, "noSuchFn")
+	}
+}
+
+func TestDeserializeFutureResolved(t *testing.T) {
+	s := NewSerializer()
+	f := NewFuture()
+	f.Resolve(NewInteger(42), nil)
+	f.Await()
+
+	data := s.Serialize(f)
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := result.(*NtFuture)
+	if !restored.IsResolved() {
+		t.Error("expected future to be resolved")
+	}
+	val := restored.Value()
+	if val == nil {
+		t.Fatal("expected non-nil value")
+	}
+	if val.(*NtInteger).Value != 42 {
+		t.Errorf("value = %v, want 42", val)
+	}
+}
+
+func TestDeserializeFuturePending(t *testing.T) {
+	// A pending future serializes as resolved=false with nil value.
+	data := map[string]interface{}{
+		"type":     "future",
+		"id":       1,
+		"resolved": false,
+		"value":    nil,
+		"error":    nil,
+	}
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := result.(*NtFuture)
+	if restored.IsResolved() {
+		t.Error("expected future to be unresolved")
+	}
+}
+
+func TestDeserializeCircularReference(t *testing.T) {
+	s := NewSerializer()
+
+	env := NewEnv(nil)
+	cls := NewClass("Node", nil, nil)
+	env.Define("Node", cls, false)
+
+	inst := NewInstance(cls)
+	inst.Fields["self"] = inst
+
+	data := s.Serialize(inst)
+	d := NewDeserializer(nil, nil, env)
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := result.(*NtInstance)
+	selfField := restored.Fields["self"]
+	if selfField != restored {
+		t.Error("expected circular self-reference to point to the same instance")
+	}
+}
+
+func TestDeserializeCircularArray(t *testing.T) {
+	s := NewSerializer()
+	arr := NewArray([]Object{NewInteger(1)})
+	arr.Elements = append(arr.Elements, arr)
+
+	data := s.Serialize(arr)
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := result.(*NtArray)
+	if len(restored.Elements) != 2 {
+		t.Fatalf("expected 2 elements, got %d", len(restored.Elements))
+	}
+	if restored.Elements[1] != restored {
+		t.Error("expected circular array reference to point to the same array")
+	}
+}
+
+func TestDeserializeNilData(t *testing.T) {
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.DeserializeObject(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result != NtNilValue {
+		t.Errorf("expected NtNilValue, got %v", result)
+	}
+}
+
+func TestDeserializeUnknownType(t *testing.T) {
+	data := map[string]interface{}{"type": "bogus"}
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	_, err := d.DeserializeObject(data)
+	if err == nil {
+		t.Fatal("expected error for unknown type")
+	}
+}
+
+func TestDeserializeRef(t *testing.T) {
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	expected := NewInteger(42)
+	d.refs[7] = expected
+
+	data := map[string]interface{}{"ref": 7}
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result != expected {
+		t.Errorf("ref lookup: got %v, want %v", result, expected)
+	}
+}
+
+func TestDeserializeRefUnknownID(t *testing.T) {
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	data := map[string]interface{}{"ref": 999}
+	_, err := d.DeserializeObject(data)
+	if err == nil {
+		t.Fatal("expected error for unknown ref id")
+	}
+}
+
+func TestRoundTripGlobals(t *testing.T) {
+	env := NewEnv(nil)
+	env.Define("x", NewInteger(42), false)
+	env.Define("name", NewString("test"), true)
+
+	data, err := SerializeGlobals(env, map[string]bool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env2 := NewEnv(nil)
+	err = DeserializeGlobals(data, env2, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	xVal, err := env2.Get("x")
+	if err != nil {
+		t.Fatalf("getting x: %v", err)
+	}
+	if xVal.(*NtInteger).Value != 42 {
+		t.Errorf("x: got %v", xVal)
+	}
+	nameVal, err := env2.Get("name")
+	if err != nil {
+		t.Fatalf("getting name: %v", err)
+	}
+	if nameVal.(*NtString).Value != "test" {
+		t.Errorf("name: got %v", nameVal)
+	}
+}
+
+func TestRoundTripGlobalsWithClassAndInstance(t *testing.T) {
+	env := NewEnv(nil)
+	cls := NewClass("Point", nil, nil)
+	cls.Define("getX", &NtMethod{Name: "getX", Source: "func getX() { self.x }"})
+	env.Define("Point", cls, false)
+
+	inst := NewInstance(cls)
+	inst.Fields["x"] = NewInteger(10)
+	inst.Fields["y"] = NewInteger(20)
+	env.Define("origin", inst, false)
+
+	data, err := SerializeGlobals(env, map[string]bool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env2 := NewEnv(nil)
+	err = DeserializeGlobals(data, env2, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The class should be defined in pass 1.
+	clsVal, err := env2.Get("Point")
+	if err != nil {
+		t.Fatalf("getting Point: %v", err)
+	}
+	restoredCls := clsVal.(*NtClass)
+	if restoredCls.Name != "Point" {
+		t.Errorf("class name = %q, want %q", restoredCls.Name, "Point")
+	}
+
+	// The instance should reference the class from globals.
+	instVal, err := env2.Get("origin")
+	if err != nil {
+		t.Fatalf("getting origin: %v", err)
+	}
+	restoredInst := instVal.(*NtInstance)
+	if restoredInst.Cls != restoredCls {
+		t.Error("restored instance class should point to the restored class object")
+	}
+	if restoredInst.Fields["x"].(*NtInteger).Value != 10 {
+		t.Errorf("origin.x = %v, want 10", restoredInst.Fields["x"])
+	}
+}
+
+func TestRoundTripGlobalsEmpty(t *testing.T) {
+	env := NewEnv(nil)
+	data, err := SerializeGlobals(env, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env2 := NewEnv(nil)
+	err = DeserializeGlobals(data, env2, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings := env2.ExportBindings()
+	if len(bindings) != 0 {
+		t.Errorf("expected 0 bindings, got %d", len(bindings))
+	}
+}
+
+func TestDeserializeGlobalsInvalidJSON(t *testing.T) {
+	err := DeserializeGlobals([]byte("not json"), NewEnv(nil), nil, nil)
+	if err == nil {
+		t.Fatal("expected error for invalid JSON")
+	}
+}
+
+func TestDeserializeGlobalsWrongVersion(t *testing.T) {
+	data := []byte(`{"version": 99, "globals": []}`)
+	err := DeserializeGlobals(data, NewEnv(nil), nil, nil)
+	if err == nil {
+		t.Fatal("expected error for wrong version")
+	}
+}
+
+func TestDeserializeBlockWithRebuilder(t *testing.T) {
+	rebuilderCalled := false
+	br := func(source string, captures map[string]Object) (*NtBlock, error) {
+		rebuilderCalled = true
+		env := NewEnv(nil)
+		for k, v := range captures {
+			env.Define(k, v, true)
+		}
+		return &NtBlock{
+			Source:  source,
+			Closure: env,
+			Fn: func(args []Object, closureEnv *Env) (Object, error) {
+				return NtNilValue, nil
+			},
+		}, nil
+	}
+
+	s := NewSerializer()
+	closureEnv := NewEnv(nil)
+	closureEnv.Define("captured", NewInteger(99), false)
+	blk := &NtBlock{
+		Params:  []string{"x"},
+		Source:  "{ |x| x + captured }",
+		Closure: closureEnv,
+	}
+
+	data := s.Serialize(blk)
+	d := NewDeserializer(nil, br, NewEnv(nil))
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rebuilderCalled {
+		t.Error("block rebuilder was not called")
+	}
+	restored := result.(*NtBlock)
+	if restored.Fn == nil {
+		t.Error("expected restored block to have a non-nil Fn")
+	}
+}
+
+func TestDeserializeMethodWithRebuilder(t *testing.T) {
+	rebuilderCalled := false
+	mr := func(source string, env *Env) (*NtMethod, error) {
+		rebuilderCalled = true
+		return &NtMethod{
+			Name:   "fetch",
+			Source: source,
+			Fn: func(self Object, args []Object) (Object, error) {
+				return NtNilValue, nil
+			},
+		}, nil
+	}
+
+	s := NewSerializer()
+	cls := NewClass("Dog", nil, nil)
+	cls.Define("fetch", &NtMethod{Name: "fetch", Source: "func fetch() { }"})
+
+	data := s.Serialize(cls)
+	d := NewDeserializer(mr, nil, NewEnv(nil))
+	result, err := d.DeserializeObject(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rebuilderCalled {
+		t.Error("method rebuilder was not called")
+	}
+	restored := result.(*NtClass)
+	m, ok := restored.Methods["fetch"]
+	if !ok {
+		t.Fatal("missing method 'fetch'")
+	}
+	if m.Fn == nil {
+		t.Error("expected restored method to have a non-nil Fn")
+	}
+}
+
 func TestSerializeSameObjectTwice(t *testing.T) {
 	ser := NewSerializer()
 
