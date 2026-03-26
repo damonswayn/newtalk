@@ -78,6 +78,11 @@ go run ./cmd/newtalk/ examples/hello.nt
 - Error propagation through futures (await re-throws)
 - Thread-safe global environment (sync.RWMutex on Env)
 - File imports: require "path/to/file.nt" with relative path resolution and load-once semantics
+- Iterable trait with iterator protocol (map, filter, reduce, flatMap, first, last, isEmpty, contains, indexOf, toArray)
+- ArrayAccess trait for indexed access contracts
+- Subscript syntax: expr[i] desugars to at, expr[i] = val desugars to atPut
+- for-in works on any type responding to iterator/next
+- Class reopening supports trait application
 
 ## Conventions
 

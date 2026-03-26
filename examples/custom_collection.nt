@@ -1,0 +1,55 @@
+// Custom collection demonstrating Iterable and ArrayAccess traits
+
+class Stack {
+    var items
+
+    class func new() { return self.alloc().init() }
+
+    func init() {
+        self.items = []
+        return self
+    }
+
+    func push(val) { self.items.push(val) }
+
+    func at(index) { return self.items[index] }
+    func length { return self.items.length }
+    func iterator { return self.items.iterator }
+}
+
+// Mix in traits via class reopening
+class Stack : Iterable + ArrayAccess {}
+
+let s = Stack.new()
+s.push(10)
+s.push(20)
+s.push(30)
+
+// Subscript access (from ArrayAccess)
+println("s[0] = #{s[0]}")
+println("s[1] = #{s[1]}")
+println("Length: #{s.length}")
+
+// Iterable methods (from Iterable trait)
+let doubled = s.map((x) => x * 2)
+println("Doubled: #{doubled}")
+
+let big = s.filter((x) => x > 15)
+println("Big: #{big}")
+
+let total = s.reduce(0, (acc, x) => acc + x)
+println("Total: #{total}")
+
+// for-in (uses iterator protocol)
+println("Items:")
+for (item in s) {
+    println("  #{item}")
+}
+
+// Subscript syntax on built-in types
+let arr = [10, 20, 30]
+println("arr[1] = #{arr[1]}")
+
+var dict = #{"name": "Newtalk", "version": 1}
+dict["version"] = 2
+println("dict[\"name\"] = #{dict["name"]}, version = #{dict["version"]}")

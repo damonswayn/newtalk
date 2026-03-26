@@ -245,6 +245,47 @@ println(square(5))  // 25
 
 `require` loads a `.nt` file and evaluates it in the current scope. Paths are relative to the requiring file. Each file is loaded at most once.
 
+### Iterators and Custom Collections
+
+Any type that responds to `iterator` (returning an object with `next`) works with `for-in` and gains functional methods via the `Iterable` trait:
+
+```newtalk
+class Countdown {
+    let n: Number
+    class func new(n) { return self.alloc().init(n) }
+    func init(n) { self.n = n; return self }
+    func iterator { return CountdownIter.new(self.n) }
+}
+
+class CountdownIter {
+    var current: Number
+    class func new(n) { return self.alloc().init(n) }
+    func init(n) { self.current = n; return self }
+    func next {
+        if (self.current <= 0) { return nil }
+        let val = self.current
+        self.current = self.current - 1
+        return val
+    }
+}
+
+class Countdown : Iterable {}
+
+for (n in Countdown.new(3)) { println(n) }  // 3, 2, 1
+Countdown.new(5).map((x) => x * 10)         // [50, 40, 30, 20, 10]
+```
+
+Subscript syntax desugars to message sends:
+
+```newtalk
+let arr = [10, 20, 30]
+println(arr[1])       // 20 (same as arr.at(1))
+arr[1] = 99           // same as arr.atPut(1, 99)
+
+let d = #{"key": "val"}
+d["key"] = "new"      // works on dicts too
+```
+
 ### Error Handling
 
 ```newtalk
@@ -476,3 +517,4 @@ The `examples/` directory contains programs demonstrating each feature:
 | `error_handling.nt` | try/catch/throw, interpolation, stdlib |
 | `actors.nt` | spawn, await, actor declarations |
 | `require/` | Multi-file imports with require |
+| `custom_collection.nt` | Iterable/ArrayAccess traits, subscript syntax |
