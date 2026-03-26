@@ -113,6 +113,20 @@ func (a *NtArray) Send(sel string, args []Object) (Object, error) {
 	case "toString":
 		return NewString(a.String()), nil
 
+	case "atPut":
+		if len(args) != 2 {
+			return nil, fmt.Errorf("NtArray \"atPut\" expects exactly 2 arguments, got %d", len(args))
+		}
+		idx, ok := args[0].(*NtInteger)
+		if !ok {
+			return nil, fmt.Errorf("NtArray \"atPut\" expects *NtInteger index, got %T", args[0])
+		}
+		if idx.Value < 0 || idx.Value >= int64(len(a.Elements)) {
+			return nil, fmt.Errorf("NtArray index %d out of bounds (length %d)", idx.Value, len(a.Elements))
+		}
+		a.Elements[idx.Value] = args[1]
+		return args[1], nil
+
 	case "iterator":
 		return NewArrayIterator(a.Elements), nil
 
@@ -261,6 +275,24 @@ func (d *NtDict) Send(sel string, args []Object) (Object, error) {
 			result = append(result, e)
 		}
 		return NewDict(result), nil
+
+	case "atPut":
+		if len(args) != 2 {
+			return nil, fmt.Errorf("NtDict \"atPut\" expects exactly 2 arguments, got %d", len(args))
+		}
+		key := args[0]
+		for i, entry := range d.Entries {
+			eqResult, err := key.Send("==", []Object{entry.Key})
+			if err != nil {
+				return nil, err
+			}
+			if b, ok := eqResult.(*NtBool); ok && b.Value {
+				d.Entries[i].Value = args[1]
+				return args[1], nil
+			}
+		}
+		d.Entries = append(d.Entries, NtDictEntry{Key: key, Value: args[1]})
+		return args[1], nil
 
 	case "toString":
 		return NewString(d.String()), nil

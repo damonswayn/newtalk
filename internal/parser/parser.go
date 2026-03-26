@@ -1118,6 +1118,21 @@ func (p *Parser) parsePostfix() (Expr, error) {
 					ExprPos:  expr.Pos(),
 				}
 			}
+		} else if p.check(lexer.TokenLBracket) {
+			p.advance()
+			index, err := p.parseExpr()
+			if err != nil {
+				return nil, err
+			}
+			if _, err := p.expect(lexer.TokenRBracket); err != nil {
+				return nil, err
+			}
+			expr = &MessageSend{
+				Receiver: expr,
+				Selector: "at",
+				Args:     []Expr{index},
+				ExprPos:  expr.Pos(),
+			}
 		} else {
 			break
 		}

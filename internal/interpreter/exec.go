@@ -500,6 +500,22 @@ func (interp *Interpreter) execStmt(stmt parser.Stmt, env *runtime.Env) error {
 			}
 			return nil
 		case *parser.MessageSend:
+			if target.Selector == "at" && len(target.Args) == 1 {
+				receiver, err := interp.eval(target.Receiver, env)
+				if err != nil {
+					return err
+				}
+				index, err := interp.eval(target.Args[0], env)
+				if err != nil {
+					return err
+				}
+				_, sendErr := receiver.Send("atPut", []runtime.Object{index, val})
+				if sendErr != nil {
+					return &RuntimeError{Pos: node.Pos(), Message: sendErr.Error()}
+				}
+				return nil
+			}
+			// Instance field assignment.
 			receiver, err := interp.eval(target.Receiver, env)
 			if err != nil {
 				return err

@@ -2151,3 +2151,46 @@ func TestReopenClassWithTraitRequiredMethodMissing(t *testing.T) {
 		t.Errorf("expected 'does not implement required method' in error, got: %v", err)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Subscript syntax and atPut
+// ---------------------------------------------------------------------------
+
+func TestSubscriptRead(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _result = [10, 20, 30][1]"), 20)
+}
+
+func TestSubscriptReadDict(t *testing.T) {
+	assertInt(t, evalProgram(t, `let _result = #{"port": 8080}["port"]`), 8080)
+}
+
+func TestSubscriptChain(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _result = [[1,2],[3,4]][0][1]"), 2)
+}
+
+func TestSubscriptAssignArray(t *testing.T) {
+	input := `
+		var arr = [10, 20, 30]
+		arr[1] = 99
+		let _result = arr[1]
+	`
+	assertInt(t, evalProgram(t, input), 99)
+}
+
+func TestSubscriptAssignDict(t *testing.T) {
+	input := `
+		var d = #{"a": "old"}
+		d["a"] = "new"
+		let _result = d["a"]
+	`
+	assertString(t, evalProgram(t, input), "new")
+}
+
+func TestSubscriptAssignDictNewKey(t *testing.T) {
+	input := `
+		var d = #{}
+		d["x"] = 42
+		let _result = d["x"]
+	`
+	assertInt(t, evalProgram(t, input), 42)
+}
