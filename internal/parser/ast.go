@@ -470,6 +470,25 @@ func (e *ParenExpr) nodeType() string    { return "ParenExpr" }
 func (e *ParenExpr) Pos() lexer.Position { return e.ExprPos }
 func (e *ParenExpr) exprNode()           {}
 
+// ActorVar represents an instance variable declaration inside an actor body.
+type ActorVar struct {
+	Name     string
+	TypeAnno string
+	Value    Expr // optional initializer, nil if just "var name"
+}
+
+// ActorDecl represents an actor declaration.
+type ActorDecl struct {
+	Name         string
+	InstanceVars []ActorVar
+	Methods      []MethodDecl
+	DeclPos      lexer.Position
+}
+
+func (d *ActorDecl) nodeType() string    { return "ActorDecl" }
+func (d *ActorDecl) Pos() lexer.Position { return d.DeclPos }
+func (d *ActorDecl) declNode()           {}
+
 // SpawnExpr represents "spawn expr" which evaluates expr (a callable) in a new goroutine.
 type SpawnExpr struct {
 	Value   Expr

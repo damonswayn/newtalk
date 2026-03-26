@@ -955,17 +955,73 @@ func TestParseErrorUnclosedBlock(t *testing.T) {
 	expectError(t, `func test { return 1`)
 }
 
-func TestParseErrorActorNotSupported(t *testing.T) {
-	tokens, err := lexer.Tokenize(`actor Counter { var count = 0 }`)
+func TestParseActorDecl(t *testing.T) {
+	tokens, err := lexer.Tokenize(`
+		actor Counter {
+			var count = 0
+			func increment() { count = count + 1 }
+			func get() { return count }
+		}
+	`)
 	if err != nil {
-		t.Fatalf("lexer error: %v", err)
+		t.Fatal(err)
 	}
-	_, err = Parse(tokens)
-	if err == nil {
-		t.Fatal("expected error for actor declaration")
+	prog, err := Parse(tokens)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !contains(err.Error(), "not yet supported") {
-		t.Errorf("expected 'not yet supported' in error, got: %v", err)
+	if len(prog.Decls) != 1 {
+		t.Fatalf("expected 1 decl, got %d", len(prog.Decls))
+	}
+	ad, ok := prog.Decls[0].(*ActorDecl)
+	if !ok {
+		t.Fatalf("expected *ActorDecl, got %T", prog.Decls[0])
+	}
+	if ad.Name != "Counter" {
+		t.Errorf("name: got %q, want Counter", ad.Name)
+	}
+	if len(ad.InstanceVars) != 1 {
+		t.Errorf("vars: got %d, want 1", len(ad.InstanceVars))
+	}
+	if len(ad.Methods) != 2 {
+		t.Errorf("methods: got %d, want 2", len(ad.Methods))
+	}
+}
+
+func TestParseActorVarNoInit(t *testing.T) {
+	tokens, err := lexer.Tokenize(`actor Foo { var x }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := Parse(tokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ad := prog.Decls[0].(*ActorDecl)
+	if ad.InstanceVars[0].Value != nil {
+		t.Error("expected nil initializer for var x")
+	}
+}
+
+func TestParseSpawnAndAwait(t *testing.T) {
+	tokens, err := lexer.Tokenize("let f = spawn { 1 + 2 }\nlet r = await f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := Parse(tokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prog.Decls) != 2 {
+		t.Fatalf("expected 2 decls, got %d", len(prog.Decls))
+	}
+	letF := prog.Decls[0].(*LetDecl)
+	if _, ok := letF.Value.(*SpawnExpr); !ok {
+		t.Errorf("expected *SpawnExpr, got %T", letF.Value)
+	}
+	letR := prog.Decls[1].(*LetDecl)
+	if _, ok := letR.Value.(*AwaitExpr); !ok {
+		t.Errorf("expected *AwaitExpr, got %T", letR.Value)
 	}
 }
 

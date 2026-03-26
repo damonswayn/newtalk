@@ -119,7 +119,7 @@ func (p *Parser) parseTopLevel() (Decl, error) {
 	case lexer.TokenExport:
 		return p.parseExportDecl()
 	case lexer.TokenActor:
-		return nil, p.errorf("actor declarations are not yet supported (planned for Phase 3)")
+		return p.parseActorDecl()
 	default:
 		// Allow statements (if, while, for, assignments, expression statements)
 		// at the top level by wrapping them in a StmtDecl.
@@ -204,6 +204,74 @@ func (p *Parser) parseVarDecl() (*VarDecl, error) {
 
 func (p *Parser) parseFuncDecl() (*MethodDecl, error) {
 	return p.parseMethodDecl(false, true)
+}
+
+func (p *Parser) parseActorDecl() (*ActorDecl, error) {
+	tok := p.advance() // consume 'actor'
+	name, err := p.expect(lexer.TokenIdent)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(lexer.TokenLBrace); err != nil {
+		return nil, err
+	}
+
+	var vars []ActorVar
+	var methods []MethodDecl
+
+	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
+		switch p.current().Type {
+		case lexer.TokenVar:
+			v, err := p.parseActorVar()
+			if err != nil {
+				return nil, err
+			}
+			vars = append(vars, v)
+		case lexer.TokenFunc:
+			m, err := p.parseMethodDecl(false, true)
+			if err != nil {
+				return nil, err
+			}
+			methods = append(methods, *m)
+		default:
+			return nil, p.errorf("unexpected %s in actor body", p.current().Type)
+		}
+	}
+
+	if _, err := p.expect(lexer.TokenRBrace); err != nil {
+		return nil, err
+	}
+
+	return &ActorDecl{
+		Name:         name.Literal,
+		InstanceVars: vars,
+		Methods:      methods,
+		DeclPos:      tok.Pos,
+	}, nil
+}
+
+func (p *Parser) parseActorVar() (ActorVar, error) {
+	p.advance() // consume 'var'
+	name, err := p.expect(lexer.TokenIdent)
+	if err != nil {
+		return ActorVar{}, err
+	}
+	av := ActorVar{Name: name.Literal}
+	if p.match(lexer.TokenColon) {
+		typeTok, err := p.expect(lexer.TokenIdent)
+		if err != nil {
+			return ActorVar{}, err
+		}
+		av.TypeAnno = typeTok.Literal
+	}
+	if p.match(lexer.TokenAssign) {
+		val, err := p.parseExpr()
+		if err != nil {
+			return ActorVar{}, err
+		}
+		av.Value = val
+	}
+	return av, nil
 }
 
 func (p *Parser) parseMethodDecl(isClassFunc bool, bodyRequired bool) (*MethodDecl, error) {
