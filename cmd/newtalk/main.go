@@ -11,12 +11,28 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 {
+	args := os.Args[1:]
+	var filteredArgs []string
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--no-image":
+			noImage = true
+		case "--image":
+			if i+1 < len(args) {
+				imagePath = args[i+1]
+				i++
+			}
+		default:
+			filteredArgs = append(filteredArgs, args[i])
+		}
+	}
+
+	if len(filteredArgs) == 0 {
 		runREPL()
 		return
 	}
 
-	absPath, err := filepath.Abs(os.Args[1])
+	absPath, err := filepath.Abs(filteredArgs[0])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error resolving path: %v\n", err)
 		os.Exit(1)

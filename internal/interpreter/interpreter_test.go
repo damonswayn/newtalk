@@ -2319,3 +2319,120 @@ func TestMethodSourceCaptured(t *testing.T) {
 		t.Errorf("source doesn't contain 'func bar': %q", bar.Source)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// SaveImage / LoadImage
+// ---------------------------------------------------------------------------
+
+func TestSaveAndLoadImage(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "test.json")
+
+	// Session 1: create state.
+	interp1 := New(io.Discard, strings.NewReader(""))
+	if _, err := interp1.Eval("let x = 42"); err != nil {
+		t.Fatalf("eval let x: %v", err)
+	}
+	if _, err := interp1.Eval(`var name = "hello"`); err != nil {
+		t.Fatalf("eval var name: %v", err)
+	}
+
+	if err := interp1.SaveImage(imgPath); err != nil {
+		t.Fatalf("SaveImage: %v", err)
+	}
+
+	// Session 2: load state.
+	interp2 := New(io.Discard, strings.NewReader(""))
+	if err := interp2.LoadImage(imgPath); err != nil {
+		t.Fatalf("LoadImage: %v", err)
+	}
+
+	result, err := interp2.Eval("x")
+	if err != nil {
+		t.Fatalf("eval x: %v", err)
+	}
+	intVal, ok := result.(*runtime.NtInteger)
+	if !ok {
+		t.Fatalf("x: got %T, want *NtInteger", result)
+	}
+	if intVal.Value != 42 {
+		t.Errorf("x: got %d, want 42", intVal.Value)
+	}
+
+	result, err = interp2.Eval("name")
+	if err != nil {
+		t.Fatalf("eval name: %v", err)
+	}
+	strVal, ok := result.(*runtime.NtString)
+	if !ok {
+		t.Fatalf("name: got %T, want *NtString", result)
+	}
+	if strVal.Value != "hello" {
+		t.Errorf("name: got %q, want %q", strVal.Value, "hello")
+	}
+}
+
+func TestSaveAndLoadImageWithClass(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "test.json")
+
+	interp1 := New(io.Discard, strings.NewReader(""))
+	_, err := interp1.Eval(`
+		class Dog {
+			let name: String
+			class func new(n) { return self.alloc().init(n) }
+			func init(n) {
+				self.name = n
+				return self
+			}
+			func speak { return self.name ++ " says woof" }
+		}
+	`)
+	if err != nil {
+		t.Fatalf("eval class Dog: %v", err)
+	}
+	if err := interp1.SaveImage(imgPath); err != nil {
+		t.Fatalf("SaveImage: %v", err)
+	}
+
+	interp2 := New(io.Discard, strings.NewReader(""))
+	if err := interp2.LoadImage(imgPath); err != nil {
+		t.Fatalf("LoadImage: %v", err)
+	}
+
+	result, err := interp2.Eval(`Dog.new("Rex").speak`)
+	if err != nil {
+		t.Fatalf("eval Dog.new.speak: %v", err)
+	}
+	strVal, ok := result.(*runtime.NtString)
+	if !ok {
+		t.Fatalf("speak result: got %T, want *NtString", result)
+	}
+	if strVal.Value != "Rex says woof" {
+		t.Errorf("speak result: got %q, want %q", strVal.Value, "Rex says woof")
+	}
+}
+
+func TestSaveImageCreatesDirectory(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "sub", "dir", "test.json")
+
+	interp := New(io.Discard, strings.NewReader(""))
+	if _, err := interp.Eval("let a = 1"); err != nil {
+		t.Fatalf("eval: %v", err)
+	}
+	if err := interp.SaveImage(imgPath); err != nil {
+		t.Fatalf("SaveImage: %v", err)
+	}
+	if _, err := os.Stat(imgPath); err != nil {
+		t.Fatalf("image file does not exist: %v", err)
+	}
+}
+
+func TestLoadImageNonexistentFile(t *testing.T) {
+	interp := New(io.Discard, strings.NewReader(""))
+	err := interp.LoadImage("/tmp/does_not_exist_newtalk_test.json")
+	if err == nil {
+		t.Fatal("expected error loading nonexistent file, got nil")
+	}
+}

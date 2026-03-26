@@ -3,6 +3,8 @@ package interpreter
 import (
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/damonswayn/newtalk/internal/lexer"
@@ -234,4 +236,113 @@ func (interp *Interpreter) execBody(stmts []parser.Stmt, env *runtime.Env) (runt
 		lastVal = runtime.NtNilValue
 	}
 	return lastVal, nil
+}
+
+// SaveImage serializes all user-defined globals to JSON and writes them to
+// the given path. Built-in names are excluded because they get re-registered
+// when a new interpreter is created.
+func (interp *Interpreter) SaveImage(path string) error {
+	builtinNames := map[string]bool{
+		"print": true, "println": true, "readLine": true,
+		"exit": true, "clock": true, "Math": true,
+		"FileStream": true, "Integer": true, "Float": true,
+		"Array": true, "Range": true,
+		"Iterable": true, "ArrayAccess": true,
+	}
+
+	data, err := runtime.SerializeGlobals(interp.globals, builtinNames)
+	if err != nil {
+		return fmt.Errorf("serialization failed: %w", err)
+	}
+
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("cannot create directory: %w", err)
+	}
+
+	return os.WriteFile(path, data, 0644)
+}
+
+// LoadImage reads a JSON image file and restores user-defined globals into the
+// interpreter's environment. Methods and blocks are re-parsed from their saved
+// source text so they get working Fn closures.
+func (interp *Interpreter) LoadImage(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+
+	methodRebuilder := func(source string, env *runtime.Env) (*runtime.NtMethod, error) {
+		wrapped := "class __reload__ { " + source + " }"
+		tokens, err := lexer.Tokenize(wrapped)
+		if err != nil {
+			return nil, fmt.Errorf("tokenize method source: %w", err)
+		}
+		prog, err := parser.Parse(tokens)
+		if err != nil {
+			return nil, fmt.Errorf("parse method source: %w", err)
+		}
+		if len(prog.Decls) == 0 {
+			return nil, fmt.Errorf("no declarations in method source")
+		}
+		cls, ok := prog.Decls[0].(*parser.ClassDecl)
+		if !ok || len(cls.Methods) == 0 {
+			return nil, fmt.Errorf("could not extract method from source: %q", source)
+		}
+		md := &cls.Methods[0]
+		methodEnv := env
+		if methodEnv == nil {
+			methodEnv = interp.globals
+		}
+		body := md.Body
+		params := md.Params
+		return &runtime.NtMethod{
+			Name:   md.Selector,
+			Source: source,
+			Fn: func(self runtime.Object, args []runtime.Object) (runtime.Object, error) {
+				childEnv := runtime.NewEnv(methodEnv)
+				childEnv.Define("self", self, false)
+				for i, p := range params {
+					if i < len(args) {
+						childEnv.Define(p.Name, args[i], false)
+					} else {
+						childEnv.Define(p.Name, runtime.NtNilValue, false)
+					}
+				}
+				return interp.execBody(body, childEnv)
+			},
+		}, nil
+	}
+
+	blockRebuilder := func(source string, captures map[string]runtime.Object) (*runtime.NtBlock, error) {
+		wrapped := "let __b__ = " + source
+		tokens, err := lexer.Tokenize(wrapped)
+		if err != nil {
+			return nil, fmt.Errorf("tokenize block source: %w", err)
+		}
+		prog, err := parser.Parse(tokens)
+		if err != nil {
+			return nil, fmt.Errorf("parse block source: %w", err)
+		}
+		if len(prog.Decls) == 0 {
+			return nil, fmt.Errorf("no declarations in block source")
+		}
+		letDecl, ok := prog.Decls[0].(*parser.LetDecl)
+		if !ok {
+			return nil, fmt.Errorf("expected let declaration wrapping block")
+		}
+		blockLit, ok := letDecl.Value.(*parser.BlockLit)
+		if !ok {
+			return nil, fmt.Errorf("expected block literal, got %T", letDecl.Value)
+		}
+		captureEnv := runtime.NewEnv(interp.globals)
+		for name, val := range captures {
+			captureEnv.Define(name, val, true)
+		}
+		block := interp.evalBlock(blockLit, captureEnv)
+		block.Source = source
+		return block, nil
+	}
+
+	return runtime.DeserializeGlobals(data, interp.globals, methodRebuilder, blockRebuilder)
 }

@@ -240,10 +240,14 @@ func (d *Deserializer) deserializeClass(m map[string]interface{}) (Object, error
 		}
 	}
 
-	// Build metaclass for class methods.
-	var meta *NtClass
+	// Build metaclass for class methods. Always create a metaclass so we can
+	// install a working alloc method.
+	var superMeta *NtClass
+	if super != nil {
+		superMeta = super.MetaClass
+	}
+	meta := NewClass(name+" metaclass", superMeta, nil)
 	if classMethodsRaw, ok := m["classMethods"].(map[string]interface{}); ok && len(classMethodsRaw) > 0 {
-		meta = NewClass(name+"Meta", nil, nil)
 		if err := d.rebuildMethodTable(meta.Methods, classMethodsRaw); err != nil {
 			return nil, fmt.Errorf("deserialize class %s classMethods: %w", name, err)
 		}
@@ -251,6 +255,17 @@ func (d *Deserializer) deserializeClass(m map[string]interface{}) (Object, error
 
 	cls := NewClass(name, super, meta)
 	d.refs[id] = cls
+
+	// Ensure the metaclass always has a working alloc method. The original
+	// alloc is a pure Go closure with no Source, so it deserializes as a
+	// stub with Fn == nil. Provide a real implementation.
+	allocCls := cls // capture for closure
+	cls.MetaClass.Define("alloc", &NtMethod{
+		Name: "alloc",
+		Fn: func(self Object, args []Object) (Object, error) {
+			return NewInstance(allocCls), nil
+		},
+	})
 
 	// Traits.
 	if traitsRaw, ok := m["traits"].([]interface{}); ok {
