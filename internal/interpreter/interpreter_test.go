@@ -2289,3 +2289,33 @@ func TestIterableTraitOnCustomClass(t *testing.T) {
 		`), 10)
 	})
 }
+
+func TestMethodSourceCaptured(t *testing.T) {
+	interp := New(io.Discard, strings.NewReader(""))
+	_, err := interp.Eval(`
+		class Foo {
+			func bar(x) { return x * 2 }
+		}
+	`)
+	if err != nil {
+		t.Fatalf("Eval failed: %v", err)
+	}
+	fooVal, getErr := interp.Globals().Get("Foo")
+	if getErr != nil {
+		t.Fatalf("Foo not found in globals: %v", getErr)
+	}
+	foo, ok := fooVal.(*runtime.NtClass)
+	if !ok {
+		t.Fatalf("expected *runtime.NtClass, got %T", fooVal)
+	}
+	bar, found := foo.Lookup("bar")
+	if !found {
+		t.Fatal("method bar not found on Foo")
+	}
+	if bar.Source == "" {
+		t.Fatal("expected method source to be captured")
+	}
+	if !strings.Contains(bar.Source, "func bar") {
+		t.Errorf("source doesn't contain 'func bar': %q", bar.Source)
+	}
+}

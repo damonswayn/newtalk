@@ -246,7 +246,7 @@ func (interp *Interpreter) evalBlock(node *parser.BlockLit, env *runtime.Env) *r
 	params := node.Params
 	body := node.Body
 	blockPos := node.Pos()
-	return runtime.NewBlock(params, func(args []runtime.Object, closureEnv *runtime.Env) (runtime.Object, error) {
+	block := runtime.NewBlock(params, func(args []runtime.Object, closureEnv *runtime.Env) (runtime.Object, error) {
 		if err := interp.pushFrame("<block>", blockPos); err != nil {
 			return nil, err
 		}
@@ -267,6 +267,8 @@ func (interp *Interpreter) evalBlock(node *parser.BlockLit, env *runtime.Env) *r
 		interp.popFrame()
 		return result, err
 	}, env)
+	block.Source = parser.PrintBlockLit(node)
+	return block
 }
 
 // evalMessageSend handles both freestanding calls (Receiver==nil) and dot-syntax calls.

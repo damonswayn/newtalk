@@ -196,7 +196,8 @@ func (interp *Interpreter) execClassDecl(node *parser.ClassDecl, env *runtime.En
 		methodFrameName := node.Name + "." + md.Selector
 
 		ntMethod := &runtime.NtMethod{
-			Name: md.Selector,
+			Name:   md.Selector,
+			Source: parser.PrintMethodDecl(md),
 			Fn: func(self runtime.Object, args []runtime.Object) (runtime.Object, error) {
 				if pushErr := interp.pushFrame(methodFrameName, methodDeclPos); pushErr != nil {
 					return nil, pushErr
@@ -252,6 +253,7 @@ func (interp *Interpreter) execClassDecl(node *parser.ClassDecl, env *runtime.En
 				}
 			}
 		}
+		cls.Traits = append(cls.Traits, traitName)
 	}
 
 	env.Define(node.Name, cls, false)
@@ -270,7 +272,8 @@ func (interp *Interpreter) reopenClass(cls *runtime.NtClass, node *parser.ClassD
 		methodFrameName := node.Name + "." + md.Selector
 
 		ntMethod := &runtime.NtMethod{
-			Name: md.Selector,
+			Name:   md.Selector,
+			Source: parser.PrintMethodDecl(md),
 			Fn: func(self runtime.Object, args []runtime.Object) (runtime.Object, error) {
 				if pushErr := interp.pushFrame(methodFrameName, methodDeclPos); pushErr != nil {
 					return nil, pushErr
@@ -338,6 +341,7 @@ func (interp *Interpreter) reopenClass(cls *runtime.NtClass, node *parser.ClassD
 				}
 			}
 		}
+		cls.Traits = append(cls.Traits, traitName)
 	}
 
 	return nil
@@ -361,7 +365,8 @@ func (interp *Interpreter) execTraitDecl(node *parser.TraitDecl, env *runtime.En
 		methodFrameName := traitName + "." + md.Selector
 
 		trait.ProvidedMethods[md.Selector] = &runtime.NtMethod{
-			Name: md.Selector,
+			Name:   md.Selector,
+			Source: parser.PrintMethodDecl(md),
 			Fn: func(self runtime.Object, args []runtime.Object) (runtime.Object, error) {
 				if pushErr := interp.pushFrame(methodFrameName, methodDeclPos); pushErr != nil {
 					return nil, pushErr
@@ -673,6 +678,7 @@ func (interp *Interpreter) spawnActor(
 
 	// Create the actor (starts its goroutine).
 	ref := runtime.NewActorRef(name, methodMap)
+	ref.Env = actorEnv
 
 	// Run init if present, passing constructor args.
 	if _, hasInit := methodMap["init"]; hasInit {
