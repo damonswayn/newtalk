@@ -367,15 +367,15 @@ func TestFullExpression(t *testing.T) {
 	}
 }
 
-func TestBlockSyntax(t *testing.T) {
-	tokens, err := Tokenize("{ |x, y| x + y }")
+func TestArrowFuncSyntax(t *testing.T) {
+	tokens, err := Tokenize("(x, y) => x + y")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
 	expected := []TokenType{
-		TokenLBrace, TokenPipe, TokenIdent, TokenComma, TokenIdent, TokenPipe,
-		TokenIdent, TokenPlus, TokenIdent, TokenRBrace, TokenEOF,
+		TokenLParen, TokenIdent, TokenComma, TokenIdent, TokenRParen,
+		TokenFatArrow, TokenIdent, TokenPlus, TokenIdent, TokenEOF,
 	}
 
 	if len(tokens) != len(expected) {
@@ -817,13 +817,12 @@ func TestStringInterpolationWithExpression(t *testing.T) {
 
 func TestStringInterpolationNestedBraces(t *testing.T) {
 	// Test that braces inside the interpolation expression are tracked correctly.
-	// "#{func() { return 1 }}" has nested braces that should not close the interpolation.
-	tokens, err := Tokenize(`"#{ { |x| x } }"`)
+	tokens, err := Tokenize(`"#{ { 1 + 2 } }"`)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// STRING_START(""), LBRACE, PIPE, IDENT(x), PIPE, IDENT(x), RBRACE, STRING_END("")
+	// STRING_START(""), LBRACE, INT, PLUS, INT, RBRACE, STRING_END("")
 	if tokens[0].Type != TokenStringStart {
 		t.Errorf("token[0]: got %v, want STRING_START", tokens[0].Type)
 	}
