@@ -144,3 +144,25 @@ func (s *NtFileStream) Class() *NtClass { return nil }
 func (s *NtFileStream) String() string {
 	return fmt.Sprintf("<FileStream: %s>", s.file.Name())
 }
+
+// Path returns the file path of this stream.
+func (s *NtFileStream) Path() string {
+	return s.file.Name()
+}
+
+// Mode returns "read" if the stream was opened for reading, "write" otherwise.
+func (s *NtFileStream) Mode() string {
+	if s.scanner != nil {
+		return "read"
+	}
+	return "write"
+}
+
+// Offset returns the current file offset, or -1 if the offset cannot be determined.
+func (s *NtFileStream) Offset() int64 {
+	off, err := s.file.Seek(0, 1) // io.SeekCurrent
+	if err != nil {
+		return -1
+	}
+	return off
+}

@@ -107,6 +107,11 @@ func (ref *NtActorRef) Send(sel string, args []Object) (Object, error) {
 // Class implements Object. Actors have no class in the runtime.
 func (ref *NtActorRef) Class() *NtClass { return nil }
 
+// Name returns the actor's name.
+func (ref *NtActorRef) Name() string {
+	return ref.name
+}
+
 // String returns a human-readable representation of the actor reference.
 func (ref *NtActorRef) String() string {
 	return fmt.Sprintf("<actor:%s>", ref.name)

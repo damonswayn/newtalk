@@ -58,6 +58,21 @@ func (f *NtFuture) Send(sel string, args []Object) (Object, error) {
 // Class implements Object. Futures have no class in the runtime.
 func (f *NtFuture) Class() *NtClass { return nil }
 
+// IsResolved reports whether the future has been resolved.
+func (f *NtFuture) IsResolved() bool {
+	return atomic.LoadInt32(&f.resolved) == 1
+}
+
+// Value returns the resolved value, or nil if not yet resolved.
+func (f *NtFuture) Value() Object {
+	return f.val
+}
+
+// Err returns the resolved error, or nil if not yet resolved or no error occurred.
+func (f *NtFuture) Err() error {
+	return f.err
+}
+
 // String returns a human-readable representation of the future's state.
 func (f *NtFuture) String() string {
 	if atomic.LoadInt32(&f.resolved) == 1 {
