@@ -20,6 +20,7 @@ type NtActorRef struct {
 	dead    int32
 	deadCh  chan struct{}
 	deadErr error
+	Env     *Env
 }
 
 // NewActorRef creates a new actor with the given name and method table, then

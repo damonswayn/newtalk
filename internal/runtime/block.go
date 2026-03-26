@@ -5,6 +5,7 @@ import "fmt"
 // NtBlock is a closure that captures its enclosing Env.
 type NtBlock struct {
 	Params  []string
+	Source  string
 	Fn      func(args []Object, closureEnv *Env) (Object, error)
 	Closure *Env
 }

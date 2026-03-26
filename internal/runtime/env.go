@@ -68,6 +68,25 @@ func (e *Env) AllBindings() map[string]Object {
 	return result
 }
 
+// ExportedBinding holds a single binding extracted from an Env for serialization.
+type ExportedBinding struct {
+	Name    string
+	Value   Object
+	Mutable bool
+}
+
+// ExportBindings returns all bindings in the current scope (not parents) with
+// their mutability information. Intended for image persistence.
+func (e *Env) ExportBindings() []ExportedBinding {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	result := make([]ExportedBinding, 0, len(e.bindings))
+	for name, b := range e.bindings {
+		result = append(result, ExportedBinding{Name: name, Value: b.value, Mutable: b.mutable})
+	}
+	return result
+}
+
 // Set updates an existing mutable binding, walking the scope chain.
 // Returns an error if the variable is undefined or immutable.
 func (e *Env) Set(name string, val Object) error {

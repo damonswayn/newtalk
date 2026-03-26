@@ -24,8 +24,9 @@ func (t *NtTrait) String() string  { return "<trait " + t.Name + ">" }
 // NtMethod represents a method that can be invoked on an object.
 // The Fn closure captures its defining environment via Go closure semantics.
 type NtMethod struct {
-	Name string
-	Fn   func(self Object, args []Object) (Object, error)
+	Name   string
+	Source string
+	Fn     func(self Object, args []Object) (Object, error)
 }
 
 // NtClass represents a class in the Newtalk runtime. It holds an instance-side
@@ -34,8 +35,9 @@ type NtMethod struct {
 type NtClass struct {
 	Name       string
 	Superclass *NtClass
-	Methods    map[string]*NtMethod
 	MetaClass  *NtClass
+	Methods    map[string]*NtMethod
+	Traits     []string
 }
 
 // NewClass creates a new NtClass with initialized method table.
