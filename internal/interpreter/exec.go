@@ -416,31 +416,27 @@ func (interp *Interpreter) execStmt(stmt parser.Stmt, env *runtime.Env) error {
 		if err != nil {
 			return err
 		}
-		switch coll := collVal.(type) {
-		case *runtime.NtArray:
-			for _, elem := range coll.Elements {
-				childEnv := runtime.NewEnv(env)
-				childEnv.Define(node.VarName, elem, false)
-				for _, s := range node.Body {
-					if err := interp.execStmt(s, childEnv); err != nil {
-						return err
-					}
-				}
-			}
-		case *runtime.NtRange:
-			for i := coll.Start; i < coll.End; i++ {
-				childEnv := runtime.NewEnv(env)
-				childEnv.Define(node.VarName, runtime.NewInteger(i), false)
-				for _, s := range node.Body {
-					if err := interp.execStmt(s, childEnv); err != nil {
-						return err
-					}
-				}
-			}
-		default:
+		iter, err := collVal.Send("iterator", nil)
+		if err != nil {
 			return &RuntimeError{
 				Pos:     node.Pos(),
-				Message: fmt.Sprintf("for-in requires an array or range, got %T", collVal),
+				Message: fmt.Sprintf("for-in requires an iterable (must respond to 'iterator'): %s", err.Error()),
+			}
+		}
+		for {
+			item, err := iter.Send("next", nil)
+			if err != nil {
+				return &RuntimeError{Pos: node.Pos(), Message: err.Error()}
+			}
+			if item == nil || item == runtime.NtNilValue {
+				break
+			}
+			childEnv := runtime.NewEnv(env)
+			childEnv.Define(node.VarName, item, false)
+			for _, s := range node.Body {
+				if err := interp.execStmt(s, childEnv); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

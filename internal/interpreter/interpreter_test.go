@@ -1991,3 +1991,98 @@ func TestRequireErrorInFile(t *testing.T) {
 		t.Errorf("expected 'bad.nt' in error message, got: %v", runErr)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// for-in iterator protocol
+// ---------------------------------------------------------------------------
+
+func TestForInWithIterator(t *testing.T) {
+	// Arrays and ranges should still work with for-in via the iterator protocol.
+	tests := []struct {
+		name  string
+		input string
+		want  int64
+	}{
+		{
+			name: "array",
+			input: `
+				var _result = 0
+				for (x in [10, 20, 30]) {
+					_result = _result + x
+				}
+			`,
+			want: 60,
+		},
+		{
+			name: "range",
+			input: `
+				var _result = 0
+				for (i in 0..5) {
+					_result = _result + i
+				}
+			`,
+			want: 10,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertInt(t, evalProgram(t, tt.input), tt.want)
+		})
+	}
+}
+
+func TestForInCustomIterable(t *testing.T) {
+	input := `
+		class Pair {
+			class func new(a, b) { return self.alloc().init(a, b) }
+			func init(a, b) {
+				self.a = a
+				self.b = b
+				return self
+			}
+			func iterator() {
+				return PairIterator.new(self)
+			}
+		}
+		class PairIterator {
+			class func new(pair) { return self.alloc().init(pair) }
+			func init(pair) {
+				self.pair = pair
+				self.index = 0
+				return self
+			}
+			func next() {
+				if (self.index == 0) {
+					self.index = 1
+					return self.pair.a
+				}
+				if (self.index == 1) {
+					self.index = 2
+					return self.pair.b
+				}
+				return nil
+			}
+		}
+		var _result = 0
+		let p = Pair.new(100, 200)
+		for (x in p) {
+			_result = _result + x
+		}
+	`
+	assertInt(t, evalProgram(t, input), 300)
+}
+
+func TestForInNonIterable(t *testing.T) {
+	input := `
+		for (x in 42) {
+			let y = x
+		}
+	`
+	_, err := tryEvalProgram(input)
+	if err == nil {
+		t.Fatal("expected error for non-iterable, got nil")
+	}
+	if !strings.Contains(err.Error(), "iterable") {
+		t.Errorf("expected error mentioning 'iterable', got: %v", err)
+	}
+}
