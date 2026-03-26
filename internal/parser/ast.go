@@ -469,3 +469,23 @@ type ParenExpr struct {
 func (e *ParenExpr) nodeType() string    { return "ParenExpr" }
 func (e *ParenExpr) Pos() lexer.Position { return e.ExprPos }
 func (e *ParenExpr) exprNode()           {}
+
+// SpawnExpr represents "spawn expr" which evaluates expr (a callable) in a new goroutine.
+type SpawnExpr struct {
+	Value   Expr
+	ExprPos lexer.Position
+}
+
+func (e *SpawnExpr) nodeType() string    { return "SpawnExpr" }
+func (e *SpawnExpr) Pos() lexer.Position { return e.ExprPos }
+func (e *SpawnExpr) exprNode()           {}
+
+// AwaitExpr represents "await expr" which blocks until a future resolves.
+type AwaitExpr struct {
+	Value   Expr
+	ExprPos lexer.Position
+}
+
+func (e *AwaitExpr) nodeType() string    { return "AwaitExpr" }
+func (e *AwaitExpr) Pos() lexer.Position { return e.ExprPos }
+func (e *AwaitExpr) exprNode()           {}

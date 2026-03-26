@@ -3,6 +3,7 @@ package interpreter
 import (
 	"fmt"
 	"io"
+	"sync"
 
 	"github.com/damonswayn/newtalk/internal/lexer"
 	"github.com/damonswayn/newtalk/internal/parser"
@@ -16,6 +17,7 @@ type Interpreter struct {
 	globals   *runtime.Env
 	output    io.Writer
 	callStack []CallFrame
+	mu        sync.Mutex
 }
 
 // New creates a new Interpreter with built-in functions registered.
@@ -37,11 +39,13 @@ func (interp *Interpreter) Globals() *runtime.Env {
 // pushFrame adds a frame to the call stack, returning an error if the max
 // call depth is exceeded.
 func (interp *Interpreter) pushFrame(name string, pos lexer.Position) error {
+	interp.mu.Lock()
+	defer interp.mu.Unlock()
 	if len(interp.callStack) >= maxCallDepth {
 		return &RuntimeError{
 			Pos:     pos,
 			Message: "stack overflow (max 256 frames)",
-			Stack:   interp.snapshotStack(),
+			Stack:   interp.snapshotStackLocked(),
 		}
 	}
 	interp.callStack = append(interp.callStack, CallFrame{Name: name, Pos: pos})
@@ -50,14 +54,24 @@ func (interp *Interpreter) pushFrame(name string, pos lexer.Position) error {
 
 // popFrame removes the most recent frame from the call stack.
 func (interp *Interpreter) popFrame() {
+	interp.mu.Lock()
 	if len(interp.callStack) > 0 {
 		interp.callStack = interp.callStack[:len(interp.callStack)-1]
 	}
+	interp.mu.Unlock()
 }
 
 // snapshotStack returns a copy of the current call stack, in order from
-// innermost (most recent) to outermost frame.
+// innermost (most recent) to outermost frame. Acquires mu.
 func (interp *Interpreter) snapshotStack() []CallFrame {
+	interp.mu.Lock()
+	defer interp.mu.Unlock()
+	return interp.snapshotStackLocked()
+}
+
+// snapshotStackLocked returns a copy of the current call stack, in order from
+// innermost (most recent) to outermost frame. Caller must hold mu.
+func (interp *Interpreter) snapshotStackLocked() []CallFrame {
 	if len(interp.callStack) == 0 {
 		return nil
 	}
@@ -67,6 +81,16 @@ func (interp *Interpreter) snapshotStack() []CallFrame {
 		snap[len(interp.callStack)-1-i] = f
 	}
 	return snap
+}
+
+// clone creates a lightweight copy of the interpreter sharing globals and
+// output but with an independent call stack for use in spawned goroutines.
+func (interp *Interpreter) clone() *Interpreter {
+	return &Interpreter{
+		globals:   interp.globals,
+		output:    interp.output,
+		callStack: nil,
+	}
 }
 
 // runtimeError creates a RuntimeError at the given position with a stack

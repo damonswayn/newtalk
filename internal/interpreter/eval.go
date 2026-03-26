@@ -195,6 +195,44 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 	case *parser.MatchExpr:
 		return interp.evalMatch(node, env)
 
+	case *parser.SpawnExpr:
+		callable, err := interp.eval(node.Value, env)
+		if err != nil {
+			return nil, err
+		}
+		future := runtime.NewFuture()
+		go func() {
+			result, callErr := callable.Send("call", nil)
+			if callErr != nil {
+				future.Resolve(nil, callErr)
+				return
+			}
+			future.Resolve(result, nil)
+		}()
+		return future, nil
+
+	case *parser.AwaitExpr:
+		val, err := interp.eval(node.Value, env)
+		if err != nil {
+			return nil, err
+		}
+		future, ok := val.(*runtime.NtFuture)
+		if !ok {
+			return nil, interp.runtimeError(node.Pos(), fmt.Sprintf("await expects a future, got %T", val))
+		}
+		result, awaitErr := future.Await()
+		if awaitErr != nil {
+			if ts, ok := awaitErr.(*ThrowSignal); ok {
+				return nil, &ThrowSignal{
+					Value: ts.Value,
+					Pos:   node.Pos(),
+					Stack: ts.Stack,
+				}
+			}
+			return nil, interp.runtimeError(node.Pos(), awaitErr.Error())
+		}
+		return result, nil
+
 	default:
 		return nil, &RuntimeError{
 			Pos:     expr.Pos(),

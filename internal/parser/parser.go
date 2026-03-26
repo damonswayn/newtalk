@@ -957,6 +957,22 @@ func (p *Parser) parseRange() (Expr, error) {
 }
 
 func (p *Parser) parseUnary() (Expr, error) {
+	if p.check(lexer.TokenSpawn) {
+		tok := p.advance()
+		operand, err := p.parseUnary()
+		if err != nil {
+			return nil, err
+		}
+		return &SpawnExpr{Value: operand, ExprPos: tok.Pos}, nil
+	}
+	if p.check(lexer.TokenAwait) {
+		tok := p.advance()
+		operand, err := p.parseUnary()
+		if err != nil {
+			return nil, err
+		}
+		return &AwaitExpr{Value: operand, ExprPos: tok.Pos}, nil
+	}
 	if p.check(lexer.TokenBang) || p.check(lexer.TokenMinus) {
 		op := p.advance()
 		operand, err := p.parseUnary()

@@ -1698,3 +1698,51 @@ func TestEvalPersistsState(t *testing.T) {
 	}
 	assertInt(t, result, 50)
 }
+
+// ---------------------------------------------------------------------------
+// Spawn / Await
+// ---------------------------------------------------------------------------
+
+func TestSpawnAndAwait(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let f = spawn { 2 + 3 }
+		let _r = await f
+	`), 5)
+}
+
+func TestSpawnBlock(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let work = { 10 * 10 }
+		let f = spawn work
+		let _r = await f
+	`), 100)
+}
+
+func TestSpawnWithThrow(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		let f = spawn { throw "boom" }
+		var _r = "no error"
+		try {
+			await f
+		} catch (e) {
+			_r = "caught"
+		}
+	`), "caught")
+}
+
+func TestFutureDoneEndToEnd(t *testing.T) {
+	assertBool(t, evalProgram(t, `
+		let f = spawn { 42 }
+		await f
+		let _r = f.done
+	`), true)
+}
+
+func TestMultipleSpawns(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let f1 = spawn { 10 }
+		let f2 = spawn { 20 }
+		let f3 = spawn { 30 }
+		let _r = (await f1) + (await f2) + (await f3)
+	`), 60)
+}
