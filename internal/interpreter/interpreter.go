@@ -4,14 +4,18 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/damonswayn/newtalk/internal/lexer"
 	"github.com/damonswayn/newtalk/internal/parser"
 	"github.com/damonswayn/newtalk/internal/runtime"
 )
 
+const maxCallDepth = 256
+
 // Interpreter walks the AST and evaluates the program.
 type Interpreter struct {
-	globals *runtime.Env
-	output  io.Writer
+	globals   *runtime.Env
+	output    io.Writer
+	callStack []CallFrame
 }
 
 // New creates a new Interpreter with built-in functions registered.
@@ -28,6 +32,51 @@ func New(w io.Writer, r io.Reader) *Interpreter {
 // Globals returns the top-level environment, primarily for testing.
 func (interp *Interpreter) Globals() *runtime.Env {
 	return interp.globals
+}
+
+// pushFrame adds a frame to the call stack, returning an error if the max
+// call depth is exceeded.
+func (interp *Interpreter) pushFrame(name string, pos lexer.Position) error {
+	if len(interp.callStack) >= maxCallDepth {
+		return &RuntimeError{
+			Pos:     pos,
+			Message: "stack overflow (max 256 frames)",
+			Stack:   interp.snapshotStack(),
+		}
+	}
+	interp.callStack = append(interp.callStack, CallFrame{Name: name, Pos: pos})
+	return nil
+}
+
+// popFrame removes the most recent frame from the call stack.
+func (interp *Interpreter) popFrame() {
+	if len(interp.callStack) > 0 {
+		interp.callStack = interp.callStack[:len(interp.callStack)-1]
+	}
+}
+
+// snapshotStack returns a copy of the current call stack, in order from
+// innermost (most recent) to outermost frame.
+func (interp *Interpreter) snapshotStack() []CallFrame {
+	if len(interp.callStack) == 0 {
+		return nil
+	}
+	snap := make([]CallFrame, len(interp.callStack))
+	// Reverse so innermost frame is first in the slice.
+	for i, f := range interp.callStack {
+		snap[len(interp.callStack)-1-i] = f
+	}
+	return snap
+}
+
+// runtimeError creates a RuntimeError at the given position with a stack
+// snapshot attached.
+func (interp *Interpreter) runtimeError(pos lexer.Position, msg string) *RuntimeError {
+	return &RuntimeError{
+		Pos:     pos,
+		Message: msg,
+		Stack:   interp.snapshotStack(),
+	}
 }
 
 // Run executes a parsed program by evaluating each top-level declaration.

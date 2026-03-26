@@ -184,7 +184,11 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 func (interp *Interpreter) evalBlock(node *parser.BlockLit, env *runtime.Env) *runtime.NtBlock {
 	params := node.Params
 	body := node.Body
+	blockPos := node.Pos()
 	return runtime.NewBlock(params, func(args []runtime.Object, closureEnv *runtime.Env) (runtime.Object, error) {
+		if err := interp.pushFrame("<block>", blockPos); err != nil {
+			return nil, err
+		}
 		childEnv := runtime.NewEnv(closureEnv)
 		for i, param := range params {
 			if i < len(args) {
@@ -193,7 +197,14 @@ func (interp *Interpreter) evalBlock(node *parser.BlockLit, env *runtime.Env) *r
 				childEnv.Define(param, runtime.NtNilValue, false)
 			}
 		}
-		return interp.execBody(body, childEnv)
+		result, err := interp.execBody(body, childEnv)
+		if err != nil {
+			if re, ok := err.(*RuntimeError); ok && re.Stack == nil {
+				re.Stack = interp.snapshotStack()
+			}
+		}
+		interp.popFrame()
+		return result, err
 	}, env)
 }
 
@@ -211,11 +222,14 @@ func (interp *Interpreter) evalMessageSend(node *parser.MessageSend, env *runtim
 	if node.Receiver == nil {
 		obj, err := env.Get(node.Selector)
 		if err != nil {
-			return nil, &RuntimeError{Pos: node.Pos(), Message: err.Error()}
+			return nil, interp.runtimeError(node.Pos(), err.Error())
 		}
 		result, sendErr := obj.Send("call", args)
 		if sendErr != nil {
-			return nil, &RuntimeError{Pos: node.Pos(), Message: sendErr.Error()}
+			if _, ok := sendErr.(*RuntimeError); ok {
+				return nil, sendErr
+			}
+			return nil, interp.runtimeError(node.Pos(), sendErr.Error())
 		}
 		return result, nil
 	}
@@ -226,7 +240,10 @@ func (interp *Interpreter) evalMessageSend(node *parser.MessageSend, env *runtim
 	}
 	result, sendErr := receiver.Send(node.Selector, args)
 	if sendErr != nil {
-		return nil, &RuntimeError{Pos: node.Pos(), Message: sendErr.Error()}
+		if _, ok := sendErr.(*RuntimeError); ok {
+			return nil, sendErr
+		}
+		return nil, interp.runtimeError(node.Pos(), sendErr.Error())
 	}
 	return result, nil
 }

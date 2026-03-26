@@ -348,6 +348,94 @@ func TestNewRegistersBuiltins(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// Call stack tracking
+// ---------------------------------------------------------------------------
+
+func evalProgramError(t *testing.T, source string) error {
+	t.Helper()
+	tokens, err := lexer.Tokenize(source)
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		t.Fatalf("parser error: %v", err)
+	}
+	interp := New(io.Discard, strings.NewReader(""))
+	return interp.Run(prog)
+}
+
+func TestStackTraceOnError(t *testing.T) {
+	src := `
+func inner(x) {
+    return x + badVar
+}
+func outer() {
+    return inner(1)
+}
+outer()
+`
+	err := evalProgramError(t, src)
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "at inner") {
+		t.Errorf("expected stack trace to contain \"at inner\", got:\n%s", msg)
+	}
+	if !strings.Contains(msg, "at outer") {
+		t.Errorf("expected stack trace to contain \"at outer\", got:\n%s", msg)
+	}
+}
+
+func TestStackOverflow(t *testing.T) {
+	src := `
+func recurse() {
+    return recurse()
+}
+recurse()
+`
+	err := evalProgramError(t, src)
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if !strings.Contains(err.Error(), "stack overflow (max 256 frames)") {
+		t.Errorf("expected stack overflow error, got: %s", err.Error())
+	}
+}
+
+func TestStackTraceIncludesBlock(t *testing.T) {
+	result := evalProgramError(t, `
+		func callBlock(fn) {
+			fn.call()
+		}
+		callBlock({ undefined_var })
+	`)
+	if result == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(result.Error(), "at <block>") {
+		t.Errorf("expected 'at <block>' in stack trace, got: %s", result.Error())
+	}
+	if !strings.Contains(result.Error(), "at callBlock") {
+		t.Errorf("expected 'at callBlock' in stack trace, got: %s", result.Error())
+	}
+}
+
+func TestRuntimeErrorIncludesPosition(t *testing.T) {
+	src := `let x = badVar`
+	err := evalProgramError(t, src)
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	// Position should appear in the error string (line:col format)
+	msg := err.Error()
+	if !strings.Contains(msg, ":") {
+		t.Errorf("expected position in error message, got: %s", msg)
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Control flow
 // ---------------------------------------------------------------------------
 

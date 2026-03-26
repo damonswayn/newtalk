@@ -48,7 +48,12 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 		params := node.Params
 		body := node.Body
 		definingEnv := env
+		declPos := node.Pos()
+		fnName := node.Selector
 		fn := runtime.NewBuiltinFunc(node.Selector, func(args []runtime.Object) (runtime.Object, error) {
+			if pushErr := interp.pushFrame(fnName, declPos); pushErr != nil {
+				return nil, pushErr
+			}
 			childEnv := runtime.NewEnv(definingEnv)
 			childEnv.Define("self", runtime.NtNilValue, false)
 			for i, param := range params {
@@ -58,7 +63,14 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 					childEnv.Define(param.Name, runtime.NtNilValue, false)
 				}
 			}
-			return interp.execBody(body, childEnv)
+			result, err := interp.execBody(body, childEnv)
+			if err != nil {
+				if re, ok := err.(*RuntimeError); ok && re.Stack == nil {
+					re.Stack = interp.snapshotStack()
+				}
+			}
+			interp.popFrame()
+			return result, err
 		})
 		env.Define(node.Selector, fn, false)
 		return nil
@@ -171,10 +183,15 @@ func (interp *Interpreter) execClassDecl(node *parser.ClassDecl, env *runtime.En
 		md := &node.Methods[i]
 		methodParams := md.Params
 		methodBody := md.Body
+		methodDeclPos := md.Pos()
+		methodFrameName := node.Name + "." + md.Selector
 
 		ntMethod := &runtime.NtMethod{
 			Name: md.Selector,
 			Fn: func(self runtime.Object, args []runtime.Object) (runtime.Object, error) {
+				if pushErr := interp.pushFrame(methodFrameName, methodDeclPos); pushErr != nil {
+					return nil, pushErr
+				}
 				childEnv := runtime.NewEnv(definingEnv)
 				childEnv.Define("self", self, false)
 				for j, param := range methodParams {
@@ -184,7 +201,14 @@ func (interp *Interpreter) execClassDecl(node *parser.ClassDecl, env *runtime.En
 						childEnv.Define(param.Name, runtime.NtNilValue, false)
 					}
 				}
-				return interp.execBody(methodBody, childEnv)
+				result, err := interp.execBody(methodBody, childEnv)
+				if err != nil {
+					if re, ok := err.(*RuntimeError); ok && re.Stack == nil {
+						re.Stack = interp.snapshotStack()
+					}
+				}
+				interp.popFrame()
+				return result, err
 			},
 		}
 
@@ -233,10 +257,15 @@ func (interp *Interpreter) reopenClass(cls *runtime.NtClass, node *parser.ClassD
 		md := &node.Methods[i]
 		methodParams := md.Params
 		methodBody := md.Body
+		methodDeclPos := md.Pos()
+		methodFrameName := node.Name + "." + md.Selector
 
 		ntMethod := &runtime.NtMethod{
 			Name: md.Selector,
 			Fn: func(self runtime.Object, args []runtime.Object) (runtime.Object, error) {
+				if pushErr := interp.pushFrame(methodFrameName, methodDeclPos); pushErr != nil {
+					return nil, pushErr
+				}
 				childEnv := runtime.NewEnv(definingEnv)
 				childEnv.Define("self", self, false)
 				for j, param := range methodParams {
@@ -246,7 +275,14 @@ func (interp *Interpreter) reopenClass(cls *runtime.NtClass, node *parser.ClassD
 						childEnv.Define(param.Name, runtime.NtNilValue, false)
 					}
 				}
-				return interp.execBody(methodBody, childEnv)
+				result, err := interp.execBody(methodBody, childEnv)
+				if err != nil {
+					if re, ok := err.(*RuntimeError); ok && re.Stack == nil {
+						re.Stack = interp.snapshotStack()
+					}
+				}
+				interp.popFrame()
+				return result, err
 			},
 		}
 
@@ -270,14 +306,20 @@ func (interp *Interpreter) execTraitDecl(node *parser.TraitDecl, env *runtime.En
 	}
 
 	definingEnv := env
+	traitName := node.Name
 	for i := range node.ProvidedMethods {
 		md := &node.ProvidedMethods[i]
 		methodParams := md.Params
 		methodBody := md.Body
+		methodDeclPos := md.Pos()
+		methodFrameName := traitName + "." + md.Selector
 
 		trait.ProvidedMethods[md.Selector] = &runtime.NtMethod{
 			Name: md.Selector,
 			Fn: func(self runtime.Object, args []runtime.Object) (runtime.Object, error) {
+				if pushErr := interp.pushFrame(methodFrameName, methodDeclPos); pushErr != nil {
+					return nil, pushErr
+				}
 				childEnv := runtime.NewEnv(definingEnv)
 				childEnv.Define("self", self, false)
 				for j, param := range methodParams {
@@ -287,7 +329,14 @@ func (interp *Interpreter) execTraitDecl(node *parser.TraitDecl, env *runtime.En
 						childEnv.Define(param.Name, runtime.NtNilValue, false)
 					}
 				}
-				return interp.execBody(methodBody, childEnv)
+				result, err := interp.execBody(methodBody, childEnv)
+				if err != nil {
+					if re, ok := err.(*RuntimeError); ok && re.Stack == nil {
+						re.Stack = interp.snapshotStack()
+					}
+				}
+				interp.popFrame()
+				return result, err
 			},
 		}
 	}
