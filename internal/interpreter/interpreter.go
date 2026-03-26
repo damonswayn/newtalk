@@ -17,6 +17,8 @@ type Interpreter struct {
 	globals   *runtime.Env
 	output    io.Writer
 	callStack []CallFrame
+	fileStack []string
+	loaded    map[string]bool
 	mu        sync.Mutex
 }
 
@@ -24,11 +26,17 @@ type Interpreter struct {
 func New(w io.Writer, r io.Reader) *Interpreter {
 	env := runtime.NewEnv(nil)
 	runtime.RegisterBuiltins(env, w, r)
-	interp := &Interpreter{globals: env, output: w}
+	interp := &Interpreter{globals: env, output: w, loaded: make(map[string]bool)}
 	if err := interp.loadStdlib(); err != nil {
 		panic(fmt.Sprintf("failed to load stdlib: %v", err))
 	}
 	return interp
+}
+
+// SetBaseDir sets the base directory used for resolving require paths.
+// It should be called with the directory of the entry-point file before Run.
+func (interp *Interpreter) SetBaseDir(dir string) {
+	interp.fileStack = []string{dir}
 }
 
 // Globals returns the top-level environment, primarily for testing.
@@ -85,11 +93,15 @@ func (interp *Interpreter) snapshotStackLocked() []CallFrame {
 
 // clone creates a lightweight copy of the interpreter sharing globals and
 // output but with an independent call stack for use in spawned goroutines.
+// fileStack is copied so spawned goroutines start with the same search path,
+// and loaded is shared by reference so require guards apply across goroutines.
 func (interp *Interpreter) clone() *Interpreter {
 	return &Interpreter{
 		globals:   interp.globals,
 		output:    interp.output,
 		callStack: nil,
+		fileStack: append([]string{}, interp.fileStack...),
+		loaded:    interp.loaded,
 	}
 }
 
