@@ -183,9 +183,9 @@ func TestIntegerNotEqualWithNil(t *testing.T) {
 
 func TestToStringOnAllTypes(t *testing.T) {
 	tests := []struct {
-		name   string
-		obj    Object
-		want   string
+		name string
+		obj  Object
+		want string
 	}{
 		{"integer", NewInteger(42), "42"},
 		{"negative integer", NewInteger(-7), "-7"},

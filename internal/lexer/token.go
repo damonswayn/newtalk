@@ -45,6 +45,10 @@ const (
 	TokenAwait
 	TokenReceive
 	TokenLoop
+	TokenTry
+	TokenCatch
+	TokenThrow
+	TokenFinally
 
 	// Operators
 	TokenPlus
@@ -125,6 +129,10 @@ var tokenNames = map[TokenType]string{
 	TokenAwait:     "await",
 	TokenReceive:   "receive",
 	TokenLoop:      "loop",
+	TokenTry:       "try",
+	TokenCatch:     "catch",
+	TokenThrow:     "throw",
+	TokenFinally:   "finally",
 
 	TokenPlus:      "+",
 	TokenMinus:     "-",
@@ -220,6 +228,10 @@ var keywords = map[string]TokenType{
 	"await":   TokenAwait,
 	"receive": TokenReceive,
 	"loop":    TokenLoop,
+	"try":     TokenTry,
+	"catch":   TokenCatch,
+	"throw":   TokenThrow,
+	"finally": TokenFinally,
 }
 
 // lookupIdent returns the token type for an identifier string,

@@ -89,6 +89,13 @@ func (interp *Interpreter) Run(prog *parser.Program) error {
 					Message: "return statement outside of function or block",
 				}
 			}
+			if ts, ok := err.(*ThrowSignal); ok {
+				return &RuntimeError{
+					Pos:     ts.Pos,
+					Message: fmt.Sprintf("uncaught exception: %s", ts.Value.String()),
+					Stack:   ts.Stack,
+				}
+			}
 			return err
 		}
 	}

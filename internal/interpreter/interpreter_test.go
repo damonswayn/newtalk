@@ -1461,3 +1461,124 @@ func TestEvalReopenBuiltinInteger(t *testing.T) {
 		let _r = 21.double
 	`), 42)
 }
+
+// ---------------------------------------------------------------------------
+// Try / Catch / Throw / Finally
+// ---------------------------------------------------------------------------
+
+func TestTryCatchBasic(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		var _r = "not caught"
+		try {
+			throw "oops"
+		} catch (e) {
+			_r = e
+		}
+	`), "oops")
+}
+
+func TestTryCatchDoesNotCatchNoThrow(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		var _r = 0
+		try {
+			_r = 42
+		} catch (e) {
+			_r = -1
+		}
+	`), 42)
+}
+
+func TestThrowNil(t *testing.T) {
+	assertNil(t, evalProgram(t, `
+		var _r = "not nil"
+		try {
+			throw nil
+		} catch (e) {
+			_r = e
+		}
+	`))
+}
+
+func TestTryCatchFinally(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		var _r = 0
+		try {
+			throw "err"
+		} catch (e) {
+			_r = 1
+		} finally {
+			_r = _r + 10
+		}
+	`), 11)
+}
+
+func TestFinallyRunsWithoutThrow(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		var _r = 0
+		try {
+			_r = 1
+		} catch (e) {
+			_r = -1
+		} finally {
+			_r = _r + 10
+		}
+	`), 11)
+}
+
+func TestUncaughtThrow(t *testing.T) {
+	err := evalProgramError(t, `throw "boom"`)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), "uncaught exception") {
+		t.Errorf("expected 'uncaught exception', got: %s", err.Error())
+	}
+}
+
+func TestReturnInsideTryWithFinally(t *testing.T) {
+	// Return value propagates through finally.
+	assertInt(t, evalProgram(t, `
+		func doWork() {
+			try {
+				return 42
+			} catch (e) {
+				return -1
+			} finally {
+				let x = 1
+			}
+		}
+		let _r = doWork()
+	`), 42)
+
+	// Finally side effect happens.
+	assertInt(t, evalProgram(t, `
+		var log = 0
+		func doWork() {
+			try {
+				return 42
+			} catch (e) {
+				return -1
+			} finally {
+				log = 99
+			}
+		}
+		doWork()
+		let _r = log
+	`), 99)
+}
+
+func TestNestedTryCatch(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		var _r = ""
+		try {
+			try {
+				throw "inner"
+			} catch (e) {
+				_r = e
+				throw "outer"
+			}
+		} catch (e) {
+			_r = _r ++ " " ++ e
+		}
+	`), "inner outer")
+}

@@ -219,8 +219,8 @@ func TestRunCollectionsNt(t *testing.T) {
 	assertGlobalInt("len", 5)
 	assertGlobalInt("port", 8080)
 	assertGlobalInt("rangeSum", 15) // 1+2+3+4+5
-	assertGlobalInt("product", 24) // 2*3*4
-	assertGlobalInt("cell", 2)     // matrix[0][1]
+	assertGlobalInt("product", 24)  // 2*3*4
+	assertGlobalInt("cell", 2)      // matrix[0][1]
 	assertGlobalInt("builtLen", 3)
 
 	host, _ := interp.Globals().Get("host")

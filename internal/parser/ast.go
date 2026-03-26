@@ -240,6 +240,29 @@ func (s *ForStmt) nodeType() string    { return "ForStmt" }
 func (s *ForStmt) Pos() lexer.Position { return s.StmtPos }
 func (s *ForStmt) stmtNode()           {}
 
+// ThrowStmt represents "throw expr".
+type ThrowStmt struct {
+	Value   Expr
+	StmtPos lexer.Position
+}
+
+func (s *ThrowStmt) nodeType() string    { return "ThrowStmt" }
+func (s *ThrowStmt) Pos() lexer.Position { return s.StmtPos }
+func (s *ThrowStmt) stmtNode()           {}
+
+// TryStmt represents "try { body } catch (name) { catchBody } finally { finalBody }".
+type TryStmt struct {
+	Body      []Stmt
+	CatchName string
+	CatchBody []Stmt
+	FinalBody []Stmt
+	StmtPos   lexer.Position
+}
+
+func (s *TryStmt) nodeType() string    { return "TryStmt" }
+func (s *TryStmt) Pos() lexer.Position { return s.StmtPos }
+func (s *TryStmt) stmtNode()           {}
+
 // ---------------------------------------------------------------------------
 // Expressions
 // ---------------------------------------------------------------------------

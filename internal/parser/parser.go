@@ -72,7 +72,8 @@ func (p *Parser) isStatementTerminator() bool {
 	case lexer.TokenRBrace, lexer.TokenEOF,
 		lexer.TokenLet, lexer.TokenVar, lexer.TokenFunc, lexer.TokenClassFunc,
 		lexer.TokenClass, lexer.TokenTrait, lexer.TokenModule, lexer.TokenImport,
-		lexer.TokenExport, lexer.TokenCase, lexer.TokenElse, lexer.TokenReturn:
+		lexer.TokenExport, lexer.TokenCase, lexer.TokenElse, lexer.TokenReturn,
+		lexer.TokenTry, lexer.TokenThrow:
 		return true
 	}
 	return false
@@ -624,6 +625,10 @@ func (p *Parser) parseStmt() (Stmt, error) {
 		return p.parseWhileStmt()
 	case lexer.TokenFor:
 		return p.parseForStmt()
+	case lexer.TokenThrow:
+		return p.parseThrowStmt()
+	case lexer.TokenTry:
+		return p.parseTryStmt()
 	default:
 		return p.parseExprOrAssignStmt()
 	}
@@ -744,6 +749,51 @@ func (p *Parser) parseForStmt() (*ForStmt, error) {
 		Collection: collection,
 		Body:       body,
 		StmtPos:    tok.Pos,
+	}, nil
+}
+
+func (p *Parser) parseThrowStmt() (*ThrowStmt, error) {
+	tok := p.advance() // consume 'throw'
+	value, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+	return &ThrowStmt{Value: value, StmtPos: tok.Pos}, nil
+}
+
+func (p *Parser) parseTryStmt() (*TryStmt, error) {
+	tok := p.advance() // consume 'try'
+	body, err := p.parseBlock()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(lexer.TokenCatch); err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(lexer.TokenLParen); err != nil {
+		return nil, err
+	}
+	catchName, err := p.expect(lexer.TokenIdent)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(lexer.TokenRParen); err != nil {
+		return nil, err
+	}
+	catchBody, err := p.parseBlock()
+	if err != nil {
+		return nil, err
+	}
+	var finalBody []Stmt
+	if p.match(lexer.TokenFinally) {
+		finalBody, err = p.parseBlock()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &TryStmt{
+		Body: body, CatchName: catchName.Literal,
+		CatchBody: catchBody, FinalBody: finalBody, StmtPos: tok.Pos,
 	}, nil
 }
 

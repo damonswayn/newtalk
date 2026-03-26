@@ -475,10 +475,64 @@ func (interp *Interpreter) execStmt(stmt parser.Stmt, env *runtime.Env) error {
 			}
 		}
 
+	case *parser.ThrowStmt:
+		val, err := interp.eval(node.Value, env)
+		if err != nil {
+			return err
+		}
+		return &ThrowSignal{
+			Value: val,
+			Pos:   node.Pos(),
+			Stack: interp.snapshotStack(),
+		}
+
+	case *parser.TryStmt:
+		return interp.execTryStmt(node, env)
+
 	default:
 		return &RuntimeError{
 			Pos:     stmt.Pos(),
 			Message: fmt.Sprintf("not yet implemented: %T", stmt),
 		}
 	}
+}
+
+func (interp *Interpreter) execTryStmt(node *parser.TryStmt, env *runtime.Env) error {
+	// Step 1: Execute try body.
+	tryEnv := runtime.NewEnv(env)
+	var savedErr error
+	tryErr := interp.execStmtList(node.Body, tryEnv)
+
+	if ts, ok := tryErr.(*ThrowSignal); ok {
+		// Step 2: ThrowSignal caught -- run catch body.
+		catchEnv := runtime.NewEnv(env)
+		catchEnv.Define(node.CatchName, ts.Value, false)
+		savedErr = interp.execStmtList(node.CatchBody, catchEnv)
+	} else {
+		// Not a ThrowSignal -- could be nil, ReturnSignal, or RuntimeError.
+		savedErr = tryErr
+	}
+
+	// Step 3: Execute finally if present.
+	if len(node.FinalBody) > 0 {
+		finalEnv := runtime.NewEnv(env)
+		finalErr := interp.execStmtList(node.FinalBody, finalEnv)
+		if finalErr != nil {
+			return finalErr // finally error wins
+		}
+	}
+
+	return savedErr
+}
+
+// execStmtList runs statements without catching any signals.
+// Unlike execBody, this does NOT catch ReturnSignal -- all signals propagate.
+// This is critical for try/catch/finally semantics.
+func (interp *Interpreter) execStmtList(stmts []parser.Stmt, env *runtime.Env) error {
+	for _, stmt := range stmts {
+		if err := interp.execStmt(stmt, env); err != nil {
+			return err
+		}
+	}
+	return nil
 }
