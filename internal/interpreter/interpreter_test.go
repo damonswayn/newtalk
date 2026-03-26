@@ -1661,3 +1661,40 @@ func TestStdlibExpandedArrayMethods(t *testing.T) {
         `), 3)
 	})
 }
+
+// ---------------------------------------------------------------------------
+// Eval() tests
+// ---------------------------------------------------------------------------
+
+func TestEvalReturnsExpressionValue(t *testing.T) {
+	interp := New(io.Discard, strings.NewReader(""))
+	result, err := interp.Eval("2 + 3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertInt(t, result, 5)
+}
+
+func TestEvalReturnsNilForDeclaration(t *testing.T) {
+	interp := New(io.Discard, strings.NewReader(""))
+	result, err := interp.Eval("let x = 42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := result.(*runtime.NtNil); !ok {
+		t.Errorf("expected nil, got %T", result)
+	}
+}
+
+func TestEvalPersistsState(t *testing.T) {
+	interp := New(io.Discard, strings.NewReader(""))
+	_, err := interp.Eval("let x = 42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := interp.Eval("x + 8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertInt(t, result, 50)
+}

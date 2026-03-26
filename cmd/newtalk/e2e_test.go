@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -125,11 +126,13 @@ func TestE2EMissingFile(t *testing.T) {
 }
 
 func TestE2ENoArgs(t *testing.T) {
+	// No arguments launches the REPL; it should exit cleanly on EOF.
 	bin := buildBinary(t)
 	cmd := exec.Command(bin)
+	cmd.Stdin = strings.NewReader("")
 	err := cmd.Run()
-	if err == nil {
-		t.Fatal("expected error for no arguments")
+	if err != nil {
+		t.Fatalf("expected clean exit when REPL receives EOF, got: %v", err)
 	}
 }
 
@@ -163,4 +166,40 @@ func TestE2ERuntimeError(t *testing.T) {
 	if !strings.Contains(stderr.String(), "runtime error") {
 		t.Errorf("expected 'runtime error' in stderr, got: %q", stderr.String())
 	}
+}
+
+func TestREPLExpressionResult(t *testing.T) {
+	output := runREPLWithInput(t, "2 + 3\n:quit\n")
+	if !strings.Contains(output, "5") {
+		t.Errorf("expected '5' in output, got: %s", output)
+	}
+}
+
+func TestREPLLetBinding(t *testing.T) {
+	output := runREPLWithInput(t, "let x = 42\nx + 8\n:quit\n")
+	if !strings.Contains(output, "50") {
+		t.Errorf("expected '50' in output, got: %s", output)
+	}
+}
+
+func TestREPLErrorRecovery(t *testing.T) {
+	output := runREPLWithInput(t, "1 + true\n2 + 3\n:quit\n")
+	if !strings.Contains(output, "error") {
+		t.Errorf("expected 'error' in output, got: %s", output)
+	}
+	if !strings.Contains(output, "5") {
+		t.Errorf("expected '5' after recovery, got: %s", output)
+	}
+}
+
+func runREPLWithInput(t *testing.T, input string) string {
+	t.Helper()
+	bin := buildBinary(t)
+	cmd := exec.Command(bin)
+	cmd.Stdin = strings.NewReader(input)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	_ = cmd.Run() // REPL exits on :quit or EOF
+	return out.String()
 }

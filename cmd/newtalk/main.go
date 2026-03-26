@@ -11,8 +11,8 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: newtalk <file.nt>")
-		os.Exit(1)
+		runREPL()
+		return
 	}
 
 	source, err := os.ReadFile(os.Args[1])

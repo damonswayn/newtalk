@@ -79,6 +79,66 @@ func (interp *Interpreter) runtimeError(pos lexer.Position, msg string) *Runtime
 	}
 }
 
+// Eval tokenizes, parses, and runs the given source. Returns the value of the
+// last expression statement, or NtNilValue for non-expression declarations.
+func (interp *Interpreter) Eval(source string) (runtime.Object, error) {
+	tokens, err := lexer.Tokenize(source)
+	if err != nil {
+		return nil, err
+	}
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		return nil, err
+	}
+	if len(prog.Decls) == 0 {
+		return runtime.NtNilValue, nil
+	}
+
+	// Execute all declarations except the last.
+	for _, decl := range prog.Decls[:len(prog.Decls)-1] {
+		if err := interp.execDeclChecked(decl); err != nil {
+			return nil, err
+		}
+	}
+
+	// For the last: if it's an expression statement, evaluate and return value.
+	last := prog.Decls[len(prog.Decls)-1]
+	if sd, ok := last.(*parser.StmtDecl); ok {
+		if es, ok := sd.Stmt.(*parser.ExprStmt); ok {
+			val, err := interp.eval(es.Expr, interp.globals)
+			if err != nil {
+				return nil, err
+			}
+			return val, nil
+		}
+	}
+
+	// Not an expression — execute normally, return nil.
+	if err := interp.execDeclChecked(last); err != nil {
+		return nil, err
+	}
+	return runtime.NtNilValue, nil
+}
+
+// execDeclChecked runs a declaration and converts signal errors.
+func (interp *Interpreter) execDeclChecked(decl parser.Decl) error {
+	err := interp.execDecl(decl, interp.globals)
+	if err == nil {
+		return nil
+	}
+	if _, ok := err.(*ReturnSignal); ok {
+		return interp.runtimeError(decl.Pos(), "return statement outside of function or block")
+	}
+	if ts, ok := err.(*ThrowSignal); ok {
+		return &RuntimeError{
+			Pos:     ts.Pos,
+			Message: fmt.Sprintf("uncaught exception: %s", ts.Value.String()),
+			Stack:   ts.Stack,
+		}
+	}
+	return err
+}
+
 // Run executes a parsed program by evaluating each top-level declaration.
 func (interp *Interpreter) Run(prog *parser.Program) error {
 	for _, decl := range prog.Decls {
