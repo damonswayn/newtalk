@@ -512,7 +512,7 @@ func (d *Deserializer) deserializeActorInstance(m map[string]interface{}) (Objec
 	// re-wire it if actual dispatch is needed.
 	ref := &NtActorRef{
 		name:    name,
-		mailbox: make(chan actorMessage, 256),
+		mailbox: make(chan ActorMessage, 256),
 		methods: make(map[string]func(self Object, args []Object) (Object, error)),
 		deadCh:  make(chan struct{}),
 	}

@@ -81,3 +81,61 @@ func TestActorRefUnknownMethod(t *testing.T) {
 	}
 	ref.Stop()
 }
+
+func TestActorPauseResume(t *testing.T) {
+	var count int64
+	methods := map[string]func(self Object, args []Object) (Object, error){
+		"inc": func(self Object, args []Object) (Object, error) {
+			count++
+			return NewInteger(count), nil
+		},
+	}
+	ref := NewActorRef("Counter", methods)
+
+	ref.SendMessage("inc", nil)
+	ref.SendMessage("inc", nil)
+	ref.Pause()
+
+	if count != 2 {
+		t.Errorf("expected 2 after pause, got %d", count)
+	}
+
+	ref.Resume()
+	f, err := ref.SendMessage("inc", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	val, err := f.Await()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if val.(*NtInteger).Value != 3 {
+		t.Errorf("expected 3 after resume, got %v", val)
+	}
+	ref.Stop()
+}
+
+func TestActorDrainMailbox(t *testing.T) {
+	methods := map[string]func(self Object, args []Object) (Object, error){
+		"work": func(self Object, args []Object) (Object, error) {
+			return NtNilValue, nil
+		},
+	}
+	ref := NewActorRef("Worker", methods)
+	ref.Pause() // process any pending messages, then block
+
+	// Send messages while paused — they queue in mailbox
+	ref.SendMessage("work", nil)
+	ref.SendMessage("work", nil)
+
+	msgs := ref.DrainMailbox()
+	if len(msgs) != 2 {
+		t.Errorf("expected 2 drained messages, got %d", len(msgs))
+	}
+	if msgs[0].Selector != "work" {
+		t.Errorf("expected 'work', got %q", msgs[0].Selector)
+	}
+
+	ref.Resume()
+	ref.Stop()
+}

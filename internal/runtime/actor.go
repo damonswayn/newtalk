@@ -5,22 +5,25 @@ import (
 	"sync/atomic"
 )
 
-type actorMessage struct {
-	selector string
-	args     []Object
-	reply    *NtFuture
+// ActorMessage is a message queued in an actor's mailbox.
+// Fields are exported so serializers can read selector and arguments.
+type ActorMessage struct {
+	Selector string
+	Args     []Object
+	Reply    *NtFuture
 }
 
 // NtActorRef is a reference to an actor. Messages are sent to its mailbox
 // and processed sequentially by a background goroutine.
 type NtActorRef struct {
-	name    string
-	mailbox chan actorMessage
-	methods map[string]func(self Object, args []Object) (Object, error)
-	dead    int32
-	deadCh  chan struct{}
-	deadErr error
-	Env     *Env
+	name     string
+	mailbox  chan ActorMessage
+	methods  map[string]func(self Object, args []Object) (Object, error)
+	dead     int32
+	deadCh   chan struct{}
+	deadErr  error
+	Env      *Env
+	resumeCh chan struct{} // closed to signal resume after pause
 }
 
 // NewActorRef creates a new actor with the given name and method table, then
@@ -31,12 +34,35 @@ func NewActorRef(name string, methods map[string]func(self Object, args []Object
 	}
 	ref := &NtActorRef{
 		name:    name,
-		mailbox: make(chan actorMessage, 256),
+		mailbox: make(chan ActorMessage, 256),
 		methods: methods,
 		deadCh:  make(chan struct{}),
 	}
 	go ref.loop()
 	return ref
+}
+
+// NewActorRefWithState creates an actor with the given name, method table, and
+// environment but does not start the processing loop. The caller can enqueue
+// messages first and then call StartLoop to begin processing.
+func NewActorRefWithState(name string, methods map[string]func(self Object, args []Object) (Object, error), env *Env) *NtActorRef {
+	if methods == nil {
+		methods = make(map[string]func(self Object, args []Object) (Object, error))
+	}
+	ref := &NtActorRef{
+		name:    name,
+		mailbox: make(chan ActorMessage, 256),
+		methods: methods,
+		deadCh:  make(chan struct{}),
+		Env:     env,
+	}
+	return ref
+}
+
+// StartLoop starts the actor's message-processing goroutine. Use this after
+// NewActorRefWithState once any pre-queued messages are in place.
+func (ref *NtActorRef) StartLoop() {
+	go ref.loop()
 }
 
 func (ref *NtActorRef) loop() {
@@ -45,30 +71,66 @@ func (ref *NtActorRef) loop() {
 			ref.deadErr = fmt.Errorf("actor %s panicked: %v", ref.name, r)
 			atomic.StoreInt32(&ref.dead, 1)
 			close(ref.deadCh)
-			ref.drainMailbox()
+			ref.drainWithError()
 		}
 	}()
 
 	for msg := range ref.mailbox {
-		method, ok := ref.methods[msg.selector]
-		if !ok {
-			msg.reply.Resolve(nil, fmt.Errorf("actor %s does not understand %q", ref.name, msg.selector))
+		if msg.Selector == "__pause__" {
+			msg.Reply.Resolve(NtNilValue, nil)
+			<-ref.resumeCh // block until resumed
 			continue
 		}
-		result, err := method(ref, msg.args)
-		msg.reply.Resolve(result, err)
+
+		method, ok := ref.methods[msg.Selector]
+		if !ok {
+			msg.Reply.Resolve(nil, fmt.Errorf("actor %s does not understand %q", ref.name, msg.Selector))
+			continue
+		}
+		result, err := method(ref, msg.Args)
+		msg.Reply.Resolve(result, err)
 	}
 }
 
-func (ref *NtActorRef) drainMailbox() {
+// drainWithError resolves all remaining mailbox messages with the actor's dead error.
+// Called internally when the actor panics.
+func (ref *NtActorRef) drainWithError() {
 	for {
 		select {
 		case msg := <-ref.mailbox:
-			msg.reply.Resolve(nil, fmt.Errorf("actor %s is dead: %v", ref.name, ref.deadErr))
+			msg.Reply.Resolve(nil, fmt.Errorf("actor %s is dead: %v", ref.name, ref.deadErr))
 		default:
 			return
 		}
 	}
+}
+
+// DrainMailbox removes and returns all messages currently queued in the
+// mailbox without processing them. Intended for use while the actor is paused.
+func (ref *NtActorRef) DrainMailbox() []ActorMessage {
+	var messages []ActorMessage
+	for {
+		select {
+		case msg := <-ref.mailbox:
+			messages = append(messages, msg)
+		default:
+			return messages
+		}
+	}
+}
+
+// Pause enqueues a pause sentinel and blocks until the actor processes all
+// prior messages and enters its paused state.
+func (ref *NtActorRef) Pause() {
+	ref.resumeCh = make(chan struct{})
+	future := NewFuture()
+	ref.mailbox <- ActorMessage{Selector: "__pause__", Reply: future}
+	future.Await() // blocks until the actor hits the pause point
+}
+
+// Resume unblocks a paused actor, allowing it to continue processing messages.
+func (ref *NtActorRef) Resume() {
+	close(ref.resumeCh)
 }
 
 // SendMessage enqueues a message on the actor's mailbox and returns a future
@@ -79,7 +141,7 @@ func (ref *NtActorRef) SendMessage(selector string, args []Object) (*NtFuture, e
 		return nil, fmt.Errorf("actor %s is dead: %v", ref.name, ref.deadErr)
 	}
 	future := NewFuture()
-	msg := actorMessage{selector: selector, args: args, reply: future}
+	msg := ActorMessage{Selector: selector, Args: args, Reply: future}
 	select {
 	case ref.mailbox <- msg:
 		return future, nil
