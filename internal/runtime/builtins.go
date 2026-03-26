@@ -16,6 +16,23 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 	env.Define("Integer", IntegerClass, false)
 	env.Define("Float", FloatClass, false)
 	env.Define("Array", ArrayClass, false)
+	env.Define("Range", RangeClass, false)
+
+	ArrayClass.Define("iterator", &NtMethod{
+		Name: "iterator",
+		Fn: func(self Object, args []Object) (Object, error) {
+			arr := self.(*NtArray)
+			return NewArrayIterator(arr.Elements), nil
+		},
+	})
+
+	RangeClass.Define("iterator", &NtMethod{
+		Name: "iterator",
+		Fn: func(self Object, args []Object) (Object, error) {
+			r := self.(*NtRange)
+			return NewRangeIterator(r.Start, r.End), nil
+		},
+	})
 
 	env.Define("print", NewBuiltinFunc("print", func(args []Object) (Object, error) {
 		for _, arg := range args {

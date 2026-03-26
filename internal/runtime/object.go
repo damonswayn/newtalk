@@ -20,6 +20,7 @@ var (
 	IntegerClass *NtClass
 	FloatClass   *NtClass
 	ArrayClass   *NtClass
+	RangeClass   *NtClass
 )
 
 // InitBuiltinClasses creates the class objects for built-in types.
@@ -27,6 +28,7 @@ func InitBuiltinClasses() {
 	IntegerClass = NewClass("Integer", nil, nil)
 	FloatClass = NewClass("Float", nil, nil)
 	ArrayClass = NewClass("Array", nil, nil)
+	RangeClass = NewClass("Range", nil, nil)
 }
 
 // ---------------------------------------------------------------------------

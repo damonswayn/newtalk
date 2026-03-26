@@ -414,10 +414,11 @@ func TestRangeUnknownMessage(t *testing.T) {
 	}
 }
 
-func TestRangeClassReturnsNil(t *testing.T) {
+func TestRangeClassReturnsRangeClass(t *testing.T) {
+	InitBuiltinClasses()
 	r := NewRange(1, 4)
-	if r.Class() != nil {
-		t.Error("expected range Class() to return nil")
+	if r.Class() != RangeClass {
+		t.Errorf("expected range Class() to return RangeClass, got %v", r.Class())
 	}
 }
 

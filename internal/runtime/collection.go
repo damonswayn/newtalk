@@ -113,6 +113,9 @@ func (a *NtArray) Send(sel string, args []Object) (Object, error) {
 	case "toString":
 		return NewString(a.String()), nil
 
+	case "iterator":
+		return NewArrayIterator(a.Elements), nil
+
 	default:
 		if ArrayClass != nil {
 			if m, ok := ArrayClass.Lookup(sel); ok {
@@ -323,12 +326,15 @@ func (r *NtRange) Send(sel string, args []Object) (Object, error) {
 	case "toString":
 		return NewString(r.String()), nil
 
+	case "iterator":
+		return NewRangeIterator(r.Start, r.End), nil
+
 	default:
 		return nil, fmt.Errorf("NtRange does not understand %q", sel)
 	}
 }
 
-func (r *NtRange) Class() *NtClass { return nil }
+func (r *NtRange) Class() *NtClass { return RangeClass }
 
 func (r *NtRange) String() string {
 	return fmt.Sprintf("%d..%d", r.Start, r.End)
