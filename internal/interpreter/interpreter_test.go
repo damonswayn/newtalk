@@ -201,6 +201,70 @@ func TestEvalMixedConcat(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// String interpolation
+// ---------------------------------------------------------------------------
+
+func TestStringInterpolationEval(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "simple",
+			input: "let name = \"world\"\nlet _r = \"Hello, #{name}!\"",
+			want:  "Hello, world!",
+		},
+		{
+			name:  "expression",
+			input: `let _r = "2 + 2 = #{2 + 2}"`,
+			want:  "2 + 2 = 4",
+		},
+		{
+			name:  "multiple",
+			input: "let a = \"foo\"\nlet b = \"bar\"\nlet _r = \"#{a} and #{b}\"",
+			want:  "foo and bar",
+		},
+		{
+			name:  "escaped",
+			input: `let _r = "\#{not interpolated}"`,
+			want:  "#{not interpolated}",
+		},
+		{
+			name:  "nested_call",
+			input: "func greet(name) { return \"hi \" ++ name }\nlet _r = \"#{greet(\"world\")}\"",
+			want:  "hi world",
+		},
+		{
+			name:  "non_string_value",
+			input: `let _r = "count: #{42}"`,
+			want:  "count: 42",
+		},
+		{
+			name:  "bool_value",
+			input: `let _r = "is true: #{true}"`,
+			want:  "is true: true",
+		},
+		{
+			name:  "nil_value",
+			input: `let _r = "value: #{nil}"`,
+			want:  "value: nil",
+		},
+		{
+			name:  "empty_segments",
+			input: "let x = \"a\"\nlet _r = \"#{x}\"",
+			want:  "a",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertString(t, evalProgram(t, tt.input), tt.want)
+		})
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Unary operators
 // ---------------------------------------------------------------------------
 

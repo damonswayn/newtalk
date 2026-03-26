@@ -9,12 +9,14 @@ import (
 
 // Lexer produces tokens from Newtalk source code.
 type Lexer struct {
-	input   string
-	pos     int  // current position in input (points to current char)
-	readPos int  // current reading position (after current char)
-	ch      rune // current character under examination
-	line    int
-	column  int
+	input           string
+	pos             int  // current position in input (points to current char)
+	readPos         int  // current reading position (after current char)
+	ch              rune // current character under examination
+	line            int
+	column          int
+	inInterpolation bool
+	braceDepth      int
 }
 
 // New creates a new Lexer for the given input.
@@ -103,6 +105,18 @@ func (l *Lexer) NextToken() (Token, error) {
 	l.skipWhitespace()
 
 	pos := l.currentPos()
+
+	// If inside a string interpolation, check for closing brace.
+	if l.inInterpolation {
+		if l.ch == '}' {
+			l.braceDepth--
+			if l.braceDepth == 0 {
+				l.inInterpolation = false
+				l.advance() // consume '}'
+				return l.readStringContinuation(l.currentPos())
+			}
+		}
+	}
 
 	if l.ch == '/' && l.peek() == '/' {
 		l.skipLineComment()
@@ -216,6 +230,9 @@ func (l *Lexer) NextToken() (Token, error) {
 		return Token{Type: TokenRParen, Literal: ")", Pos: pos}, nil
 
 	case l.ch == '{':
+		if l.inInterpolation {
+			l.braceDepth++
+		}
 		l.advance()
 		return Token{Type: TokenLBrace, Literal: "{", Pos: pos}, nil
 
@@ -339,6 +356,14 @@ func (l *Lexer) readString(pos Position) (Token, error) {
 			l.advance()
 			return Token{Type: TokenString, Literal: sb.String(), Pos: pos}, nil
 		}
+		if l.ch == '#' && l.peek() == '{' {
+			lit := sb.String()
+			l.advance() // consume '#'
+			l.advance() // consume '{'
+			l.inInterpolation = true
+			l.braceDepth = 1
+			return Token{Type: TokenStringStart, Literal: lit, Pos: pos}, nil
+		}
 		if l.ch == '\\' {
 			l.advance()
 			switch l.ch {
@@ -352,6 +377,55 @@ func (l *Lexer) readString(pos Position) (Token, error) {
 				sb.WriteRune('"')
 			case '0':
 				sb.WriteRune('\000')
+			case '#':
+				sb.WriteRune('#')
+			default:
+				return Token{}, l.errorf(pos, "invalid escape sequence '\\%c'", l.ch)
+			}
+			l.advance()
+			continue
+		}
+		sb.WriteRune(l.ch)
+		l.advance()
+	}
+}
+
+// readStringContinuation is called after an interpolation expression closes
+// (braceDepth reaches 0). It reads the remainder of the string until the
+// next interpolation or the closing quote.
+func (l *Lexer) readStringContinuation(pos Position) (Token, error) {
+	var sb strings.Builder
+	for {
+		if l.ch == 0 || l.ch == '\n' {
+			return Token{}, l.errorf(pos, "unterminated string literal")
+		}
+		if l.ch == '"' {
+			l.advance()
+			return Token{Type: TokenStringEnd, Literal: sb.String(), Pos: pos}, nil
+		}
+		if l.ch == '#' && l.peek() == '{' {
+			lit := sb.String()
+			l.advance() // consume '#'
+			l.advance() // consume '{'
+			l.inInterpolation = true
+			l.braceDepth = 1
+			return Token{Type: TokenStringPart, Literal: lit, Pos: pos}, nil
+		}
+		if l.ch == '\\' {
+			l.advance()
+			switch l.ch {
+			case 'n':
+				sb.WriteRune('\n')
+			case 't':
+				sb.WriteRune('\t')
+			case '\\':
+				sb.WriteRune('\\')
+			case '"':
+				sb.WriteRune('"')
+			case '0':
+				sb.WriteRune('\000')
+			case '#':
+				sb.WriteRune('#')
 			default:
 				return Token{}, l.errorf(pos, "invalid escape sequence '\\%c'", l.ch)
 			}
@@ -377,20 +451,24 @@ func (l *Lexer) readSymbol(pos Position) (Token, error) {
 }
 
 type lexerState struct {
-	pos     int
-	readPos int
-	ch      rune
-	line    int
-	column  int
+	pos             int
+	readPos         int
+	ch              rune
+	line            int
+	column          int
+	inInterpolation bool
+	braceDepth      int
 }
 
 func (l *Lexer) saveState() lexerState {
 	return lexerState{
-		pos:     l.pos,
-		readPos: l.readPos,
-		ch:      l.ch,
-		line:    l.line,
-		column:  l.column,
+		pos:             l.pos,
+		readPos:         l.readPos,
+		ch:              l.ch,
+		line:            l.line,
+		column:          l.column,
+		inInterpolation: l.inInterpolation,
+		braceDepth:      l.braceDepth,
 	}
 }
 
@@ -400,6 +478,8 @@ func (l *Lexer) restoreState(s lexerState) {
 	l.ch = s.ch
 	l.line = s.line
 	l.column = s.column
+	l.inInterpolation = s.inInterpolation
+	l.braceDepth = s.braceDepth
 }
 
 func (l *Lexer) errorf(pos Position, format string, args ...any) error {

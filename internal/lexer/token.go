@@ -81,6 +81,11 @@ const (
 	TokenDotDot
 	TokenSemicolon
 	TokenNewline
+
+	// String interpolation
+	TokenStringStart // opening part of interpolated string
+	TokenStringPart  // middle segment between interpolations
+	TokenStringEnd   // closing part of interpolated string
 )
 
 var tokenNames = map[TokenType]string{
@@ -154,6 +159,10 @@ var tokenNames = map[TokenType]string{
 	TokenDotDot:    "..",
 	TokenSemicolon: ";",
 	TokenNewline:   "NEWLINE",
+
+	TokenStringStart: "STRING_START",
+	TokenStringPart:  "STRING_PART",
+	TokenStringEnd:   "STRING_END",
 }
 
 func (t TokenType) String() string {

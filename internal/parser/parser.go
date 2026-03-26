@@ -1055,6 +1055,9 @@ func (p *Parser) parsePrimary() (Expr, error) {
 		p.advance()
 		return &StringLit{Value: tok.Literal, ExprPos: tok.Pos}, nil
 
+	case lexer.TokenStringStart:
+		return p.parseInterpolatedString()
+
 	case lexer.TokenSymbol:
 		p.advance()
 		return &SymbolLit{Name: tok.Literal, ExprPos: tok.Pos}, nil
@@ -1138,6 +1141,34 @@ func (p *Parser) parsePrimary() (Expr, error) {
 	default:
 		return nil, p.errorf("unexpected token %s", tok.Type)
 	}
+}
+
+func (p *Parser) parseInterpolatedString() (Expr, error) {
+	tok := p.advance() // consume StringStart
+	var parts []Expr
+	parts = append(parts, &StringLit{Value: tok.Literal, ExprPos: tok.Pos})
+
+	for {
+		expr, err := p.parseExpr()
+		if err != nil {
+			return nil, err
+		}
+		parts = append(parts, expr)
+
+		if p.check(lexer.TokenStringEnd) {
+			endTok := p.advance()
+			parts = append(parts, &StringLit{Value: endTok.Literal, ExprPos: endTok.Pos})
+			break
+		}
+		if p.check(lexer.TokenStringPart) {
+			partTok := p.advance()
+			parts = append(parts, &StringLit{Value: partTok.Literal, ExprPos: partTok.Pos})
+			continue
+		}
+		return nil, p.errorf("expected string continuation or end, got %s", p.current().Type)
+	}
+
+	return &InterpolatedString{Parts: parts, ExprPos: tok.Pos}, nil
 }
 
 func (p *Parser) parseBlockLit() (Expr, error) {
@@ -1343,4 +1374,3 @@ func (p *Parser) parseMatchBody() ([]Stmt, error) {
 	}
 	return []Stmt{&ExprStmt{Expr: expr, StmtPos: expr.Pos()}}, nil
 }
-

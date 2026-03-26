@@ -690,6 +690,149 @@ func TestPositionString(t *testing.T) {
 	}
 }
 
+func TestStringInterpolation(t *testing.T) {
+	tokens, err := Tokenize(`"Hello, #{name}!"`)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	expected := []struct {
+		typ TokenType
+		lit string
+	}{
+		{TokenStringStart, "Hello, "},
+		{TokenIdent, "name"},
+		{TokenStringEnd, "!"},
+		{TokenEOF, ""},
+	}
+
+	if len(tokens) != len(expected) {
+		t.Fatalf("expected %d tokens, got %d: %v", len(expected), len(tokens), tokens)
+	}
+	for i, exp := range expected {
+		if tokens[i].Type != exp.typ {
+			t.Errorf("token[%d] type: got %v, want %v", i, tokens[i].Type, exp.typ)
+		}
+		if tokens[i].Literal != exp.lit {
+			t.Errorf("token[%d] literal: got %q, want %q", i, tokens[i].Literal, exp.lit)
+		}
+	}
+}
+
+func TestStringInterpolationMultiple(t *testing.T) {
+	tokens, err := Tokenize(`"#{a} and #{b}"`)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	expected := []struct {
+		typ TokenType
+		lit string
+	}{
+		{TokenStringStart, ""},
+		{TokenIdent, "a"},
+		{TokenStringPart, " and "},
+		{TokenIdent, "b"},
+		{TokenStringEnd, ""},
+		{TokenEOF, ""},
+	}
+
+	if len(tokens) != len(expected) {
+		t.Fatalf("expected %d tokens, got %d: %v", len(expected), len(tokens), tokens)
+	}
+	for i, exp := range expected {
+		if tokens[i].Type != exp.typ {
+			t.Errorf("token[%d] type: got %v, want %v", i, tokens[i].Type, exp.typ)
+		}
+		if tokens[i].Literal != exp.lit {
+			t.Errorf("token[%d] literal: got %q, want %q", i, tokens[i].Literal, exp.lit)
+		}
+	}
+}
+
+func TestStringInterpolationEscape(t *testing.T) {
+	tokens, err := Tokenize(`"\#{not interpolated}"`)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(tokens) != 2 {
+		t.Fatalf("expected 2 tokens, got %d: %v", len(tokens), tokens)
+	}
+	if tokens[0].Type != TokenString {
+		t.Errorf("type: got %v, want STRING", tokens[0].Type)
+	}
+	if tokens[0].Literal != "#{not interpolated}" {
+		t.Errorf("literal: got %q, want %q", tokens[0].Literal, "#{not interpolated}")
+	}
+}
+
+func TestStringNoInterpolation(t *testing.T) {
+	tokens, err := Tokenize(`"plain string"`)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(tokens) != 2 {
+		t.Fatalf("expected 2 tokens, got %d: %v", len(tokens), tokens)
+	}
+	if tokens[0].Type != TokenString {
+		t.Errorf("type: got %v, want STRING", tokens[0].Type)
+	}
+	if tokens[0].Literal != "plain string" {
+		t.Errorf("literal: got %q, want %q", tokens[0].Literal, "plain string")
+	}
+}
+
+func TestStringInterpolationWithExpression(t *testing.T) {
+	tokens, err := Tokenize(`"result: #{2 + 2}"`)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	expected := []struct {
+		typ TokenType
+		lit string
+	}{
+		{TokenStringStart, "result: "},
+		{TokenInt, "2"},
+		{TokenPlus, "+"},
+		{TokenInt, "2"},
+		{TokenStringEnd, ""},
+		{TokenEOF, ""},
+	}
+
+	if len(tokens) != len(expected) {
+		t.Fatalf("expected %d tokens, got %d: %v", len(expected), len(tokens), tokens)
+	}
+	for i, exp := range expected {
+		if tokens[i].Type != exp.typ {
+			t.Errorf("token[%d] type: got %v, want %v", i, tokens[i].Type, exp.typ)
+		}
+		if tokens[i].Literal != exp.lit {
+			t.Errorf("token[%d] literal: got %q, want %q", i, tokens[i].Literal, exp.lit)
+		}
+	}
+}
+
+func TestStringInterpolationNestedBraces(t *testing.T) {
+	// Test that braces inside the interpolation expression are tracked correctly.
+	// "#{func() { return 1 }}" has nested braces that should not close the interpolation.
+	tokens, err := Tokenize(`"#{ { |x| x } }"`)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// STRING_START(""), LBRACE, PIPE, IDENT(x), PIPE, IDENT(x), RBRACE, STRING_END("")
+	if tokens[0].Type != TokenStringStart {
+		t.Errorf("token[0]: got %v, want STRING_START", tokens[0].Type)
+	}
+	last := tokens[len(tokens)-2] // last before EOF
+	if last.Type != TokenStringEnd {
+		t.Errorf("last non-EOF token: got %v, want STRING_END", last.Type)
+	}
+}
+
 func TestTokenString(t *testing.T) {
 	tok := Token{Type: TokenInt, Literal: "42", Pos: Position{Line: 1, Column: 1}}
 	s := tok.String()

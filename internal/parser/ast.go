@@ -57,10 +57,10 @@ type LetDecl struct {
 	DeclPos  lexer.Position
 }
 
-func (d *LetDecl) nodeType() string      { return "LetDecl" }
-func (d *LetDecl) Pos() lexer.Position    { return d.DeclPos }
-func (d *LetDecl) declNode()              {}
-func (d *LetDecl) stmtNode()              {} // can appear as statement
+func (d *LetDecl) nodeType() string    { return "LetDecl" }
+func (d *LetDecl) Pos() lexer.Position { return d.DeclPos }
+func (d *LetDecl) declNode()           {}
+func (d *LetDecl) stmtNode()           {} // can appear as statement
 
 // VarDecl represents "var x = expr" or "var x: Type = expr".
 type VarDecl struct {
@@ -70,10 +70,10 @@ type VarDecl struct {
 	DeclPos  lexer.Position
 }
 
-func (d *VarDecl) nodeType() string      { return "VarDecl" }
-func (d *VarDecl) Pos() lexer.Position    { return d.DeclPos }
-func (d *VarDecl) declNode()              {}
-func (d *VarDecl) stmtNode()              {}
+func (d *VarDecl) nodeType() string    { return "VarDecl" }
+func (d *VarDecl) Pos() lexer.Position { return d.DeclPos }
+func (d *VarDecl) declNode()           {}
+func (d *VarDecl) stmtNode()           {}
 
 // Param represents a function parameter with an optional external label.
 type Param struct {
@@ -92,13 +92,13 @@ type MethodDecl struct {
 	DeclPos     lexer.Position
 }
 
-func (d *MethodDecl) nodeType() string      { return "MethodDecl" }
-func (d *MethodDecl) Pos() lexer.Position    { return d.DeclPos }
-func (d *MethodDecl) declNode()              {}
+func (d *MethodDecl) nodeType() string    { return "MethodDecl" }
+func (d *MethodDecl) Pos() lexer.Position { return d.DeclPos }
+func (d *MethodDecl) declNode()           {}
 
 // InstanceVar represents a class instance variable declaration.
 type InstanceVar struct {
-	Mutable  bool   // false = let, true = var
+	Mutable  bool // false = let, true = var
 	Name     string
 	TypeAnno string
 }
@@ -113,9 +113,9 @@ type ClassDecl struct {
 	DeclPos      lexer.Position
 }
 
-func (d *ClassDecl) nodeType() string      { return "ClassDecl" }
-func (d *ClassDecl) Pos() lexer.Position    { return d.DeclPos }
-func (d *ClassDecl) declNode()              {}
+func (d *ClassDecl) nodeType() string    { return "ClassDecl" }
+func (d *ClassDecl) Pos() lexer.Position { return d.DeclPos }
+func (d *ClassDecl) declNode()           {}
 
 // TraitDecl represents a trait declaration.
 type TraitDecl struct {
@@ -125,9 +125,9 @@ type TraitDecl struct {
 	DeclPos         lexer.Position
 }
 
-func (d *TraitDecl) nodeType() string      { return "TraitDecl" }
-func (d *TraitDecl) Pos() lexer.Position    { return d.DeclPos }
-func (d *TraitDecl) declNode()              {}
+func (d *TraitDecl) nodeType() string    { return "TraitDecl" }
+func (d *TraitDecl) Pos() lexer.Position { return d.DeclPos }
+func (d *TraitDecl) declNode()           {}
 
 // ModuleDecl represents "module Name { ... }".
 type ModuleDecl struct {
@@ -136,9 +136,9 @@ type ModuleDecl struct {
 	DeclPos lexer.Position
 }
 
-func (d *ModuleDecl) nodeType() string      { return "ModuleDecl" }
-func (d *ModuleDecl) Pos() lexer.Position    { return d.DeclPos }
-func (d *ModuleDecl) declNode()              {}
+func (d *ModuleDecl) nodeType() string    { return "ModuleDecl" }
+func (d *ModuleDecl) Pos() lexer.Position { return d.DeclPos }
+func (d *ModuleDecl) declNode()           {}
 
 // ImportDecl represents "import Foo.Bar".
 type ImportDecl struct {
@@ -146,9 +146,9 @@ type ImportDecl struct {
 	DeclPos lexer.Position
 }
 
-func (d *ImportDecl) nodeType() string      { return "ImportDecl" }
-func (d *ImportDecl) Pos() lexer.Position    { return d.DeclPos }
-func (d *ImportDecl) declNode()              {}
+func (d *ImportDecl) nodeType() string    { return "ImportDecl" }
+func (d *ImportDecl) Pos() lexer.Position { return d.DeclPos }
+func (d *ImportDecl) declNode()           {}
 
 // ExportDecl wraps a declaration with the export modifier.
 type ExportDecl struct {
@@ -156,9 +156,9 @@ type ExportDecl struct {
 	DeclPos lexer.Position
 }
 
-func (d *ExportDecl) nodeType() string      { return "ExportDecl" }
-func (d *ExportDecl) Pos() lexer.Position    { return d.DeclPos }
-func (d *ExportDecl) declNode()              {}
+func (d *ExportDecl) nodeType() string    { return "ExportDecl" }
+func (d *ExportDecl) Pos() lexer.Position { return d.DeclPos }
+func (d *ExportDecl) declNode()           {}
 
 // StmtDecl wraps a statement so it can appear at the top level as a declaration.
 type StmtDecl struct {
@@ -166,9 +166,9 @@ type StmtDecl struct {
 	DeclPos lexer.Position
 }
 
-func (d *StmtDecl) nodeType() string      { return "StmtDecl" }
-func (d *StmtDecl) Pos() lexer.Position    { return d.DeclPos }
-func (d *StmtDecl) declNode()              {}
+func (d *StmtDecl) nodeType() string    { return "StmtDecl" }
+func (d *StmtDecl) Pos() lexer.Position { return d.DeclPos }
+func (d *StmtDecl) declNode()           {}
 
 // ---------------------------------------------------------------------------
 // Statements
@@ -180,9 +180,9 @@ type ExprStmt struct {
 	StmtPos lexer.Position
 }
 
-func (s *ExprStmt) nodeType() string      { return "ExprStmt" }
-func (s *ExprStmt) Pos() lexer.Position    { return s.StmtPos }
-func (s *ExprStmt) stmtNode()              {}
+func (s *ExprStmt) nodeType() string    { return "ExprStmt" }
+func (s *ExprStmt) Pos() lexer.Position { return s.StmtPos }
+func (s *ExprStmt) stmtNode()           {}
 
 // ReturnStmt represents "return expr".
 type ReturnStmt struct {
@@ -190,9 +190,9 @@ type ReturnStmt struct {
 	StmtPos lexer.Position
 }
 
-func (s *ReturnStmt) nodeType() string      { return "ReturnStmt" }
-func (s *ReturnStmt) Pos() lexer.Position    { return s.StmtPos }
-func (s *ReturnStmt) stmtNode()              {}
+func (s *ReturnStmt) nodeType() string    { return "ReturnStmt" }
+func (s *ReturnStmt) Pos() lexer.Position { return s.StmtPos }
+func (s *ReturnStmt) stmtNode()           {}
 
 // AssignStmt represents "target = value".
 type AssignStmt struct {
@@ -201,9 +201,9 @@ type AssignStmt struct {
 	StmtPos lexer.Position
 }
 
-func (s *AssignStmt) nodeType() string      { return "AssignStmt" }
-func (s *AssignStmt) Pos() lexer.Position    { return s.StmtPos }
-func (s *AssignStmt) stmtNode()              {}
+func (s *AssignStmt) nodeType() string    { return "AssignStmt" }
+func (s *AssignStmt) Pos() lexer.Position { return s.StmtPos }
+func (s *AssignStmt) stmtNode()           {}
 
 // IfStmt represents an if/else chain.
 type IfStmt struct {
@@ -213,9 +213,9 @@ type IfStmt struct {
 	StmtPos   lexer.Position
 }
 
-func (s *IfStmt) nodeType() string      { return "IfStmt" }
-func (s *IfStmt) Pos() lexer.Position    { return s.StmtPos }
-func (s *IfStmt) stmtNode()              {}
+func (s *IfStmt) nodeType() string    { return "IfStmt" }
+func (s *IfStmt) Pos() lexer.Position { return s.StmtPos }
+func (s *IfStmt) stmtNode()           {}
 
 // WhileStmt represents "while (cond) { body }".
 type WhileStmt struct {
@@ -224,9 +224,9 @@ type WhileStmt struct {
 	StmtPos   lexer.Position
 }
 
-func (s *WhileStmt) nodeType() string      { return "WhileStmt" }
-func (s *WhileStmt) Pos() lexer.Position    { return s.StmtPos }
-func (s *WhileStmt) stmtNode()              {}
+func (s *WhileStmt) nodeType() string    { return "WhileStmt" }
+func (s *WhileStmt) Pos() lexer.Position { return s.StmtPos }
+func (s *WhileStmt) stmtNode()           {}
 
 // ForStmt represents "for (item in collection) { body }".
 type ForStmt struct {
@@ -236,9 +236,9 @@ type ForStmt struct {
 	StmtPos    lexer.Position
 }
 
-func (s *ForStmt) nodeType() string      { return "ForStmt" }
-func (s *ForStmt) Pos() lexer.Position    { return s.StmtPos }
-func (s *ForStmt) stmtNode()              {}
+func (s *ForStmt) nodeType() string    { return "ForStmt" }
+func (s *ForStmt) Pos() lexer.Position { return s.StmtPos }
+func (s *ForStmt) stmtNode()           {}
 
 // ---------------------------------------------------------------------------
 // Expressions
@@ -250,9 +250,9 @@ type IntLit struct {
 	ExprPos lexer.Position
 }
 
-func (e *IntLit) nodeType() string      { return "IntLit" }
-func (e *IntLit) Pos() lexer.Position    { return e.ExprPos }
-func (e *IntLit) exprNode()              {}
+func (e *IntLit) nodeType() string    { return "IntLit" }
+func (e *IntLit) Pos() lexer.Position { return e.ExprPos }
+func (e *IntLit) exprNode()           {}
 
 // FloatLit represents a float literal.
 type FloatLit struct {
@@ -260,9 +260,9 @@ type FloatLit struct {
 	ExprPos lexer.Position
 }
 
-func (e *FloatLit) nodeType() string      { return "FloatLit" }
-func (e *FloatLit) Pos() lexer.Position    { return e.ExprPos }
-func (e *FloatLit) exprNode()              {}
+func (e *FloatLit) nodeType() string    { return "FloatLit" }
+func (e *FloatLit) Pos() lexer.Position { return e.ExprPos }
+func (e *FloatLit) exprNode()           {}
 
 // StringLit represents a string literal.
 type StringLit struct {
@@ -270,9 +270,9 @@ type StringLit struct {
 	ExprPos lexer.Position
 }
 
-func (e *StringLit) nodeType() string      { return "StringLit" }
-func (e *StringLit) Pos() lexer.Position    { return e.ExprPos }
-func (e *StringLit) exprNode()              {}
+func (e *StringLit) nodeType() string    { return "StringLit" }
+func (e *StringLit) Pos() lexer.Position { return e.ExprPos }
+func (e *StringLit) exprNode()           {}
 
 // SymbolLit represents a symbol literal like :foo.
 type SymbolLit struct {
@@ -280,9 +280,9 @@ type SymbolLit struct {
 	ExprPos lexer.Position
 }
 
-func (e *SymbolLit) nodeType() string      { return "SymbolLit" }
-func (e *SymbolLit) Pos() lexer.Position    { return e.ExprPos }
-func (e *SymbolLit) exprNode()              {}
+func (e *SymbolLit) nodeType() string    { return "SymbolLit" }
+func (e *SymbolLit) Pos() lexer.Position { return e.ExprPos }
+func (e *SymbolLit) exprNode()           {}
 
 // BoolLit represents true or false.
 type BoolLit struct {
@@ -290,18 +290,18 @@ type BoolLit struct {
 	ExprPos lexer.Position
 }
 
-func (e *BoolLit) nodeType() string      { return "BoolLit" }
-func (e *BoolLit) Pos() lexer.Position    { return e.ExprPos }
-func (e *BoolLit) exprNode()              {}
+func (e *BoolLit) nodeType() string    { return "BoolLit" }
+func (e *BoolLit) Pos() lexer.Position { return e.ExprPos }
+func (e *BoolLit) exprNode()           {}
 
 // NilLit represents the nil literal.
 type NilLit struct {
 	ExprPos lexer.Position
 }
 
-func (e *NilLit) nodeType() string      { return "NilLit" }
-func (e *NilLit) Pos() lexer.Position    { return e.ExprPos }
-func (e *NilLit) exprNode()              {}
+func (e *NilLit) nodeType() string    { return "NilLit" }
+func (e *NilLit) Pos() lexer.Position { return e.ExprPos }
+func (e *NilLit) exprNode()           {}
 
 // Ident represents an identifier reference.
 type Ident struct {
@@ -309,18 +309,18 @@ type Ident struct {
 	ExprPos lexer.Position
 }
 
-func (e *Ident) nodeType() string      { return "Ident" }
-func (e *Ident) Pos() lexer.Position    { return e.ExprPos }
-func (e *Ident) exprNode()              {}
+func (e *Ident) nodeType() string    { return "Ident" }
+func (e *Ident) Pos() lexer.Position { return e.ExprPos }
+func (e *Ident) exprNode()           {}
 
 // SelfExpr represents the self keyword.
 type SelfExpr struct {
 	ExprPos lexer.Position
 }
 
-func (e *SelfExpr) nodeType() string      { return "SelfExpr" }
-func (e *SelfExpr) Pos() lexer.Position    { return e.ExprPos }
-func (e *SelfExpr) exprNode()              {}
+func (e *SelfExpr) nodeType() string    { return "SelfExpr" }
+func (e *SelfExpr) Pos() lexer.Position { return e.ExprPos }
+func (e *SelfExpr) exprNode()           {}
 
 // UnaryExpr represents a prefix unary operation like !x or -x.
 type UnaryExpr struct {
@@ -329,9 +329,9 @@ type UnaryExpr struct {
 	ExprPos lexer.Position
 }
 
-func (e *UnaryExpr) nodeType() string      { return "UnaryExpr" }
-func (e *UnaryExpr) Pos() lexer.Position    { return e.ExprPos }
-func (e *UnaryExpr) exprNode()              {}
+func (e *UnaryExpr) nodeType() string    { return "UnaryExpr" }
+func (e *UnaryExpr) Pos() lexer.Position { return e.ExprPos }
+func (e *UnaryExpr) exprNode()           {}
 
 // BinaryExpr represents a binary operation like a + b.
 type BinaryExpr struct {
@@ -341,9 +341,9 @@ type BinaryExpr struct {
 	ExprPos lexer.Position
 }
 
-func (e *BinaryExpr) nodeType() string      { return "BinaryExpr" }
-func (e *BinaryExpr) Pos() lexer.Position    { return e.ExprPos }
-func (e *BinaryExpr) exprNode()              {}
+func (e *BinaryExpr) nodeType() string    { return "BinaryExpr" }
+func (e *BinaryExpr) Pos() lexer.Position { return e.ExprPos }
+func (e *BinaryExpr) exprNode()           {}
 
 // MessageSend represents a message send: receiver.selector(args).
 type MessageSend struct {
@@ -354,9 +354,9 @@ type MessageSend struct {
 	ExprPos  lexer.Position
 }
 
-func (e *MessageSend) nodeType() string      { return "MessageSend" }
-func (e *MessageSend) Pos() lexer.Position    { return e.ExprPos }
-func (e *MessageSend) exprNode()              {}
+func (e *MessageSend) nodeType() string    { return "MessageSend" }
+func (e *MessageSend) Pos() lexer.Position { return e.ExprPos }
+func (e *MessageSend) exprNode()           {}
 
 // BlockLit represents a block literal { |params| body }.
 type BlockLit struct {
@@ -365,9 +365,9 @@ type BlockLit struct {
 	ExprPos lexer.Position
 }
 
-func (e *BlockLit) nodeType() string      { return "BlockLit" }
-func (e *BlockLit) Pos() lexer.Position    { return e.ExprPos }
-func (e *BlockLit) exprNode()              {}
+func (e *BlockLit) nodeType() string    { return "BlockLit" }
+func (e *BlockLit) Pos() lexer.Position { return e.ExprPos }
+func (e *BlockLit) exprNode()           {}
 
 // ArrayLit represents [a, b, c].
 type ArrayLit struct {
@@ -375,9 +375,9 @@ type ArrayLit struct {
 	ExprPos  lexer.Position
 }
 
-func (e *ArrayLit) nodeType() string      { return "ArrayLit" }
-func (e *ArrayLit) Pos() lexer.Position    { return e.ExprPos }
-func (e *ArrayLit) exprNode()              {}
+func (e *ArrayLit) nodeType() string    { return "ArrayLit" }
+func (e *ArrayLit) Pos() lexer.Position { return e.ExprPos }
+func (e *ArrayLit) exprNode()           {}
 
 // DictEntry represents a key-value pair in a dictionary literal.
 type DictEntry struct {
@@ -391,9 +391,9 @@ type DictLit struct {
 	ExprPos lexer.Position
 }
 
-func (e *DictLit) nodeType() string      { return "DictLit" }
-func (e *DictLit) Pos() lexer.Position    { return e.ExprPos }
-func (e *DictLit) exprNode()              {}
+func (e *DictLit) nodeType() string    { return "DictLit" }
+func (e *DictLit) Pos() lexer.Position { return e.ExprPos }
+func (e *DictLit) exprNode()           {}
 
 // RangeLit represents start..end.
 type RangeLit struct {
@@ -402,29 +402,40 @@ type RangeLit struct {
 	ExprPos lexer.Position
 }
 
-func (e *RangeLit) nodeType() string      { return "RangeLit" }
-func (e *RangeLit) Pos() lexer.Position    { return e.ExprPos }
-func (e *RangeLit) exprNode()              {}
+func (e *RangeLit) nodeType() string    { return "RangeLit" }
+func (e *RangeLit) Pos() lexer.Position { return e.ExprPos }
+func (e *RangeLit) exprNode()           {}
 
 // MatchExpr represents a match expression.
 type MatchExpr struct {
-	Subject Expr
-	Cases   []MatchCase
+	Subject  Expr
+	Cases    []MatchCase
 	ElseBody []Stmt
-	ExprPos lexer.Position
+	ExprPos  lexer.Position
 }
 
-func (e *MatchExpr) nodeType() string      { return "MatchExpr" }
-func (e *MatchExpr) Pos() lexer.Position    { return e.ExprPos }
-func (e *MatchExpr) exprNode()              {}
+func (e *MatchExpr) nodeType() string    { return "MatchExpr" }
+func (e *MatchExpr) Pos() lexer.Position { return e.ExprPos }
+func (e *MatchExpr) exprNode()           {}
 
 // MatchCase represents a single case in a match expression.
 type MatchCase struct {
-	Pattern Expr   // the pattern expression
-	Binding string // optional "let name: Type" binding name
+	Pattern     Expr   // the pattern expression
+	Binding     string // optional "let name: Type" binding name
 	BindingType string // optional type in the binding
-	Body    []Stmt
+	Body        []Stmt
 }
+
+// InterpolatedString represents a string with embedded expressions: "Hello, #{name}!".
+// Parts alternate between StringLit segments and interpolated expressions.
+type InterpolatedString struct {
+	Parts   []Expr
+	ExprPos lexer.Position
+}
+
+func (e *InterpolatedString) nodeType() string    { return "InterpolatedString" }
+func (e *InterpolatedString) Pos() lexer.Position { return e.ExprPos }
+func (e *InterpolatedString) exprNode()           {}
 
 // ParenExpr represents a parenthesized expression.
 type ParenExpr struct {
@@ -432,6 +443,6 @@ type ParenExpr struct {
 	ExprPos lexer.Position
 }
 
-func (e *ParenExpr) nodeType() string      { return "ParenExpr" }
-func (e *ParenExpr) Pos() lexer.Position    { return e.ExprPos }
-func (e *ParenExpr) exprNode()              {}
+func (e *ParenExpr) nodeType() string    { return "ParenExpr" }
+func (e *ParenExpr) Pos() lexer.Position { return e.ExprPos }
+func (e *ParenExpr) exprNode()           {}

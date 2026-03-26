@@ -1638,3 +1638,87 @@ func TestParseFreestandingEmptyCallThenMore(t *testing.T) {
 		t.Fatalf("stmt[1]: expected *ReturnStmt, got %T", m.Body[1])
 	}
 }
+
+// ---------------------------------------------------------------------------
+// String interpolation
+// ---------------------------------------------------------------------------
+
+func TestParseInterpolatedString(t *testing.T) {
+	prog := mustParse(t, `let x = "Hello, #{name}!"`)
+	decl := prog.Decls[0].(*LetDecl)
+	interp, ok := decl.Value.(*InterpolatedString)
+	if !ok {
+		t.Fatalf("expected *InterpolatedString, got %T", decl.Value)
+	}
+	if len(interp.Parts) != 3 {
+		t.Fatalf("expected 3 parts, got %d", len(interp.Parts))
+	}
+	// Part 0: StringLit "Hello, "
+	sl0 := interp.Parts[0].(*StringLit)
+	if sl0.Value != "Hello, " {
+		t.Errorf("part[0]: got %q, want %q", sl0.Value, "Hello, ")
+	}
+	// Part 1: Ident "name"
+	id := interp.Parts[1].(*Ident)
+	if id.Name != "name" {
+		t.Errorf("part[1]: got %q, want %q", id.Name, "name")
+	}
+	// Part 2: StringLit "!"
+	sl2 := interp.Parts[2].(*StringLit)
+	if sl2.Value != "!" {
+		t.Errorf("part[2]: got %q, want %q", sl2.Value, "!")
+	}
+}
+
+func TestParseInterpolatedStringMultiple(t *testing.T) {
+	prog := mustParse(t, `let x = "#{a} and #{b}"`)
+	decl := prog.Decls[0].(*LetDecl)
+	interp, ok := decl.Value.(*InterpolatedString)
+	if !ok {
+		t.Fatalf("expected *InterpolatedString, got %T", decl.Value)
+	}
+	// Parts: StringLit(""), Ident(a), StringLit(" and "), Ident(b), StringLit("")
+	if len(interp.Parts) != 5 {
+		t.Fatalf("expected 5 parts, got %d", len(interp.Parts))
+	}
+}
+
+func TestParseInterpolatedStringWithExpr(t *testing.T) {
+	prog := mustParse(t, `let x = "sum: #{1 + 2}"`)
+	decl := prog.Decls[0].(*LetDecl)
+	interp, ok := decl.Value.(*InterpolatedString)
+	if !ok {
+		t.Fatalf("expected *InterpolatedString, got %T", decl.Value)
+	}
+	if len(interp.Parts) != 3 {
+		t.Fatalf("expected 3 parts, got %d", len(interp.Parts))
+	}
+	// Part 1 should be a BinaryExpr
+	if _, ok := interp.Parts[1].(*BinaryExpr); !ok {
+		t.Errorf("part[1]: expected *BinaryExpr, got %T", interp.Parts[1])
+	}
+}
+
+func TestParsePlainStringUnchanged(t *testing.T) {
+	prog := mustParse(t, `let x = "plain"`)
+	decl := prog.Decls[0].(*LetDecl)
+	sl, ok := decl.Value.(*StringLit)
+	if !ok {
+		t.Fatalf("expected *StringLit for plain string, got %T", decl.Value)
+	}
+	if sl.Value != "plain" {
+		t.Errorf("got %q, want %q", sl.Value, "plain")
+	}
+}
+
+func TestParseEscapedHashInString(t *testing.T) {
+	prog := mustParse(t, `let x = "\#{escaped}"`)
+	decl := prog.Decls[0].(*LetDecl)
+	sl, ok := decl.Value.(*StringLit)
+	if !ok {
+		t.Fatalf("expected *StringLit for escaped hash, got %T", decl.Value)
+	}
+	if sl.Value != "#{escaped}" {
+		t.Errorf("got %q, want %q", sl.Value, "#{escaped}")
+	}
+}

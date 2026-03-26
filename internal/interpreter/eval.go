@@ -2,6 +2,7 @@ package interpreter
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/damonswayn/newtalk/internal/parser"
 	"github.com/damonswayn/newtalk/internal/runtime"
@@ -18,6 +19,28 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 
 	case *parser.StringLit:
 		return runtime.NewString(node.Value), nil
+
+	case *parser.InterpolatedString:
+		var sb strings.Builder
+		for _, part := range node.Parts {
+			val, err := interp.eval(part, env)
+			if err != nil {
+				return nil, err
+			}
+			if s, ok := val.(*runtime.NtString); ok {
+				sb.WriteString(s.Value)
+			} else {
+				strVal, sendErr := val.Send("toString", nil)
+				if sendErr == nil {
+					if s, ok := strVal.(*runtime.NtString); ok {
+						sb.WriteString(s.Value)
+						continue
+					}
+				}
+				sb.WriteString(val.String())
+			}
+		}
+		return runtime.NewString(sb.String()), nil
 
 	case *parser.BoolLit:
 		return runtime.NewBool(node.Value), nil
