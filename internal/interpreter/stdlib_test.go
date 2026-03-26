@@ -23,10 +23,11 @@ func TestStdlibLoadsWithoutPanic(t *testing.T) {
 
 func TestStdlibArrayMethodsRegistered(t *testing.T) {
 	New(io.Discard, strings.NewReader(""))
-	expected := []string{"map", "filter", "reduce", "first", "last", "isEmpty"}
+	expected := []string{"map", "filter", "reduce", "first", "last", "isEmpty",
+		"flatMap", "contains", "indexOf", "toArray", "reverse", "zip", "iterator"}
 	for _, sel := range expected {
 		if _, ok := runtime.ArrayClass.Lookup(sel); !ok {
-			t.Errorf("ArrayClass missing stdlib method %q", sel)
+			t.Errorf("ArrayClass missing method %q", sel)
 		}
 	}
 }
@@ -59,19 +60,19 @@ func TestStdlibFloatMethodsRegistered(t *testing.T) {
 func TestStdlibMethodsEndToEnd(t *testing.T) {
 	t.Run("Array.map", func(t *testing.T) {
 		assertInt(t, evalProgram(t, `
-			let _r = [1, 2, 3].map({ |x| x * 10 }).at(1)
+			let _r = [1, 2, 3].map((x) => x * 10).at(1)
 		`), 20)
 	})
 
 	t.Run("Array.filter", func(t *testing.T) {
 		assertInt(t, evalProgram(t, `
-			let _r = [1, 2, 3, 4].filter({ |x| x > 2 }).length
+			let _r = [1, 2, 3, 4].filter((x) => x > 2).length
 		`), 2)
 	})
 
 	t.Run("Array.reduce", func(t *testing.T) {
 		assertInt(t, evalProgram(t, `
-			let _r = [1, 2, 3].reduce(0, { |acc, x| acc + x })
+			let _r = [1, 2, 3].reduce(0, (acc, x) => acc + x)
 		`), 6)
 	})
 
@@ -168,9 +169,9 @@ func TestStdlibChainedOperations(t *testing.T) {
 	// Chain map → filter → reduce, all served from stdlib.nt
 	assertInt(t, evalProgram(t, `
 		let _r = [1, 2, 3, 4, 5]
-			.map({ |x| x * 2 })
-			.filter({ |x| x > 4 })
-			.reduce(0, { |acc, x| acc + x })
+			.map((x) => x * 2)
+			.filter((x) => x > 4)
+			.reduce(0, (acc, x) => acc + x)
 	`), 24) // [2,4,6,8,10] → [6,8,10] → 24
 }
 

@@ -1,74 +1,121 @@
 // Newtalk Standard Library
-// Loaded at interpreter startup. Adds methods to built-in classes.
+// Loaded at interpreter startup. Defines traits and adds methods to built-in classes.
 
-class Array {
+trait Iterable {
+    require func iterator
+
     func map(fn) {
         var result = []
-        for (item in self) {
-            result = result.push(fn.call(item))
+        let iter = self.iterator
+        var item = iter.next
+        while (item != nil) {
+            result.push(fn.call(item))
+            item = iter.next
         }
         return result
     }
 
     func filter(fn) {
         var result = []
-        for (item in self) {
-            if (fn.call(item)) {
-                result = result.push(item)
-            }
+        let iter = self.iterator
+        var item = iter.next
+        while (item != nil) {
+            if (fn.call(item)) { result.push(item) }
+            item = iter.next
         }
         return result
     }
 
     func reduce(initial, fn) {
         var acc = initial
-        for (item in self) {
+        let iter = self.iterator
+        var item = iter.next
+        while (item != nil) {
             acc = fn.call(acc, item)
+            item = iter.next
         }
         return acc
     }
 
-    func first {
-        if (self.isEmpty) { return nil }
-        return self.at(0)
-    }
-
-    func last {
-        if (self.isEmpty) { return nil }
-        return self.at(self.length - 1)
-    }
-
-    func isEmpty {
-        return self.length == 0
-    }
-
     func flatMap(fn) {
         var result = []
-        for (item in self) {
+        let iter = self.iterator
+        var item = iter.next
+        while (item != nil) {
             let mapped = fn.call(item)
-            for (sub in mapped) {
+            let subIter = mapped.iterator
+            var sub = subIter.next
+            while (sub != nil) {
                 result.push(sub)
+                sub = subIter.next
             }
+            item = iter.next
         }
         return result
     }
 
+    func first {
+        let iter = self.iterator
+        return iter.next
+    }
+
+    func last {
+        let iter = self.iterator
+        var prev = nil
+        var item = iter.next
+        while (item != nil) {
+            prev = item
+            item = iter.next
+        }
+        return prev
+    }
+
+    func isEmpty {
+        let iter = self.iterator
+        return iter.next == nil
+    }
+
     func contains(value) {
-        for (item in self) {
+        let iter = self.iterator
+        var item = iter.next
+        while (item != nil) {
             if (item == value) { return true }
+            item = iter.next
         }
         return false
     }
 
     func indexOf(value) {
+        let iter = self.iterator
         var i = 0
-        for (item in self) {
+        var item = iter.next
+        while (item != nil) {
             if (item == value) { return i }
             i = i + 1
+            item = iter.next
         }
         return -1
     }
 
+    func toArray {
+        var result = []
+        let iter = self.iterator
+        var item = iter.next
+        while (item != nil) {
+            result.push(item)
+            item = iter.next
+        }
+        return result
+    }
+}
+
+trait ArrayAccess {
+    require func at(index)
+    require func length
+}
+
+// Array reopening: mix in Iterable, keep Array-specific methods
+class Array : Iterable {
     func reverse {
         var result = []
         var i = self.length - 1

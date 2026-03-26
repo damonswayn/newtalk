@@ -2194,3 +2194,98 @@ func TestSubscriptAssignDictNewKey(t *testing.T) {
 	`
 	assertInt(t, evalProgram(t, input), 42)
 }
+
+func TestIterableTraitOnCustomClass(t *testing.T) {
+	t.Run("custom_map", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+			class MyRange {
+				let n: Number
+				class func new(n) { return self.alloc().init(n) }
+				func init(n) {
+					self.n = n
+					return self
+				}
+				func iterator { return MyRangeIter.new(self.n) }
+			}
+			class MyRangeIter {
+				var i
+				var max
+				class func new(n) { return self.alloc().init(n) }
+				func init(n) {
+					self.i = 0
+					self.max = n
+					return self
+				}
+				func next {
+					if (self.i >= self.max) { return nil }
+					self.i = self.i + 1
+					return self.i
+				}
+			}
+			class MyRange : Iterable {}
+			let _r = MyRange.new(3).map((x) => x * 10).at(1)
+		`), 20)
+	})
+
+	t.Run("custom_filter", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+			class MyRange {
+				let n: Number
+				class func new(n) { return self.alloc().init(n) }
+				func init(n) {
+					self.n = n
+					return self
+				}
+				func iterator { return MyRangeIter.new(self.n) }
+			}
+			class MyRangeIter {
+				var i
+				var max
+				class func new(n) { return self.alloc().init(n) }
+				func init(n) {
+					self.i = 0
+					self.max = n
+					return self
+				}
+				func next {
+					if (self.i >= self.max) { return nil }
+					self.i = self.i + 1
+					return self.i
+				}
+			}
+			class MyRange : Iterable {}
+			let _r = MyRange.new(5).filter((x) => x > 3).length
+		`), 2)
+	})
+
+	t.Run("custom_reduce", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+			class MyRange {
+				let n: Number
+				class func new(n) { return self.alloc().init(n) }
+				func init(n) {
+					self.n = n
+					return self
+				}
+				func iterator { return MyRangeIter.new(self.n) }
+			}
+			class MyRangeIter {
+				var i
+				var max
+				class func new(n) { return self.alloc().init(n) }
+				func init(n) {
+					self.i = 0
+					self.max = n
+					return self
+				}
+				func next {
+					if (self.i >= self.max) { return nil }
+					self.i = self.i + 1
+					return self.i
+				}
+			}
+			class MyRange : Iterable {}
+			let _r = MyRange.new(4).reduce(0, (acc, x) => acc + x)
+		`), 10)
+	})
+}
