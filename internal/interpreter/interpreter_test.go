@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -558,15 +560,15 @@ func TestEvalFreestandingCall(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestEvalBlockCall(t *testing.T) {
-	assertInt(t, evalProgram(t, "let d = { |x| x * 2 }\nlet _r = d.call(5)"), 10)
+	assertInt(t, evalProgram(t, "let d = (x) => x * 2\nlet _r = d.call(5)"), 10)
 }
 
 func TestEvalBlockClosure(t *testing.T) {
-	assertInt(t, evalProgram(t, "let n = 10\nlet add = { |x| x + n }\nlet _r = add.call(5)"), 15)
+	assertInt(t, evalProgram(t, "let n = 10\nlet add = (x) => x + n\nlet _r = add.call(5)"), 15)
 }
 
 func TestEvalBlockReturn(t *testing.T) {
-	assertInt(t, evalProgram(t, "let f = { |x| if (x > 0) { return x } else { return 0 } }\nlet _r = f.call(5)"), 5)
+	assertInt(t, evalProgram(t, "let f = (x) => { if (x > 0) { return x } else { return 0 } }\nlet _r = f.call(5)"), 5)
 }
 
 // ---------------------------------------------------------------------------
@@ -631,7 +633,7 @@ func TestEvalArrayAtIndex0(t *testing.T) {
 
 func TestEvalBlockMissingArgs(t *testing.T) {
 	// Block called with fewer args than params — missing params should be nil.
-	assertNil(t, evalProgram(t, "let f = { |a, b| b }\nlet _r = f.call(1)"))
+	assertNil(t, evalProgram(t, "let f = (a, b) => b\nlet _r = f.call(1)"))
 }
 
 func TestEvalMethodMissingArgs(t *testing.T) {
@@ -1088,8 +1090,8 @@ func TestEvalEmptyFuncBody(t *testing.T) {
 
 func TestEvalNestedBlocks(t *testing.T) {
 	assertInt(t, evalProgram(t, `
-		let outer = { |x|
-			let inner = { |y| x + y }
+		let outer = (x) => {
+			let inner = (y) => x + y
 			inner.call(10)
 		}
 		let _r = outer.call(5)
@@ -1229,15 +1231,15 @@ func TestEvalStringToUpper(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestEvalArrayMap(t *testing.T) {
-	assertInt(t, evalProgram(t, "let _r = [1, 2, 3].map({ |x| x * 2 }).at(1)"), 4)
+	assertInt(t, evalProgram(t, "let _r = [1, 2, 3].map((x) => x * 2).at(1)"), 4)
 }
 
 func TestEvalArrayFilter(t *testing.T) {
-	assertInt(t, evalProgram(t, "let _r = [1, 2, 3, 4].filter({ |x| x % 2 == 0 }).length"), 2)
+	assertInt(t, evalProgram(t, "let _r = [1, 2, 3, 4].filter((x) => x % 2 == 0).length"), 2)
 }
 
 func TestEvalArrayReduce(t *testing.T) {
-	assertInt(t, evalProgram(t, "let _r = [1, 2, 3, 4].reduce(0, { |acc, x| acc + x })"), 10)
+	assertInt(t, evalProgram(t, "let _r = [1, 2, 3, 4].reduce(0, (acc, x) => acc + x)"), 10)
 }
 
 func TestEvalArrayFirst(t *testing.T) {
@@ -1590,13 +1592,13 @@ func TestNestedTryCatch(t *testing.T) {
 func TestStdlibExpandedArrayMethods(t *testing.T) {
 	t.Run("Array.flatMap", func(t *testing.T) {
 		assertInt(t, evalProgram(t, `
-            let _r = [1, 2, 3].flatMap({ |x| [x, x * 10] }).length
+            let _r = [1, 2, 3].flatMap((x) => [x, x * 10]).length
         `), 6)
 	})
 
 	t.Run("Array.flatMap_values", func(t *testing.T) {
 		assertInt(t, evalProgram(t, `
-            let _r = [1, 2].flatMap({ |x| [x, x * 10] }).at(2)
+            let _r = [1, 2].flatMap((x) => [x, x * 10]).at(2)
         `), 2)
 	})
 
@@ -1657,7 +1659,7 @@ func TestStdlibExpandedArrayMethods(t *testing.T) {
 
 	t.Run("Array.sort_custom", func(t *testing.T) {
 		assertInt(t, evalProgram(t, `
-            let _r = [1, 3, 2].sort({ |a, b| a > b }).at(0)
+            let _r = [1, 3, 2].sort((a, b) => a > b).at(0)
         `), 3)
 	})
 }
@@ -1831,4 +1833,161 @@ func TestActorFireAndForget(t *testing.T) {
 		a.add(20)
 		let _r = await a.get()
 	`), 30)
+}
+
+// ---------------------------------------------------------------------------
+// require tests
+// ---------------------------------------------------------------------------
+
+func writeFile(t *testing.T, dir, name, content string) {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	os.MkdirAll(filepath.Dir(path), 0755)
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		t.Fatalf("failed to write %s: %v", name, err)
+	}
+}
+
+func evalFile(t *testing.T, dir, name string) runtime.Object {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("failed to read %s: %v", name, err)
+	}
+	tokens, err := lexer.Tokenize(string(source))
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		t.Fatalf("parser error: %v", err)
+	}
+	interp := New(io.Discard, strings.NewReader(""))
+	interp.SetBaseDir(dir)
+	if err := interp.Run(prog); err != nil {
+		t.Fatalf("runtime error: %v", err)
+	}
+	val, err := interp.Globals().Get("_r")
+	if err != nil {
+		t.Fatalf("_r not defined: %v", err)
+	}
+	return val
+}
+
+func TestRequireBasic(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "utils.nt", `let PI = 3`)
+	writeFile(t, dir, "main.nt", `
+require "utils.nt"
+let _r = PI
+`)
+	assertInt(t, evalFile(t, dir, "main.nt"), 3)
+}
+
+func TestRequireNested(t *testing.T) {
+	dir := t.TempDir()
+	// helpers.nt lives in lib/ and defines a value.
+	writeFile(t, dir, "lib/helpers.nt", `let ANSWER = 42`)
+	// lib/utils.nt requires helpers.nt relative to itself.
+	writeFile(t, dir, "lib/utils.nt", `
+require "helpers.nt"
+`)
+	// main.nt requires lib/utils.nt; ANSWER must be visible after transitive load.
+	writeFile(t, dir, "main.nt", `
+require "lib/utils.nt"
+let _r = ANSWER
+`)
+	assertInt(t, evalFile(t, dir, "main.nt"), 42)
+}
+
+func TestRequireLoadOnce(t *testing.T) {
+	dir := t.TempDir()
+	// side_effect.nt defines a mutable counter and increments it.
+	writeFile(t, dir, "counter.nt", `
+var sideCount = 0
+sideCount = sideCount + 1
+`)
+	writeFile(t, dir, "main.nt", `
+require "counter.nt"
+require "counter.nt"
+let _r = sideCount
+`)
+	// Even though required twice, side effect runs only once.
+	assertInt(t, evalFile(t, dir, "main.nt"), 1)
+}
+
+func TestRequireCircular(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "a.nt", `
+var visitedA = 1
+require "b.nt"
+`)
+	writeFile(t, dir, "b.nt", `
+var visitedB = 1
+require "a.nt"
+`)
+	writeFile(t, dir, "main.nt", `
+require "a.nt"
+let _r = visitedA
+`)
+	// Must not loop infinitely; both files define their var exactly once.
+	assertInt(t, evalFile(t, dir, "main.nt"), 1)
+}
+
+func TestRequireFileNotFound(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "main.nt", `require "missing.nt"`)
+
+	path := filepath.Join(dir, "main.nt")
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("failed to read main.nt: %v", err)
+	}
+	tokens, err := lexer.Tokenize(string(source))
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		t.Fatalf("parser error: %v", err)
+	}
+	interp := New(io.Discard, strings.NewReader(""))
+	interp.SetBaseDir(dir)
+	runErr := interp.Run(prog)
+	if runErr == nil {
+		t.Fatal("expected error for missing file, got nil")
+	}
+	if !strings.Contains(runErr.Error(), "cannot read") {
+		t.Errorf("expected 'cannot read' in error, got: %v", runErr)
+	}
+}
+
+func TestRequireErrorInFile(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "bad.nt", `let x = undefinedVar`)
+	writeFile(t, dir, "main.nt", `require "bad.nt"`)
+
+	path := filepath.Join(dir, "main.nt")
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("failed to read main.nt: %v", err)
+	}
+	tokens, err := lexer.Tokenize(string(source))
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		t.Fatalf("parser error: %v", err)
+	}
+	interp := New(io.Discard, strings.NewReader(""))
+	interp.SetBaseDir(dir)
+	runErr := interp.Run(prog)
+	if runErr == nil {
+		t.Fatal("expected error from bad.nt, got nil")
+	}
+	if !strings.Contains(runErr.Error(), "bad.nt") {
+		t.Errorf("expected 'bad.nt' in error message, got: %v", runErr)
+	}
 }

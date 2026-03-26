@@ -2,8 +2,11 @@ package interpreter
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/damonswayn/newtalk/internal/lexer"
 	"github.com/damonswayn/newtalk/internal/parser"
 	"github.com/damonswayn/newtalk/internal/runtime"
 )
@@ -122,6 +125,9 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 		}
 		env.Define(segments[len(segments)-1], current, false)
 		return nil
+
+	case *parser.RequireDecl:
+		return interp.execRequireDecl(node)
 
 	case *parser.ActorDecl:
 		return interp.execActorDecl(node, env)
@@ -631,4 +637,52 @@ func (interp *Interpreter) spawnActor(
 	}
 
 	return ref, nil
+}
+
+// execRequireDecl loads and executes a file at the given path (relative to the
+// current file's directory), guarding against duplicate loads.
+func (interp *Interpreter) execRequireDecl(node *parser.RequireDecl) error {
+	baseDir := "."
+	if len(interp.fileStack) > 0 {
+		baseDir = interp.fileStack[len(interp.fileStack)-1]
+	}
+	resolved := filepath.Join(baseDir, node.Path)
+	absPath, err := filepath.Abs(resolved)
+	if err != nil {
+		return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("cannot resolve path %q: %v", node.Path, err)}
+	}
+
+	if interp.loaded[absPath] {
+		return nil
+	}
+	interp.loaded[absPath] = true
+
+	source, err := os.ReadFile(absPath)
+	if err != nil {
+		return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("cannot read %q: %v", node.Path, err)}
+	}
+
+	tokens, err := lexer.Tokenize(string(source))
+	if err != nil {
+		return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("%s: %v", node.Path, err)}
+	}
+
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("%s: %v", node.Path, err)}
+	}
+
+	interp.fileStack = append(interp.fileStack, filepath.Dir(absPath))
+	defer func() {
+		interp.fileStack = interp.fileStack[:len(interp.fileStack)-1]
+	}()
+
+	if runErr := interp.Run(prog); runErr != nil {
+		if re, ok := runErr.(*RuntimeError); ok {
+			re.Message = fmt.Sprintf("%s: %s", node.Path, re.Message)
+			return re
+		}
+		return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("%s: %v", node.Path, runErr)}
+	}
+	return nil
 }

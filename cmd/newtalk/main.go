@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/damonswayn/newtalk/internal/interpreter"
 	"github.com/damonswayn/newtalk/internal/lexer"
@@ -15,7 +16,13 @@ func main() {
 		return
 	}
 
-	source, err := os.ReadFile(os.Args[1])
+	absPath, err := filepath.Abs(os.Args[1])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error resolving path: %v\n", err)
+		os.Exit(1)
+	}
+
+	source, err := os.ReadFile(absPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error reading file: %v\n", err)
 		os.Exit(1)
@@ -34,6 +41,7 @@ func main() {
 	}
 
 	interp := interpreter.New(os.Stdout, os.Stdin)
+	interp.SetBaseDir(filepath.Dir(absPath))
 	if err := interp.Run(prog); err != nil {
 		fmt.Fprintf(os.Stderr, "runtime error: %v\n", err)
 		os.Exit(1)

@@ -14,6 +14,8 @@ import (
 func runREPL() {
 	reader := bufio.NewReader(os.Stdin)
 	interp := interpreter.New(os.Stdout, reader)
+	cwd, _ := os.Getwd()
+	interp.SetBaseDir(cwd)
 	fmt.Println("Newtalk REPL (type :quit to exit)")
 
 	for {
