@@ -1392,3 +1392,60 @@ func TestFloatFallbackStillErrorsForUnknown(t *testing.T) {
 		t.Errorf("expected 'does not understand' in error, got: %v", err)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// NtString.<
+// ---------------------------------------------------------------------------
+
+func TestStringLessThan(t *testing.T) {
+	tests := []struct {
+		name  string
+		left  string
+		right string
+		want  bool
+	}{
+		{"a less than b", "a", "b", true},
+		{"b not less than a", "b", "a", false},
+		{"equal strings", "abc", "abc", false},
+		{"empty less than non-empty", "", "a", true},
+		{"non-empty not less than empty", "a", "", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			left := NewString(tt.left)
+			right := NewString(tt.right)
+
+			result, err := left.Send("<", []Object{right})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			b, ok := result.(*NtBool)
+			if !ok {
+				t.Fatalf("expected *NtBool, got %T", result)
+			}
+			if b.Value != tt.want {
+				t.Errorf("%q < %q: expected %v, got %v", tt.left, tt.right, tt.want, b.Value)
+			}
+		})
+	}
+}
+
+func TestStringLessThanWrongArity(t *testing.T) {
+	s := NewString("hello")
+
+	_, err := s.Send("<", nil)
+	if err == nil {
+		t.Fatal("expected error for < with 0 args")
+	}
+}
+
+func TestStringLessThanWrongType(t *testing.T) {
+	s := NewString("hello")
+
+	_, err := s.Send("<", []Object{NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for < with non-string arg")
+	}
+}

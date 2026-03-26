@@ -636,3 +636,322 @@ func TestRangeToString(t *testing.T) {
 		t.Errorf("expected \"1..5\", got %q", s.Value)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// NtDict new methods
+// ---------------------------------------------------------------------------
+
+func TestDictKeys(t *testing.T) {
+	d := NewDict([]NtDictEntry{
+		{Key: NewString("a"), Value: NewInteger(1)},
+		{Key: NewString("b"), Value: NewInteger(2)},
+	})
+
+	result, err := d.Send("keys", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	arr, ok := result.(*NtArray)
+	if !ok {
+		t.Fatalf("expected *NtArray, got %T", result)
+	}
+	if len(arr.Elements) != 2 {
+		t.Errorf("expected 2 keys, got %d", len(arr.Elements))
+	}
+}
+
+func TestDictValues(t *testing.T) {
+	d := NewDict([]NtDictEntry{
+		{Key: NewString("a"), Value: NewInteger(10)},
+		{Key: NewString("b"), Value: NewInteger(20)},
+	})
+
+	result, err := d.Send("values", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	arr, ok := result.(*NtArray)
+	if !ok {
+		t.Fatalf("expected *NtArray, got %T", result)
+	}
+	if len(arr.Elements) != 2 {
+		t.Errorf("expected 2 values, got %d", len(arr.Elements))
+	}
+}
+
+func TestDictContainsKey(t *testing.T) {
+	d := NewDict([]NtDictEntry{
+		{Key: NewString("x"), Value: NewInteger(1)},
+	})
+
+	present, err := d.Send("containsKey", []Object{NewString("x")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if present != NtTrue {
+		t.Errorf("expected true for present key, got %v", present)
+	}
+
+	absent, err := d.Send("containsKey", []Object{NewString("z")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if absent != NtFalse {
+		t.Errorf("expected false for absent key, got %v", absent)
+	}
+}
+
+func TestDictContainsKeyWrongArity(t *testing.T) {
+	d := NewDict(nil)
+	_, err := d.Send("containsKey", nil)
+	if err == nil {
+		t.Fatal("expected error for containsKey with 0 args")
+	}
+}
+
+func TestDictMerge(t *testing.T) {
+	d1 := NewDict([]NtDictEntry{
+		{Key: NewString("a"), Value: NewInteger(1)},
+		{Key: NewString("b"), Value: NewInteger(2)},
+	})
+	d2 := NewDict([]NtDictEntry{
+		{Key: NewString("b"), Value: NewInteger(99)},
+		{Key: NewString("c"), Value: NewInteger(3)},
+	})
+
+	result, err := d1.Send("merge", []Object{d2})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	merged, ok := result.(*NtDict)
+	if !ok {
+		t.Fatalf("expected *NtDict, got %T", result)
+	}
+
+	// 3 distinct keys: a, b, c
+	if len(merged.Entries) != 3 {
+		t.Errorf("expected 3 entries, got %d", len(merged.Entries))
+	}
+
+	// d2's value should win on conflict for key "b"
+	bVal, err := merged.Send("at", []Object{NewString("b")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	intVal, ok := bVal.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger for key 'b', got %T", bVal)
+	}
+	if intVal.Value != 99 {
+		t.Errorf("expected b=99 after merge, got %d", intVal.Value)
+	}
+}
+
+func TestDictMergeWrongArity(t *testing.T) {
+	d := NewDict(nil)
+	_, err := d.Send("merge", nil)
+	if err == nil {
+		t.Fatal("expected error for merge with 0 args")
+	}
+}
+
+func TestDictMergeWrongType(t *testing.T) {
+	d := NewDict(nil)
+	_, err := d.Send("merge", []Object{NewString("not a dict")})
+	if err == nil {
+		t.Fatal("expected error for merge with non-dict arg")
+	}
+}
+
+func TestDictRemove(t *testing.T) {
+	d := NewDict([]NtDictEntry{
+		{Key: NewString("a"), Value: NewInteger(1)},
+		{Key: NewString("b"), Value: NewInteger(2)},
+	})
+
+	result, err := d.Send("remove", []Object{NewString("a")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	removed, ok := result.(*NtDict)
+	if !ok {
+		t.Fatalf("expected *NtDict, got %T", result)
+	}
+	if len(removed.Entries) != 1 {
+		t.Errorf("expected 1 entry after remove, got %d", len(removed.Entries))
+	}
+
+	// remaining key should be "b"
+	bVal, err := removed.Send("at", []Object{NewString("b")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	intVal, ok := bVal.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", bVal)
+	}
+	if intVal.Value != 2 {
+		t.Errorf("expected b=2, got %d", intVal.Value)
+	}
+}
+
+func TestDictRemoveMissingKey(t *testing.T) {
+	d := NewDict([]NtDictEntry{
+		{Key: NewString("a"), Value: NewInteger(1)},
+	})
+
+	result, err := d.Send("remove", []Object{NewString("z")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	removed, ok := result.(*NtDict)
+	if !ok {
+		t.Fatalf("expected *NtDict, got %T", result)
+	}
+	if len(removed.Entries) != 1 {
+		t.Errorf("expected 1 entry when removing missing key, got %d", len(removed.Entries))
+	}
+}
+
+func TestDictRemoveWrongArity(t *testing.T) {
+	d := NewDict(nil)
+	_, err := d.Send("remove", nil)
+	if err == nil {
+		t.Fatal("expected error for remove with 0 args")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// NtArray.sort
+// ---------------------------------------------------------------------------
+
+func TestArraySortNatural(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(3), NewInteger(1), NewInteger(2)})
+
+	result, err := arr.Send("sort", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	sorted, ok := result.(*NtArray)
+	if !ok {
+		t.Fatalf("expected *NtArray, got %T", result)
+	}
+	if len(sorted.Elements) != 3 {
+		t.Fatalf("expected 3 elements, got %d", len(sorted.Elements))
+	}
+
+	want := []int64{1, 2, 3}
+	for i, w := range want {
+		v, ok := sorted.Elements[i].(*NtInteger)
+		if !ok {
+			t.Fatalf("sorted[%d]: expected *NtInteger, got %T", i, sorted.Elements[i])
+		}
+		if v.Value != w {
+			t.Errorf("sorted[%d]: expected %d, got %d", i, w, v.Value)
+		}
+	}
+}
+
+func TestArraySortStrings(t *testing.T) {
+	arr := NewArray([]Object{NewString("c"), NewString("a"), NewString("b")})
+
+	result, err := arr.Send("sort", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	sorted, ok := result.(*NtArray)
+	if !ok {
+		t.Fatalf("expected *NtArray, got %T", result)
+	}
+	if len(sorted.Elements) != 3 {
+		t.Fatalf("expected 3 elements, got %d", len(sorted.Elements))
+	}
+
+	first, ok := sorted.Elements[0].(*NtString)
+	if !ok {
+		t.Fatalf("sorted[0]: expected *NtString, got %T", sorted.Elements[0])
+	}
+	if first.Value != "a" {
+		t.Errorf("sorted[0]: expected \"a\", got %q", first.Value)
+	}
+}
+
+func TestArraySortMixedTypeError(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(1), NewString("a"), NewInteger(2)})
+
+	_, err := arr.Send("sort", nil)
+	if err == nil {
+		t.Fatal("expected error when sorting mixed types, got nil")
+	}
+}
+
+func TestArraySortDoesNotMutateOriginal(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(3), NewInteger(1), NewInteger(2)})
+
+	_, err := arr.Send("sort", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// original should be unchanged
+	first, ok := arr.Elements[0].(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", arr.Elements[0])
+	}
+	if first.Value != 3 {
+		t.Errorf("original array was mutated: arr[0] = %d, want 3", first.Value)
+	}
+}
+
+func TestArraySortTooManyArgs(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(1)})
+
+	_, err := arr.Send("sort", []Object{NewInteger(1), NewInteger(2)})
+	if err == nil {
+		t.Fatal("expected error for sort with 2 args")
+	}
+}
+
+func TestArraySortCustomComparator(t *testing.T) {
+	// Sort descending using a block comparator
+	arr := NewArray([]Object{NewInteger(1), NewInteger(3), NewInteger(2)})
+
+	// Comparator block: (a, b) => b < a  (descending order)
+	blk := NewBlock(
+		[]string{"a", "b"},
+		func(args []Object, closureEnv *Env) (Object, error) {
+			a := args[0].(*NtInteger)
+			b := args[1].(*NtInteger)
+			return NewBool(b.Value < a.Value), nil
+		},
+		NewEnv(nil),
+	)
+
+	result, err := arr.Send("sort", []Object{blk})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	sorted, ok := result.(*NtArray)
+	if !ok {
+		t.Fatalf("expected *NtArray, got %T", result)
+	}
+
+	want := []int64{3, 2, 1}
+	for i, w := range want {
+		v, ok := sorted.Elements[i].(*NtInteger)
+		if !ok {
+			t.Fatalf("sorted[%d]: expected *NtInteger, got %T", i, sorted.Elements[i])
+		}
+		if v.Value != w {
+			t.Errorf("sorted[%d]: expected %d, got %d", i, w, v.Value)
+		}
+	}
+}

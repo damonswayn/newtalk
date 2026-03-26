@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -62,6 +63,52 @@ func (a *NtArray) Send(sel string, args []Object) (Object, error) {
 			}
 		}
 		return NtNilValue, nil
+
+	case "sort":
+		sorted := make([]Object, len(a.Elements))
+		copy(sorted, a.Elements)
+		var sortErr error
+		if len(args) == 0 {
+			sort.Slice(sorted, func(i, j int) bool {
+				if sortErr != nil {
+					return false
+				}
+				result, err := sorted[i].Send("<", []Object{sorted[j]})
+				if err != nil {
+					sortErr = err
+					return false
+				}
+				b, ok := result.(*NtBool)
+				if !ok {
+					sortErr = fmt.Errorf("NtArray \"sort\" comparator did not return bool")
+					return false
+				}
+				return b.Value
+			})
+		} else if len(args) == 1 {
+			sort.Slice(sorted, func(i, j int) bool {
+				if sortErr != nil {
+					return false
+				}
+				result, err := args[0].Send("call", []Object{sorted[i], sorted[j]})
+				if err != nil {
+					sortErr = err
+					return false
+				}
+				b, ok := result.(*NtBool)
+				if !ok {
+					sortErr = fmt.Errorf("NtArray \"sort\" comparator block must return a boolean")
+					return false
+				}
+				return b.Value
+			})
+		} else {
+			return nil, fmt.Errorf("NtArray \"sort\" expects 0 or 1 arguments, got %d", len(args))
+		}
+		if sortErr != nil {
+			return nil, sortErr
+		}
+		return NewArray(sorted), nil
 
 	case "toString":
 		return NewString(a.String()), nil
@@ -136,6 +183,81 @@ func (d *NtDict) Send(sel string, args []Object) (Object, error) {
 
 	case "length":
 		return NewInteger(int64(len(d.Entries))), nil
+
+	case "keys":
+		keys := make([]Object, len(d.Entries))
+		for i, e := range d.Entries {
+			keys[i] = e.Key
+		}
+		return NewArray(keys), nil
+
+	case "values":
+		values := make([]Object, len(d.Entries))
+		for i, e := range d.Entries {
+			values[i] = e.Value
+		}
+		return NewArray(values), nil
+
+	case "containsKey":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtDict \"containsKey\" expects exactly 1 argument, got %d", len(args))
+		}
+		for _, entry := range d.Entries {
+			eqResult, err := args[0].Send("==", []Object{entry.Key})
+			if err != nil {
+				return nil, err
+			}
+			if b, ok := eqResult.(*NtBool); ok && b.Value {
+				return NtTrue, nil
+			}
+		}
+		return NtFalse, nil
+
+	case "merge":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtDict \"merge\" expects exactly 1 argument, got %d", len(args))
+		}
+		other, ok := args[0].(*NtDict)
+		if !ok {
+			return nil, fmt.Errorf("NtDict \"merge\" expects *NtDict argument, got %T", args[0])
+		}
+		merged := make([]NtDictEntry, len(d.Entries))
+		copy(merged, d.Entries)
+		for _, oe := range other.Entries {
+			found := false
+			for i, me := range merged {
+				eqResult, err := oe.Key.Send("==", []Object{me.Key})
+				if err != nil {
+					return nil, err
+				}
+				if b, ok := eqResult.(*NtBool); ok && b.Value {
+					merged[i].Value = oe.Value
+					found = true
+					break
+				}
+			}
+			if !found {
+				merged = append(merged, oe)
+			}
+		}
+		return NewDict(merged), nil
+
+	case "remove":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtDict \"remove\" expects exactly 1 argument, got %d", len(args))
+		}
+		var result []NtDictEntry
+		for _, e := range d.Entries {
+			eqResult, err := args[0].Send("==", []Object{e.Key})
+			if err != nil {
+				return nil, err
+			}
+			if b, ok := eqResult.(*NtBool); ok && b.Value {
+				continue
+			}
+			result = append(result, e)
+		}
+		return NewDict(result), nil
 
 	case "toString":
 		return NewString(d.String()), nil

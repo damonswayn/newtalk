@@ -291,6 +291,16 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		}
 		return NewBool(n.Value != other.Value), nil
 
+	case "<":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtString \"<\" expects exactly 1 argument, got %d", len(args))
+		}
+		other, ok := args[0].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"<\" expects *NtString argument, got %T", args[0])
+		}
+		return NewBool(n.Value < other.Value), nil
+
 	case "split":
 		if len(args) != 1 {
 			return nil, fmt.Errorf("NtString \"split\" expects exactly 1 argument, got %d", len(args))
