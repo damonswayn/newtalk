@@ -1,0 +1,2 @@
+func shout(s) { return s.toUpper ++ "!" }
+func whisper(s) { return s.toLower ++ "..." }

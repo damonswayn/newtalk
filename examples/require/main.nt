@@ -1,0 +1,9 @@
+// Multi-file imports demonstration
+require "lib/math_utils.nt"
+require "lib/string_utils.nt"
+
+println("square(5) = #{square(5)}")
+println("cube(3) = #{cube(3)}")
+println("sum([1..5]) = #{sum([1, 2, 3, 4, 5])}")
+println(shout("hello"))
+println(whisper("GOODBYE"))

@@ -82,11 +82,22 @@ println(greet("World"))
 ### Blocks (Closures)
 
 ```newtalk
-let double = { |x| x * 2 }
+let double = (x) => x * 2
 println(double.call(21))  // 42
 
-let adder = { |a, b| a + b }
+let adder = (a, b) => a + b
 println(adder.call(3, 4))  // 7
+
+// Braced body for multiple statements
+let greet = (name) => {
+    let msg = "Hello, #{name}!"
+    println(msg)
+}
+greet.call("World")
+
+// Zero-arg blocks
+let thunk = () => { println("hi") }
+thunk.call()
 ```
 
 ### Control Flow
@@ -221,6 +232,19 @@ let c = Circle.new(5)
 println(c.area)
 ```
 
+### File Imports
+
+```newtalk
+// lib/math.nt
+func square(n) { return n * n }
+
+// main.nt
+require "lib/math.nt"
+println(square(5))  // 25
+```
+
+`require` loads a `.nt` file and evaluates it in the current scope. Paths are relative to the requiring file. Each file is loaded at most once.
+
 ### Error Handling
 
 ```newtalk
@@ -330,7 +354,7 @@ println(text.replaceRegex("@", " at "))       // Contact: alice at example.com
 | `reverse` | New array in reverse order |
 | `zip(other)` | Pair elements from two arrays |
 | `sort()` | Natural ordering (integers, floats, strings) |
-| `sort(block)` | Custom comparator: `{ \|a, b\| a > b }` |
+| `sort(block)` | Custom comparator: `(a, b) => a > b` |
 
 ### Dict
 
@@ -451,3 +475,4 @@ The `examples/` directory contains programs demonstrating each feature:
 | `filestream.nt` | File I/O, regex, timing |
 | `error_handling.nt` | try/catch/throw, interpolation, stdlib |
 | `actors.nt` | spawn, await, actor declarations |
+| `require/` | Multi-file imports with require |

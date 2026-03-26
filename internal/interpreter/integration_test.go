@@ -342,3 +342,25 @@ func TestRunModulesNt(t *testing.T) {
 func TestRunActorsNt(t *testing.T) {
 	runFile(t, "actors.nt")
 }
+
+func TestRunRequireNt(t *testing.T) {
+	root := projectRoot(t)
+	path := filepath.Join(root, "examples", "require", "main.nt")
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("failed to read main.nt: %v", err)
+	}
+	tokens, err := lexer.Tokenize(string(source))
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		t.Fatalf("parser error: %v", err)
+	}
+	interp := New(io.Discard, strings.NewReader(""))
+	interp.SetBaseDir(filepath.Dir(path))
+	if err := interp.Run(prog); err != nil {
+		t.Fatalf("runtime error: %v", err)
+	}
+}

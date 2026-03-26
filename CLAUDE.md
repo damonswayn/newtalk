@@ -51,7 +51,7 @@ go run ./cmd/newtalk/ examples/hello.nt
 - Classes with single inheritance and trait mixins
 - class func (metaclass methods) with inherited constructors
 - doesNotUnderstand fallback for dynamic dispatch
-- Blocks (closures) with lexical scoping
+- Blocks (closures) with arrow syntax: (x) => expr, (x) => { body }, { body }
 - Control flow: if/else, while, for-in, match
 - Short-circuit && and ||
 - Modules as namespace objects, import for bringing names into scope
@@ -71,12 +71,13 @@ go run ./cmd/newtalk/ examples/hello.nt
 - Dict: keys, values, merge, containsKey, remove
 - String: < comparison operator
 - Interactive REPL (no-args mode)
-- Concurrency: spawn { block } for async tasks returning futures
+- Concurrency: spawn { body } for async tasks returning futures
 - await expr to block on future resolution
 - Actor declarations with mailbox-based sequential message dispatch
 - Actor instance variables with initializers, init constructor
 - Error propagation through futures (await re-throws)
 - Thread-safe global environment (sync.RWMutex on Env)
+- File imports: require "path/to/file.nt" with relative path resolution and load-once semantics
 
 ## Conventions
 

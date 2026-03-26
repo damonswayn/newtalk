@@ -1,0 +1,3 @@
+func square(n) { return n * n }
+func cube(n) { return n * n * n }
+func sum(arr) { return arr.reduce(0, (acc, x) => acc + x) }
