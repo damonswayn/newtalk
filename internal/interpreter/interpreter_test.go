@@ -2086,3 +2086,68 @@ func TestForInNonIterable(t *testing.T) {
 		t.Errorf("expected error mentioning 'iterable', got: %v", err)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// reopenClass trait support
+// ---------------------------------------------------------------------------
+
+func TestReopenClassWithTrait(t *testing.T) {
+	input := `
+		trait Greetable {
+			func greet() {
+				return "hello"
+			}
+		}
+		class Person {
+			class func new(name) { return self.alloc().init(name) }
+			func init(name) {
+				self.name = name
+				return self
+			}
+		}
+		class Person : Greetable {}
+		let p = Person.new("Alice")
+		let _result = p.greet()
+	`
+	assertString(t, evalProgram(t, input), "hello")
+}
+
+func TestReopenClassWithTraitDoesNotOverwriteExisting(t *testing.T) {
+	input := `
+		trait Describable {
+			func describe() {
+				return "default"
+			}
+		}
+		class Widget {
+			class func new() { return self.alloc().init() }
+			func init() { return self }
+			func describe() {
+				return "widget"
+			}
+		}
+		class Widget : Describable {}
+		let w = Widget.new()
+		let _result = w.describe()
+	`
+	assertString(t, evalProgram(t, input), "widget")
+}
+
+func TestReopenClassWithTraitRequiredMethodMissing(t *testing.T) {
+	input := `
+		trait Printable {
+			require func toString()
+		}
+		class Empty {
+			class func new() { return self.alloc() }
+		}
+		class Empty : Printable {}
+	`
+	_, err := tryEvalProgram(input)
+	if err == nil {
+		t.Fatal("expected error for missing required method, got nil")
+	}
+	if !strings.Contains(err.Error(), "does not implement required method") {
+		t.Errorf("expected 'does not implement required method' in error, got: %v", err)
+	}
+}

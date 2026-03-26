@@ -303,6 +303,43 @@ func (interp *Interpreter) reopenClass(cls *runtime.NtClass, node *parser.ClassD
 			cls.Define(md.Selector, ntMethod)
 		}
 	}
+
+	// Apply traits from the reopening declaration.
+	allTraits := make([]string, 0)
+	if node.Superclass != "" {
+		superVal, err := env.Get(node.Superclass)
+		if err == nil {
+			if _, ok := superVal.(*runtime.NtTrait); ok {
+				allTraits = append(allTraits, node.Superclass)
+			}
+		}
+	}
+	allTraits = append(allTraits, node.Traits...)
+
+	for _, traitName := range allTraits {
+		traitVal, err := env.Get(traitName)
+		if err != nil {
+			return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("unknown trait %q", traitName)}
+		}
+		trait, ok := traitVal.(*runtime.NtTrait)
+		if !ok {
+			return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("%q is not a trait", traitName)}
+		}
+		for sel, method := range trait.ProvidedMethods {
+			if _, exists := cls.Methods[sel]; !exists {
+				cls.Define(sel, method)
+			}
+		}
+		for _, required := range trait.RequiredMethods {
+			if _, found := cls.Lookup(required); !found {
+				return &RuntimeError{
+					Pos:     node.Pos(),
+					Message: fmt.Sprintf("class %q does not implement required method %q from trait %q", node.Name, required, traitName),
+				}
+			}
+		}
+	}
+
 	return nil
 }
 
