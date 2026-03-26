@@ -373,6 +373,34 @@ println(text.findRegex("[a-z]+@[a-z.]+"))     // alice@example.com
 println(text.replaceRegex("@", " at "))       // Contact: alice at example.com
 ```
 
+### Persistent Workspace
+
+The REPL automatically saves your workspace when you exit and restores it on startup:
+
+```
+$ newtalk
+>> class Point {
+..     let x: Number
+..     let y: Number
+..     class func new(x, y) { return self.alloc().init(x, y) }
+..     func init(x, y) { self.x = x; self.y = y; return self }
+.. }
+>> let origin = Point.new(0, 0)
+>> :quit
+Saved image to ~/.newtalk/image.json
+```
+
+```
+$ newtalk
+Loaded image from ~/.newtalk/image.json
+>> origin
+(0, 0)
+```
+
+Commands: `:save [path]`, `:load [path]`, `:clear`. Flags: `--image path.json`, `--no-image`.
+
+Everything is serialized — classes, instances, closures, actor state, even pending actor messages. The image is a readable JSON file at `~/.newtalk/image.json`.
+
 ## Standard Library Reference
 
 ### Array

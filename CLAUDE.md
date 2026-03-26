@@ -83,6 +83,9 @@ go run ./cmd/newtalk/ examples/hello.nt
 - Subscript syntax: expr[i] desugars to at, expr[i] = val desugars to atPut
 - for-in works on any type responding to iterator/next
 - Class reopening supports trait application
+- Smalltalk-style image persistence: REPL auto-saves/loads interpreter state to ~/.newtalk/image.json
+- :save, :load, :clear REPL commands; --image and --no-image CLI flags
+- Serializes classes, traits, instances, closures (via AST printer), actors with state and mailbox
 
 ## Conventions
 
