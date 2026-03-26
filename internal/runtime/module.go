@@ -32,6 +32,9 @@ func (m *NtModule) Get(name string) (Object, bool) {
 // callable (*NtBuiltinFunc or *NtBlock), it invokes the member with
 // member.Send("call", args). Otherwise it returns the member as-is.
 func (m *NtModule) Send(sel string, args []Object) (Object, error) {
+	if sel == "toString" {
+		return NewString(m.String()), nil
+	}
 	val, ok := m.Members[sel]
 	if !ok {
 		return nil, fmt.Errorf("module %s has no member %q", m.Name, sel)

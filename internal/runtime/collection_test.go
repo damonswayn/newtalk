@@ -587,3 +587,52 @@ func TestArrayFallbackStillErrorsForUnknown(t *testing.T) {
 		t.Errorf("expected 'does not understand' in error, got: %v", err)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// toString for collection types
+// ---------------------------------------------------------------------------
+
+func TestArrayToString(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(1), NewInteger(2)})
+	result, err := arr.Send("toString", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	s, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if s.Value != "[1, 2]" {
+		t.Errorf("expected \"[1, 2]\", got %q", s.Value)
+	}
+}
+
+func TestDictToString(t *testing.T) {
+	d := NewDict([]NtDictEntry{{Key: NewString("x"), Value: NewInteger(10)}})
+	result, err := d.Send("toString", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	s, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if s.Value != "#{x: 10}" {
+		t.Errorf("expected \"#{x: 10}\", got %q", s.Value)
+	}
+}
+
+func TestRangeToString(t *testing.T) {
+	r := NewRange(1, 5)
+	result, err := r.Send("toString", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	s, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if s.Value != "1..5" {
+		t.Errorf("expected \"1..5\", got %q", s.Value)
+	}
+}

@@ -63,6 +63,9 @@ func (a *NtArray) Send(sel string, args []Object) (Object, error) {
 		}
 		return NtNilValue, nil
 
+	case "toString":
+		return NewString(a.String()), nil
+
 	default:
 		if ArrayClass != nil {
 			if m, ok := ArrayClass.Lookup(sel); ok {
@@ -134,6 +137,9 @@ func (d *NtDict) Send(sel string, args []Object) (Object, error) {
 	case "length":
 		return NewInteger(int64(len(d.Entries))), nil
 
+	case "toString":
+		return NewString(d.String()), nil
+
 	default:
 		return nil, fmt.Errorf("NtDict does not understand %q", sel)
 	}
@@ -191,6 +197,9 @@ func (r *NtRange) Send(sel string, args []Object) (Object, error) {
 			length = 0
 		}
 		return NewInteger(length), nil
+
+	case "toString":
+		return NewString(r.String()), nil
 
 	default:
 		return nil, fmt.Errorf("NtRange does not understand %q", sel)

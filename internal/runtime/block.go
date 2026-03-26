@@ -22,6 +22,9 @@ func (b *NtBlock) Send(sel string, args []Object) (Object, error) {
 	if sel == "call" {
 		return b.Fn(args, b.Closure)
 	}
+	if sel == "toString" {
+		return NewString(b.String()), nil
+	}
 	return nil, fmt.Errorf("block does not understand %q", sel)
 }
 
@@ -46,6 +49,9 @@ func NewBuiltinFunc(name string, fn func(args []Object) (Object, error)) *NtBuil
 func (f *NtBuiltinFunc) Send(sel string, args []Object) (Object, error) {
 	if sel == "call" {
 		return f.Fn(args)
+	}
+	if sel == "toString" {
+		return NewString(f.String()), nil
 	}
 	return nil, fmt.Errorf("%s does not understand %q", f.Name, sel)
 }

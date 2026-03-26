@@ -177,6 +177,170 @@ func TestIntegerNotEqualWithNil(t *testing.T) {
 	}
 }
 
+// ---------------------------------------------------------------------------
+// TestToStringOnAllTypes
+// ---------------------------------------------------------------------------
+
+func TestToStringOnAllTypes(t *testing.T) {
+	tests := []struct {
+		name   string
+		obj    Object
+		want   string
+	}{
+		{"integer", NewInteger(42), "42"},
+		{"negative integer", NewInteger(-7), "-7"},
+		{"float", NewFloat(3.14), "3.14"},
+		{"string", NewString("hello"), "hello"},
+		{"bool true", NtTrue, "true"},
+		{"bool false", NtFalse, "false"},
+		{"nil", NtNilValue, "nil"},
+		{"symbol", NewSymbol("foo"), ":foo"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := tt.obj.Send("toString", nil)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			s, ok := result.(*NtString)
+			if !ok {
+				t.Fatalf("expected *NtString, got %T", result)
+			}
+			if s.Value != tt.want {
+				t.Errorf("expected %q, got %q", tt.want, s.Value)
+			}
+		})
+	}
+}
+
+func TestStringToStringReturnsSelf(t *testing.T) {
+	str := NewString("hello")
+	result, err := str.Send("toString", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result != str {
+		t.Error("expected toString on NtString to return the receiver itself")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// TestTypeConversions
+// ---------------------------------------------------------------------------
+
+func TestIntegerToFloat(t *testing.T) {
+	n := NewInteger(42)
+	result, err := n.Send("toFloat", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	f, ok := result.(*NtFloat)
+	if !ok {
+		t.Fatalf("expected *NtFloat, got %T", result)
+	}
+	if f.Value != 42.0 {
+		t.Errorf("expected 42.0, got %f", f.Value)
+	}
+}
+
+func TestFloatToInteger(t *testing.T) {
+	n := NewFloat(3.9)
+	result, err := n.Send("toInteger", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	i, ok := result.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", result)
+	}
+	if i.Value != 3 {
+		t.Errorf("expected 3 (truncated), got %d", i.Value)
+	}
+}
+
+func TestStringToIntegerValid(t *testing.T) {
+	s := NewString("123")
+	result, err := s.Send("toInteger", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	i, ok := result.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", result)
+	}
+	if i.Value != 123 {
+		t.Errorf("expected 123, got %d", i.Value)
+	}
+}
+
+func TestStringToIntegerWithWhitespace(t *testing.T) {
+	s := NewString("  456  ")
+	result, err := s.Send("toInteger", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	i, ok := result.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", result)
+	}
+	if i.Value != 456 {
+		t.Errorf("expected 456, got %d", i.Value)
+	}
+}
+
+func TestStringToIntegerInvalid(t *testing.T) {
+	s := NewString("not a number")
+	result, err := s.Send("toInteger", nil)
+	if err != nil {
+		t.Fatalf("expected no error for invalid toInteger, got %v", err)
+	}
+	if result != NtNilValue {
+		t.Errorf("expected NtNilValue for invalid toInteger, got %T (%v)", result, result)
+	}
+}
+
+func TestStringToFloatValid(t *testing.T) {
+	s := NewString("2.718")
+	result, err := s.Send("toFloat", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	f, ok := result.(*NtFloat)
+	if !ok {
+		t.Fatalf("expected *NtFloat, got %T", result)
+	}
+	if math.Abs(f.Value-2.718) > 1e-9 {
+		t.Errorf("expected 2.718, got %f", f.Value)
+	}
+}
+
+func TestStringToFloatWithWhitespace(t *testing.T) {
+	s := NewString("  1.5  ")
+	result, err := s.Send("toFloat", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	f, ok := result.(*NtFloat)
+	if !ok {
+		t.Fatalf("expected *NtFloat, got %T", result)
+	}
+	if math.Abs(f.Value-1.5) > 1e-9 {
+		t.Errorf("expected 1.5, got %f", f.Value)
+	}
+}
+
+func TestStringToFloatInvalid(t *testing.T) {
+	s := NewString("abc")
+	result, err := s.Send("toFloat", nil)
+	if err != nil {
+		t.Fatalf("expected no error for invalid toFloat, got %v", err)
+	}
+	if result != NtNilValue {
+		t.Errorf("expected NtNilValue for invalid toFloat, got %T (%v)", result, result)
+	}
+}
+
 func TestIntegerArithmeticTypeMismatch(t *testing.T) {
 	n := NewInteger(1)
 

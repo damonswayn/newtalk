@@ -60,6 +60,9 @@ func (c *NtFileStreamClass) Send(sel string, args []Object) (Object, error) {
 		}
 		return NtTrue, nil
 
+	case "toString":
+		return NewString(c.String()), nil
+
 	default:
 		return nil, fmt.Errorf("FileStream class does not understand %q", sel)
 	}
@@ -127,6 +130,9 @@ func (s *NtFileStream) Send(sel string, args []Object) (Object, error) {
 			return nil, fmt.Errorf("FileStream.close: %w", err)
 		}
 		return NtNilValue, nil
+
+	case "toString":
+		return NewString(s.String()), nil
 
 	default:
 		return nil, fmt.Errorf("FileStream does not understand %q", sel)

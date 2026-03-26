@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -78,6 +79,12 @@ func (n *NtInteger) Send(sel string, args []Object) (Object, error) {
 
 	case "sqrt":
 		return NewFloat(math.Sqrt(float64(n.Value))), nil
+
+	case "toString":
+		return NewString(n.String()), nil
+
+	case "toFloat":
+		return NewFloat(float64(n.Value)), nil
 
 	default:
 		if IntegerClass != nil {
@@ -187,6 +194,12 @@ func (n *NtFloat) Send(sel string, args []Object) (Object, error) {
 
 	case "sqrt":
 		return NewFloat(math.Sqrt(n.Value)), nil
+
+	case "toString":
+		return NewString(n.String()), nil
+
+	case "toInteger":
+		return NewInteger(int64(n.Value)), nil
 
 	default:
 		if FloatClass != nil {
@@ -401,6 +414,23 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		}
 		return NewString(re.ReplaceAllString(n.Value, replacement.Value)), nil
 
+	case "toString":
+		return n, nil
+
+	case "toInteger":
+		val, err := strconv.ParseInt(strings.TrimSpace(n.Value), 10, 64)
+		if err != nil {
+			return NtNilValue, nil
+		}
+		return NewInteger(val), nil
+
+	case "toFloat":
+		val, err := strconv.ParseFloat(strings.TrimSpace(n.Value), 64)
+		if err != nil {
+			return NtNilValue, nil
+		}
+		return NewFloat(val), nil
+
 	default:
 		return nil, fmt.Errorf("NtString does not understand %q", sel)
 	}
@@ -473,6 +503,9 @@ func (n *NtBool) Send(sel string, args []Object) (Object, error) {
 		}
 		return NewBool(n.Value != other.Value), nil
 
+	case "toString":
+		return NewString(n.String()), nil
+
 	default:
 		return nil, fmt.Errorf("NtBool does not understand %q", sel)
 	}
@@ -521,6 +554,9 @@ func (n *NtNil) Send(sel string, args []Object) (Object, error) {
 		_, ok := args[0].(*NtNil)
 		return NewBool(!ok), nil
 
+	case "toString":
+		return NewString(n.String()), nil
+
 	default:
 		return nil, fmt.Errorf("NtNil does not understand %q", sel)
 	}
@@ -558,6 +594,9 @@ func (n *NtSymbol) Send(sel string, args []Object) (Object, error) {
 			return NewBool(n.Name == other.Name), nil
 		}
 		return NewBool(n.Name != other.Name), nil
+
+	case "toString":
+		return NewString(n.String()), nil
 
 	default:
 		return nil, fmt.Errorf("NtSymbol does not understand %q", sel)

@@ -12,6 +12,9 @@ type NtTrait struct {
 }
 
 func (t *NtTrait) Send(sel string, args []Object) (Object, error) {
+	if sel == "toString" {
+		return NewString(t.String()), nil
+	}
 	return nil, fmt.Errorf("trait %s is not callable", t.Name)
 }
 
@@ -65,6 +68,9 @@ func (c *NtClass) Lookup(selector string) (*NtMethod, bool) {
 // Send dispatches a message to this class object. Class-side messages are looked
 // up in the metaclass.
 func (c *NtClass) Send(sel string, args []Object) (Object, error) {
+	if sel == "toString" {
+		return NewString(c.String()), nil
+	}
 	if c.MetaClass == nil {
 		return nil, fmt.Errorf("%s does not understand %q", c.Name, sel)
 	}
@@ -121,6 +127,11 @@ func (inst *NtInstance) Send(sel string, args []Object) (Object, error) {
 			dnuArgs = append(dnuArgs, args...)
 			return dnu.Fn(inst, dnuArgs)
 		}
+	}
+
+	// Built-in toString as a last resort when no user-defined method exists.
+	if sel == "toString" {
+		return NewString(inst.String()), nil
 	}
 
 	return nil, fmt.Errorf("%s does not understand %q", inst.Cls.Name, sel)
