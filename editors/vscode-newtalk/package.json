@@ -1,0 +1,35 @@
+{
+  "name": "newtalk",
+  "displayName": "Newtalk",
+  "description": "Syntax highlighting for the Newtalk programming language",
+  "version": "0.1.0",
+  "publisher": "damonswayn",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "newtalk",
+        "aliases": [
+          "Newtalk",
+          "newtalk"
+        ],
+        "extensions": [
+          ".nt"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "newtalk",
+        "scopeName": "source.newtalk",
+        "path": "./syntaxes/newtalk.tmLanguage.json"
+      }
+    ]
+  }
+}
