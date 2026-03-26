@@ -1,0 +1,74 @@
+// Actors and concurrency demonstration
+
+// Simple async task
+let future = spawn { 2 + 2 }
+println("Spawned task, doing other work...")
+println("Result: #{await future}")
+
+// Actor: a counter
+actor Counter {
+    var count = 0
+
+    func increment() {
+        count = count + 1
+    }
+
+    func get() {
+        return count
+    }
+}
+
+let counter = Counter.new()
+counter.increment()
+counter.increment()
+counter.increment()
+println("Counter: #{await counter.get()}")
+
+// Actor with constructor
+actor Accumulator {
+    var total
+
+    func init(start) {
+        total = start
+    }
+
+    func add(n) {
+        total = total + n
+    }
+
+    func get() {
+        return total
+    }
+}
+
+let acc = Accumulator.new(100)
+acc.add(10)
+acc.add(20)
+acc.add(30)
+println("Accumulator: #{await acc.get()}")
+
+// Multiple spawns
+var results = []
+let f1 = spawn { 10 * 10 }
+let f2 = spawn { 20 * 20 }
+let f3 = spawn { 30 * 30 }
+results.push(await f1)
+results.push(await f2)
+results.push(await f3)
+println("Spawn results: #{results}")
+
+// Error handling with actors
+actor Divider {
+    func divide(a, b) {
+        if (b == 0) { throw "division by zero" }
+        return a / b
+    }
+}
+
+let d = Divider.new()
+try {
+    await d.divide(10, 0)
+} catch (e) {
+    println("Caught actor error: #{e}")
+}
+println("Safe result: #{await d.divide(10, 2)}")

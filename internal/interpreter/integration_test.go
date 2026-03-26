@@ -338,3 +338,7 @@ func TestRunModulesNt(t *testing.T) {
 		}
 	})
 }
+
+func TestRunActorsNt(t *testing.T) {
+	runFile(t, "actors.nt")
+}

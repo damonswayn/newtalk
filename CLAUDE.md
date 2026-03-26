@@ -71,6 +71,12 @@ go run ./cmd/newtalk/ examples/hello.nt
 - Dict: keys, values, merge, containsKey, remove
 - String: < comparison operator
 - Interactive REPL (no-args mode)
+- Concurrency: spawn { block } for async tasks returning futures
+- await expr to block on future resolution
+- Actor declarations with mailbox-based sequential message dispatch
+- Actor instance variables with initializers, init constructor
+- Error propagation through futures (await re-throws)
+- Thread-safe global environment (sync.RWMutex on Env)
 
 ## Conventions
 
