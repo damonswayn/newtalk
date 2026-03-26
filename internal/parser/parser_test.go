@@ -428,7 +428,7 @@ func TestParseSelfMessage(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestParseBlockLiteral(t *testing.T) {
-	prog := mustParse(t, `let f = { |x, y| x + y }`)
+	prog := mustParse(t, `let f = (x, y) => x + y`)
 	decl := prog.Decls[0].(*LetDecl)
 	block, ok := decl.Value.(*BlockLit)
 	if !ok {
@@ -454,6 +454,93 @@ func TestParseBlockNoParams(t *testing.T) {
 	}
 	if len(block.Params) != 0 {
 		t.Errorf("expected 0 params, got %d", len(block.Params))
+	}
+}
+
+func TestParseArrowFuncBracedBody(t *testing.T) {
+	prog := mustParse(t, `let f = (x) => { return x * 2 }`)
+	decl := prog.Decls[0].(*LetDecl)
+	block, ok := decl.Value.(*BlockLit)
+	if !ok {
+		t.Fatalf("expected *BlockLit, got %T", decl.Value)
+	}
+	if len(block.Params) != 1 {
+		t.Fatalf("expected 1 param, got %d", len(block.Params))
+	}
+	if block.Params[0] != "x" {
+		t.Errorf("param[0]: got %q, want %q", block.Params[0], "x")
+	}
+	if len(block.Body) != 1 {
+		t.Fatalf("expected 1 body stmt, got %d", len(block.Body))
+	}
+	if _, ok := block.Body[0].(*ReturnStmt); !ok {
+		t.Errorf("expected *ReturnStmt, got %T", block.Body[0])
+	}
+}
+
+func TestParseArrowFuncZeroArgs(t *testing.T) {
+	prog := mustParse(t, `let f = () => 42`)
+	decl := prog.Decls[0].(*LetDecl)
+	block, ok := decl.Value.(*BlockLit)
+	if !ok {
+		t.Fatalf("expected *BlockLit, got %T", decl.Value)
+	}
+	if len(block.Params) != 0 {
+		t.Fatalf("expected 0 params, got %d", len(block.Params))
+	}
+	if len(block.Body) != 1 {
+		t.Fatalf("expected 1 body stmt, got %d", len(block.Body))
+	}
+}
+
+func TestParseArrowFuncZeroArgsBracedBody(t *testing.T) {
+	prog := mustParse(t, `let f = () => { println("hi") }`)
+	decl := prog.Decls[0].(*LetDecl)
+	block, ok := decl.Value.(*BlockLit)
+	if !ok {
+		t.Fatalf("expected *BlockLit, got %T", decl.Value)
+	}
+	if len(block.Params) != 0 {
+		t.Fatalf("expected 0 params, got %d", len(block.Params))
+	}
+	if len(block.Body) != 1 {
+		t.Fatalf("expected 1 body stmt, got %d", len(block.Body))
+	}
+}
+
+func TestParseParenExprNotArrow(t *testing.T) {
+	// Parenthesized expression should still work when no => follows.
+	prog := mustParse(t, `let x = (1 + 2)`)
+	decl := prog.Decls[0].(*LetDecl)
+	paren, ok := decl.Value.(*ParenExpr)
+	if !ok {
+		t.Fatalf("expected *ParenExpr, got %T", decl.Value)
+	}
+	if _, ok := paren.Inner.(*BinaryExpr); !ok {
+		t.Fatalf("expected inner *BinaryExpr, got %T", paren.Inner)
+	}
+}
+
+func TestParseArrowFuncAsArgument(t *testing.T) {
+	// Arrow function passed as an argument to a method call.
+	prog := mustParse(t, `let x = [1, 2, 3].map((n) => n * 2)`)
+	decl := prog.Decls[0].(*LetDecl)
+	msg, ok := decl.Value.(*MessageSend)
+	if !ok {
+		t.Fatalf("expected *MessageSend, got %T", decl.Value)
+	}
+	if msg.Selector != "map" {
+		t.Errorf("selector: got %q, want %q", msg.Selector, "map")
+	}
+	if len(msg.Args) != 1 {
+		t.Fatalf("expected 1 arg, got %d", len(msg.Args))
+	}
+	block, ok := msg.Args[0].(*BlockLit)
+	if !ok {
+		t.Fatalf("expected arg *BlockLit, got %T", msg.Args[0])
+	}
+	if len(block.Params) != 1 || block.Params[0] != "n" {
+		t.Errorf("block params: got %v, want [n]", block.Params)
 	}
 }
 
@@ -1516,7 +1603,7 @@ func TestParseErrorUnclosedDict(t *testing.T) {
 }
 
 func TestParseErrorUnclosedBlockLit(t *testing.T) {
-	expectError(t, `let x = { |a| a`)
+	expectError(t, `let x = { a`)
 }
 
 func TestParseErrorMissingClassName(t *testing.T) {
@@ -1551,8 +1638,8 @@ func TestParseErrorMissingDictColon(t *testing.T) {
 	expectError(t, `let x = #{"a" 1}`)
 }
 
-func TestParseErrorMissingBlockPipeClose(t *testing.T) {
-	expectError(t, `let x = { |a, b 1 }`)
+func TestParseErrorArrowFuncMissingBody(t *testing.T) {
+	expectError(t, `let x = (a, b) =>`)
 }
 
 func TestParseErrorUnexpectedTokenInExpr(t *testing.T) {
@@ -1777,4 +1864,29 @@ func TestParseEscapedHashInString(t *testing.T) {
 	if sl.Value != "#{escaped}" {
 		t.Errorf("got %q, want %q", sl.Value, "#{escaped}")
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Require declaration
+// ---------------------------------------------------------------------------
+
+func TestParseRequireDecl(t *testing.T) {
+	prog := mustParse(t, `require "lib/utils.nt"`)
+	if len(prog.Decls) != 1 {
+		t.Fatalf("expected 1 decl, got %d", len(prog.Decls))
+	}
+	decl, ok := prog.Decls[0].(*RequireDecl)
+	if !ok {
+		t.Fatalf("expected *RequireDecl, got %T", prog.Decls[0])
+	}
+	if decl.Path != "lib/utils.nt" {
+		t.Errorf("path: got %q, want %q", decl.Path, "lib/utils.nt")
+	}
+	if decl.DeclPos.Line != 1 {
+		t.Errorf("pos line: got %d, want 1", decl.DeclPos.Line)
+	}
+}
+
+func TestParseRequireNonString(t *testing.T) {
+	expectError(t, `require lib/utils.nt`)
 }

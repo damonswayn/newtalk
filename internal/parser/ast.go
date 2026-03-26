@@ -150,6 +150,16 @@ func (d *ImportDecl) nodeType() string    { return "ImportDecl" }
 func (d *ImportDecl) Pos() lexer.Position { return d.DeclPos }
 func (d *ImportDecl) declNode()           {}
 
+// RequireDecl represents `require "path/to/file.nt"` for file-level imports.
+type RequireDecl struct {
+	Path    string
+	DeclPos lexer.Position
+}
+
+func (d *RequireDecl) nodeType() string    { return "RequireDecl" }
+func (d *RequireDecl) Pos() lexer.Position { return d.DeclPos }
+func (d *RequireDecl) declNode()           {}
+
 // ExportDecl wraps a declaration with the export modifier.
 type ExportDecl struct {
 	Inner   Decl
@@ -381,7 +391,7 @@ func (e *MessageSend) nodeType() string    { return "MessageSend" }
 func (e *MessageSend) Pos() lexer.Position { return e.ExprPos }
 func (e *MessageSend) exprNode()           {}
 
-// BlockLit represents a block literal { |params| body }.
+// BlockLit represents a block literal: (params) => expr, (params) => { body }, or { body }.
 type BlockLit struct {
 	Params  []string
 	Body    []Stmt

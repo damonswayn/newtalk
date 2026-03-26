@@ -116,6 +116,8 @@ func (p *Parser) parseTopLevel() (Decl, error) {
 		return p.parseModuleDecl()
 	case lexer.TokenImport:
 		return p.parseImportDecl()
+	case lexer.TokenRequire:
+		return p.parseRequireDecl()
 	case lexer.TokenExport:
 		return p.parseExportDecl()
 	case lexer.TokenActor:
@@ -643,6 +645,15 @@ func (p *Parser) parseImportDecl() (*ImportDecl, error) {
 		Path:    path,
 		DeclPos: tok.Pos,
 	}, nil
+}
+
+func (p *Parser) parseRequireDecl() (*RequireDecl, error) {
+	tok := p.advance() // consume 'require'
+	pathTok, err := p.expect(lexer.TokenString)
+	if err != nil {
+		return nil, err
+	}
+	return &RequireDecl{Path: pathTok.Literal, DeclPos: tok.Pos}, nil
 }
 
 func (p *Parser) parseExportDecl() (*ExportDecl, error) {
@@ -1250,6 +1261,11 @@ func (p *Parser) parsePrimary() (Expr, error) {
 		return ident, nil
 
 	case lexer.TokenLParen:
+		// Try arrow function first: (params) => body
+		if arrow, err := p.tryParseArrowFunc(); arrow != nil {
+			return arrow, err
+		}
+		// Fall back to parenthesized expression.
 		p.advance()
 		inner, err := p.parseExpr()
 		if err != nil {
@@ -1308,26 +1324,7 @@ func (p *Parser) parseInterpolatedString() (Expr, error) {
 func (p *Parser) parseBlockLit() (Expr, error) {
 	tok := p.advance() // consume '{'
 
-	var params []string
-
-	// Check for param list: { |x, y| body }
-	if p.check(lexer.TokenPipe) {
-		p.advance() // consume '|'
-		for !p.check(lexer.TokenPipe) && !p.check(lexer.TokenEOF) {
-			name, err := p.expect(lexer.TokenIdent)
-			if err != nil {
-				return nil, err
-			}
-			params = append(params, name.Literal)
-			if !p.match(lexer.TokenComma) {
-				break
-			}
-		}
-		if _, err := p.expect(lexer.TokenPipe); err != nil {
-			return nil, err
-		}
-	}
-
+	// Zero-arg block only. Parameterized blocks use arrow syntax: (x) => { ... }
 	var body []Stmt
 	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
 		s, err := p.parseStmt()
@@ -1341,7 +1338,56 @@ func (p *Parser) parseBlockLit() (Expr, error) {
 		return nil, err
 	}
 
-	return &BlockLit{Params: params, Body: body, ExprPos: tok.Pos}, nil
+	return &BlockLit{Params: nil, Body: body, ExprPos: tok.Pos}, nil
+}
+
+func (p *Parser) tryParseArrowFunc() (Expr, error) {
+	saved := p.pos
+	pos := p.current().Pos
+	p.advance() // consume '('
+
+	// Collect parameter names.
+	var params []string
+	if !p.check(lexer.TokenRParen) {
+		for {
+			if !p.check(lexer.TokenIdent) {
+				p.pos = saved
+				return nil, nil // not an arrow func
+			}
+			params = append(params, p.advance().Literal)
+			if !p.match(lexer.TokenComma) {
+				break
+			}
+		}
+	}
+
+	if !p.match(lexer.TokenRParen) {
+		p.pos = saved
+		return nil, nil
+	}
+
+	if !p.match(lexer.TokenFatArrow) {
+		p.pos = saved
+		return nil, nil
+	}
+
+	// Parse body: either a block { ... } or a single expression.
+	var body []Stmt
+	if p.check(lexer.TokenLBrace) {
+		var err error
+		body, err = p.parseBlock()
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		expr, err := p.parseExpr()
+		if err != nil {
+			return nil, err
+		}
+		body = []Stmt{&ExprStmt{Expr: expr, StmtPos: expr.Pos()}}
+	}
+
+	return &BlockLit{Params: params, Body: body, ExprPos: pos}, nil
 }
 
 func (p *Parser) parseArrayLit() (Expr, error) {
