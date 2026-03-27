@@ -401,6 +401,38 @@ Commands: `:save [path]`, `:load [path]`, `:clear`. Flags: `--image path.json`, 
 
 Everything is serialized — classes, instances, closures, actor state, even pending actor messages. The image is a readable JSON file at `~/.newtalk/image.json`.
 
+### Testing
+
+Newtalk includes an SUnit-style testing framework. Test cases are classes that extend `TestCase`:
+
+```newtalk
+class CalculatorTest : TestCase {
+    var calc
+
+    func setUp {
+        self.calc = Calculator.new()
+    }
+
+    func testAddition {
+        self.assertEqual(self.calc.add(2, 3), 5)
+    }
+
+    func testDivideByZero {
+        self.assertThrows(() => { self.calc.divide(1, 0) })
+    }
+}
+```
+
+Run tests:
+
+```bash
+newtalk test calculator_test.nt       # run specific file
+newtalk test calculator_test.nt -v    # verbose output
+newtalk test                          # discover and run all *_test.nt files
+```
+
+Assertions: `assertEqual`, `assertTrue`, `assertFalse`, `assertNil`, `assertThrows`, `assertContains`.
+
 ## Standard Library Reference
 
 ### Array
@@ -546,3 +578,4 @@ The `examples/` directory contains programs demonstrating each feature:
 | `actors.nt` | spawn, await, actor declarations |
 | `require/` | Multi-file imports with require |
 | `custom_collection.nt` | Iterable/ArrayAccess traits, subscript syntax |
+| `calculator_test.nt` | SUnit-style testing with TestCase |

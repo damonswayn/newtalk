@@ -86,6 +86,8 @@ go run ./cmd/newtalk/ examples/hello.nt
 - Smalltalk-style image persistence: REPL auto-saves/loads interpreter state to ~/.newtalk/image.json
 - :save, :load, :clear REPL commands; --image and --no-image CLI flags
 - Serializes classes, traits, instances, closures (via AST printer), actors with state and mailbox
+- SUnit-style testing: TestCase base class, assertEqual/assertTrue/assertThrows assertions
+- newtalk test subcommand with auto-discovery of *_test.nt files, -v for verbose
 
 ## Conventions
 
