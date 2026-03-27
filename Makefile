@@ -1,8 +1,11 @@
-.PHONY: test test.unit test.mutation test.mutation.lexer test.mutation.parser build clean
+.PHONY: test test.unit test.nt test.mutation test.mutation.lexer test.mutation.parser build install clean
 
 # Build
 build:
-	go build ./...
+	go build -o newtalk ./cmd/newtalk/
+
+install:
+	go install ./cmd/newtalk/
 
 # Tests
 test: test.unit
@@ -16,6 +19,13 @@ endif
 
 test.cover:
 	go test -cover -count=1 ./...
+
+# Run Newtalk test files
+test.nt:
+	go run ./cmd/newtalk/ test examples/calculator_test.nt examples/collections_test.nt examples/language_test.nt
+
+test.nt.v:
+	go run ./cmd/newtalk/ test examples/calculator_test.nt examples/collections_test.nt examples/language_test.nt -v
 
 # Mutation testing (requires: go install github.com/avito-tech/go-mutesting/cmd/go-mutesting@latest)
 test.mutation: test.mutation.lexer test.mutation.parser

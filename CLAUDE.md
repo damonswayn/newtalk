@@ -29,10 +29,13 @@ examples/            — .nt example programs
 ## Build and Test
 
 ```
-make build           — Build the project
-make test            — Run all tests
-make test.unit FILE=path — Run a specific test file
-make test.cover      — Run tests with coverage
+make build           — Build the newtalk binary to ./newtalk
+make install         — Install newtalk to $GOPATH/bin
+make test            — Run all Go tests
+make test.unit FILE=path — Run a specific Go test file
+make test.cover      — Run Go tests with coverage
+make test.nt         — Run all Newtalk example tests (dot output)
+make test.nt.v       — Run all Newtalk example tests (verbose)
 make fmt             — Format code
 ```
 
