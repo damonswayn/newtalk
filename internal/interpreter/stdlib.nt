@@ -176,3 +176,74 @@ class Float {
         return other
     }
 }
+
+class AssertionError {
+    class func new(msg) {
+        return self.alloc().init(msg)
+    }
+
+    func init(msg) {
+        self.message = msg
+        return self
+    }
+
+    func toString {
+        return self.message
+    }
+}
+
+class TestCase {
+    class func setUpAll {}
+    class func tearDownAll {}
+
+    func setUp {}
+    func tearDown {}
+
+    func assertEqual(actual, expected) {
+        if (actual != expected) {
+            throw AssertionError.new(
+                "assertEqual: expected " ++ expected.toString ++ ", got " ++ actual.toString
+            )
+        }
+    }
+
+    func assertTrue(condition) {
+        if (!condition) {
+            throw AssertionError.new("assertTrue: expected true, got false")
+        }
+    }
+
+    func assertFalse(condition) {
+        if (condition) {
+            throw AssertionError.new("assertFalse: expected false, got true")
+        }
+    }
+
+    func assertNil(value) {
+        if (value != nil) {
+            throw AssertionError.new(
+                "assertNil: expected nil, got " ++ value.toString
+            )
+        }
+    }
+
+    func assertThrows(block) {
+        var threw = false
+        try {
+            block.call()
+        } catch (e) {
+            threw = true
+        }
+        if (!threw) {
+            throw AssertionError.new("assertThrows: expected an exception but none was thrown")
+        }
+    }
+
+    func assertContains(collection, value) {
+        if (!collection.contains(value)) {
+            throw AssertionError.new(
+                "assertContains: " ++ collection.toString ++ " does not contain " ++ value.toString
+            )
+        }
+    }
+}

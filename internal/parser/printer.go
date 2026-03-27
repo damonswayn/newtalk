@@ -564,11 +564,12 @@ func writeMethodDecl(b *strings.Builder, md *MethodDecl, indent int) {
 		b.WriteString(md.ReturnType)
 	}
 
+	b.WriteString(" { ")
 	if len(md.Body) > 0 {
-		b.WriteString(" { ")
 		writeStmtList(b, md.Body, indent)
-		b.WriteString(" }")
+		b.WriteString(" ")
 	}
+	b.WriteString("}")
 }
 
 func writeClassDecl(b *strings.Builder, d *ClassDecl, indent int) {

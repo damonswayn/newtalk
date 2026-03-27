@@ -2436,3 +2436,123 @@ func TestLoadImageNonexistentFile(t *testing.T) {
 		t.Fatal("expected error loading nonexistent file, got nil")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// TestCase and AssertionError stdlib tests
+// ---------------------------------------------------------------------------
+
+func TestTestCaseInStdlib(t *testing.T) {
+	interp := New(io.Discard, strings.NewReader(""))
+
+	tcVal, err := interp.Globals().Get("TestCase")
+	if err != nil {
+		t.Fatalf("TestCase not found in globals: %v", err)
+	}
+	if _, ok := tcVal.(*runtime.NtClass); !ok {
+		t.Fatalf("expected TestCase to be *runtime.NtClass, got %T", tcVal)
+	}
+
+	aeVal, err := interp.Globals().Get("AssertionError")
+	if err != nil {
+		t.Fatalf("AssertionError not found in globals: %v", err)
+	}
+	if _, ok := aeVal.(*runtime.NtClass); !ok {
+		t.Fatalf("expected AssertionError to be *runtime.NtClass, got %T", aeVal)
+	}
+}
+
+func TestAssertEqual(t *testing.T) {
+	t.Run("pass", func(t *testing.T) {
+		err := evalProgramError(t, `
+			class MyTest : TestCase {}
+			let tc = MyTest.alloc()
+			tc.assertEqual(1, 1)
+		`)
+		if err != nil {
+			t.Fatalf("assertEqual pass case returned unexpected error: %v", err)
+		}
+	})
+
+	t.Run("fail", func(t *testing.T) {
+		err := evalProgramError(t, `
+			class MyTest : TestCase {}
+			let tc = MyTest.alloc()
+			tc.assertEqual(1, 2)
+		`)
+		if err == nil {
+			t.Fatal("assertEqual fail case: expected an error, got nil")
+		}
+	})
+}
+
+func TestAssertThrows(t *testing.T) {
+	t.Run("pass", func(t *testing.T) {
+		err := evalProgramError(t, `
+			class MyTest : TestCase {}
+			let tc = MyTest.alloc()
+			tc.assertThrows({ throw "boom" })
+		`)
+		if err != nil {
+			t.Fatalf("assertThrows pass case returned unexpected error: %v", err)
+		}
+	})
+
+	t.Run("fail", func(t *testing.T) {
+		err := evalProgramError(t, `
+			class MyTest : TestCase {}
+			let tc = MyTest.alloc()
+			tc.assertThrows({ let x = 1 })
+		`)
+		if err == nil {
+			t.Fatal("assertThrows fail case: expected an error, got nil")
+		}
+	})
+}
+
+func TestAssertTrue(t *testing.T) {
+	t.Run("pass", func(t *testing.T) {
+		err := evalProgramError(t, `
+			class MyTest : TestCase {}
+			let tc = MyTest.alloc()
+			tc.assertTrue(true)
+		`)
+		if err != nil {
+			t.Fatalf("assertTrue pass case returned unexpected error: %v", err)
+		}
+	})
+
+	t.Run("fail", func(t *testing.T) {
+		err := evalProgramError(t, `
+			class MyTest : TestCase {}
+			let tc = MyTest.alloc()
+			tc.assertTrue(false)
+		`)
+		if err == nil {
+			t.Fatal("assertTrue fail case: expected an error, got nil")
+		}
+	})
+}
+
+func TestAssertNil(t *testing.T) {
+	t.Run("pass", func(t *testing.T) {
+		err := evalProgramError(t, `
+			class MyTest : TestCase {}
+			let tc = MyTest.alloc()
+			tc.assertNil(nil)
+		`)
+		if err != nil {
+			t.Fatalf("assertNil pass case returned unexpected error: %v", err)
+		}
+	})
+
+	t.Run("fail", func(t *testing.T) {
+		err := evalProgramError(t, `
+			class MyTest : TestCase {}
+			let tc = MyTest.alloc()
+			tc.assertNil(42)
+		`)
+		if err == nil {
+			t.Fatal("assertNil fail case: expected an error, got nil")
+		}
+	})
+}
