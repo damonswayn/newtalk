@@ -1,0 +1,65 @@
+package lsp
+
+import (
+	"regexp"
+	"strconv"
+
+	"github.com/damonswayn/newtalk/internal/lexer"
+	"github.com/damonswayn/newtalk/internal/parser"
+)
+
+// Diagnostic represents a single error or warning at a source location.
+// Line and Col are 0-based following LSP convention.
+type Diagnostic struct {
+	Line    int
+	Col     int
+	Message string
+}
+
+// errPattern matches error strings of the form "line:col: message".
+var errPattern = regexp.MustCompile(`^(\d+):(\d+):\s*(.+)$`)
+
+// ParseAndDiagnose tokenizes and parses the given source string.
+// On success it returns an empty slice and the parsed program.
+// On any lex or parse error it returns a slice with one Diagnostic and nil.
+// The diagnostic position is converted from 1-based to 0-based.
+func ParseAndDiagnose(source string) ([]Diagnostic, *parser.Program) {
+	tokens, err := lexer.Tokenize(source)
+	if err != nil {
+		return []Diagnostic{parseDiagnostic(err.Error())}, nil
+	}
+
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		return []Diagnostic{parseDiagnostic(err.Error())}, nil
+	}
+
+	return nil, prog
+}
+
+// parseDiagnostic converts an error string into a Diagnostic.
+// The error string is expected to be in the format "line:col: message".
+// If the format does not match, line and col default to 0.
+func parseDiagnostic(msg string) Diagnostic {
+	m := errPattern.FindStringSubmatch(msg)
+	if m == nil {
+		return Diagnostic{Line: 0, Col: 0, Message: msg}
+	}
+
+	line, err := strconv.Atoi(m[1])
+	if err != nil {
+		return Diagnostic{Line: 0, Col: 0, Message: msg}
+	}
+
+	col, err := strconv.Atoi(m[2])
+	if err != nil {
+		return Diagnostic{Line: 0, Col: 0, Message: msg}
+	}
+
+	// Convert 1-based to 0-based.
+	return Diagnostic{
+		Line:    line - 1,
+		Col:     col - 1,
+		Message: m[3],
+	}
+}
