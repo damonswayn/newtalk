@@ -1,0 +1,39 @@
+class Calculator {
+    class func new() { return self.alloc() }
+
+    func add(a, b) { return a + b }
+    func subtract(a, b) { return a - b }
+    func multiply(a, b) { return a * b }
+    func divide(a, b) {
+        if (b == 0) { throw "division by zero" }
+        return a / b
+    }
+}
+
+class CalculatorTest : TestCase {
+    var calc
+
+    func setUp {
+        self.calc = Calculator.new()
+    }
+
+    func testAddition {
+        self.assertEqual(self.calc.add(2, 3), 5)
+    }
+
+    func testSubtraction {
+        self.assertEqual(self.calc.subtract(10, 4), 6)
+    }
+
+    func testMultiplication {
+        self.assertEqual(self.calc.multiply(3, 4), 12)
+    }
+
+    func testDivision {
+        self.assertEqual(self.calc.divide(10, 2), 5)
+    }
+
+    func testDivideByZero {
+        self.assertThrows(() => { self.calc.divide(1, 0) })
+    }
+}

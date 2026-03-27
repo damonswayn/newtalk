@@ -192,6 +192,39 @@ func TestREPLErrorRecovery(t *testing.T) {
 	}
 }
 
+func TestCLITestSubcommand(t *testing.T) {
+	root := projectRoot(t)
+	testFile := filepath.Join(root, "examples", "calculator_test.nt")
+	cmd := exec.Command("go", "run", ".", "test", testFile)
+	cmd.Dir = filepath.Join(root, "cmd", "newtalk")
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err := cmd.Run()
+	output := out.String()
+	if err != nil {
+		t.Fatalf("test command failed: %v\noutput: %s", err, output)
+	}
+	if !strings.Contains(output, "passed") {
+		t.Errorf("expected 'passed' in output: %s", output)
+	}
+}
+
+func TestCLITestVerbose(t *testing.T) {
+	root := projectRoot(t)
+	testFile := filepath.Join(root, "examples", "calculator_test.nt")
+	cmd := exec.Command("go", "run", ".", "test", testFile, "-v")
+	cmd.Dir = filepath.Join(root, "cmd", "newtalk")
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	cmd.Run()
+	output := out.String()
+	if !strings.Contains(output, "PASS") {
+		t.Errorf("expected PASS in verbose output: %s", output)
+	}
+}
+
 func runREPLWithInput(t *testing.T, input string) string {
 	t.Helper()
 	bin := buildBinary(t)

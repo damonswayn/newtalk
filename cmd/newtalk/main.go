@@ -27,6 +27,11 @@ func main() {
 		}
 	}
 
+	if len(filteredArgs) > 0 && filteredArgs[0] == "test" {
+		runTests(filteredArgs[1:])
+		return
+	}
+
 	if len(filteredArgs) == 0 {
 		runREPL()
 		return
