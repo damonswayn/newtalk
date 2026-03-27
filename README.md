@@ -559,6 +559,36 @@ make build
 make test
 ```
 
+## Editor Support
+
+### VS Code
+
+The `editors/vscode-newtalk/` extension provides:
+- Syntax highlighting (TextMate grammar)
+- Real-time parse error diagnostics via LSP
+- Hover information (function signatures, class names)
+- Go-to-definition for symbols in the same file
+
+Setup:
+
+```bash
+# Build the LSP server
+make build.lsp
+
+# Ensure newtalk-lsp is in your PATH
+export PATH="$PATH:$(pwd)"
+
+# Install the extension (symlink)
+ln -s $(pwd)/editors/vscode-newtalk ~/.vscode/extensions/newtalk
+
+# Build the extension (requires Node.js)
+cd editors/vscode-newtalk
+npm install
+npm run compile
+```
+
+Reload VS Code and open any `.nt` file. The LSP path is configurable via `newtalk.lsp.path` in VS Code settings.
+
 ## Examples
 
 The `examples/` directory contains programs demonstrating each feature:

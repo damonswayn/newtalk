@@ -7,6 +7,12 @@ build:
 install:
 	go install ./cmd/newtalk/
 
+build.lsp:
+	go build -o newtalk-lsp ./cmd/newtalk-lsp/
+
+install.lsp:
+	go install ./cmd/newtalk-lsp/
+
 # Tests
 test: test.unit
 

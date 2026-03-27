@@ -36,6 +36,8 @@ make test.unit FILE=path — Run a specific Go test file
 make test.cover      — Run Go tests with coverage
 make test.nt         — Run all Newtalk example tests (dot output)
 make test.nt.v       — Run all Newtalk example tests (verbose)
+make build.lsp       — Build the newtalk-lsp binary
+make install.lsp     — Install newtalk-lsp to $GOPATH/bin
 make fmt             — Format Go code (gofmt)
 make fmt.nt          — Format all Newtalk example files
 make check           — Parse-check all Newtalk example files
@@ -93,6 +95,8 @@ go run ./cmd/newtalk/ examples/hello.nt
 - Serializes classes, traits, instances, closures (via AST printer), actors with state and mailbox
 - SUnit-style testing: TestCase base class, assertEqual/assertTrue/assertThrows assertions
 - newtalk test subcommand with auto-discovery of *_test.nt files, -v for verbose
+- LSP server (newtalk-lsp) with diagnostics, hover, and go-to-definition
+- VS Code extension with LSP client integration
 
 ## Conventions
 

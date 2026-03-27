@@ -1,1 +1,4 @@
 /newtalk
+/newtalk-lsp
+editors/vscode-newtalk/node_modules/
+editors/vscode-newtalk/out/
