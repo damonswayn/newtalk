@@ -1890,3 +1890,66 @@ func TestParseRequireDecl(t *testing.T) {
 func TestParseRequireNonString(t *testing.T) {
 	expectError(t, `require lib/utils.nt`)
 }
+
+func TestParseImportFrom(t *testing.T) {
+	tokens, err := lexer.Tokenize(`import Geometry.Point from "geometry.nt"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := Parse(tokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prog.Decls) != 1 {
+		t.Fatalf("expected 1 decl, got %d", len(prog.Decls))
+	}
+	ifd, ok := prog.Decls[0].(*ImportFromDecl)
+	if !ok {
+		t.Fatalf("expected *ImportFromDecl, got %T", prog.Decls[0])
+	}
+	if len(ifd.Names) != 1 || ifd.Names[0] != "Geometry.Point" {
+		t.Errorf("names: got %v", ifd.Names)
+	}
+	if ifd.Path != "geometry.nt" {
+		t.Errorf("path: got %q", ifd.Path)
+	}
+}
+
+func TestParseImportFromGroup(t *testing.T) {
+	tokens, err := lexer.Tokenize(`import { Math.floor, Math.ceil } from "math.nt"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := Parse(tokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ifd, ok := prog.Decls[0].(*ImportFromDecl)
+	if !ok {
+		t.Fatalf("expected *ImportFromDecl, got %T", prog.Decls[0])
+	}
+	if len(ifd.Names) != 2 {
+		t.Fatalf("expected 2 names, got %d", len(ifd.Names))
+	}
+	if ifd.Names[0] != "Math.floor" || ifd.Names[1] != "Math.ceil" {
+		t.Errorf("names: got %v", ifd.Names)
+	}
+	if ifd.Path != "math.nt" {
+		t.Errorf("path: got %q", ifd.Path)
+	}
+}
+
+func TestParseImportStillWorks(t *testing.T) {
+	tokens, err := lexer.Tokenize(`import Geometry.Point`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := Parse(tokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ok := prog.Decls[0].(*ImportDecl)
+	if !ok {
+		t.Fatalf("expected *ImportDecl for regular import, got %T", prog.Decls[0])
+	}
+}

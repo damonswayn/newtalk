@@ -126,6 +126,21 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 		env.Define(segments[len(segments)-1], current, false)
 		return nil
 
+	case *parser.ImportFromDecl:
+		// Load the file (same as require)
+		requireNode := &parser.RequireDecl{Path: node.Path, DeclPos: node.DeclPos}
+		if err := interp.execRequireDecl(requireNode); err != nil {
+			return err
+		}
+		// Import each named path (same as regular import)
+		for _, name := range node.Names {
+			importNode := &parser.ImportDecl{Path: name, DeclPos: node.DeclPos}
+			if err := interp.execDecl(importNode, env); err != nil {
+				return err
+			}
+		}
+		return nil
+
 	case *parser.RequireDecl:
 		return interp.execRequireDecl(node)
 

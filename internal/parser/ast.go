@@ -150,6 +150,18 @@ func (d *ImportDecl) nodeType() string    { return "ImportDecl" }
 func (d *ImportDecl) Pos() lexer.Position { return d.DeclPos }
 func (d *ImportDecl) declNode()           {}
 
+// ImportFromDecl represents `import Foo.Bar from "file.nt"` or
+// `import { Foo.Bar, Baz } from "file.nt"`.
+type ImportFromDecl struct {
+	Names   []string // dotted paths: ["Geometry.Point", "Math.floor"]
+	Path    string   // file path: "geometry.nt"
+	DeclPos lexer.Position
+}
+
+func (d *ImportFromDecl) nodeType() string    { return "ImportFromDecl" }
+func (d *ImportFromDecl) Pos() lexer.Position { return d.DeclPos }
+func (d *ImportFromDecl) declNode()           {}
+
 // RequireDecl represents `require "path/to/file.nt"` for file-level imports.
 type RequireDecl struct {
 	Path    string

@@ -2629,3 +2629,44 @@ func TestRunTestsSetUpTearDown(t *testing.T) {
 		t.Fatalf("expected 6 log entries, got %d: %v", len(arr.Elements), arr)
 	}
 }
+
+func TestImportFrom(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "geometry.nt", `
+		module Geometry {
+			class Point {
+				class func new(x, y) { return self.alloc().init(x, y) }
+				func init(x, y) {
+					self.x = x
+					self.y = y
+					return self
+				}
+			}
+		}
+	`)
+	writeFile(t, dir, "main.nt", `
+		import Geometry.Point from "geometry.nt"
+		let p = Point.new(3, 4)
+		let _r = p.x
+	`)
+	result := evalFile(t, dir, "main.nt")
+	assertInt(t, result, 3)
+}
+
+func TestImportFromGroup(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "utils.nt", `
+		module StringUtils {
+			func shout(s) { return s.toUpper }
+		}
+		module MathUtils {
+			func double(n) { return n * 2 }
+		}
+	`)
+	writeFile(t, dir, "main.nt", `
+		import { StringUtils.shout, MathUtils.double } from "utils.nt"
+		let _r = double(21)
+	`)
+	result := evalFile(t, dir, "main.nt")
+	assertInt(t, result, 42)
+}

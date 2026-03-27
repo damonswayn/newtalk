@@ -245,6 +245,16 @@ println(square(5))  // 25
 
 `require` loads a `.nt` file and evaluates it in the current scope. Paths are relative to the requiring file. Each file is loaded at most once.
 
+You can also combine file loading and selective imports in one statement:
+
+```newtalk
+import Geometry.Point from "geometry.nt"
+import { StringUtils.shout, MathUtils.double } from "utils.nt"
+
+let p = Point.new(3, 4)
+println(shout("hello"))
+```
+
 ### Iterators and Custom Collections
 
 Any type that responds to `iterator` (returning an object with `next`) works with `for-in` and gains functional methods via the `Iterable` trait:

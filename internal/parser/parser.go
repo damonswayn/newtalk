@@ -625,8 +625,15 @@ func (p *Parser) parseModuleDecl() (*ModuleDecl, error) {
 	}, nil
 }
 
-func (p *Parser) parseImportDecl() (*ImportDecl, error) {
+func (p *Parser) parseImportDecl() (Decl, error) {
 	tok := p.advance() // consume 'import'
+
+	// Check for grouped form: import { Foo.Bar, Baz } from "file.nt"
+	if p.check(lexer.TokenLBrace) {
+		return p.parseImportFromGroup(tok)
+	}
+
+	// Parse the dotted path
 	first, err := p.expect(lexer.TokenIdent)
 	if err != nil {
 		return nil, err
@@ -641,8 +648,67 @@ func (p *Parser) parseImportDecl() (*ImportDecl, error) {
 		path += "." + next.Literal
 	}
 
+	// Check for "from" keyword — composite import
+	if p.check(lexer.TokenIdent) && p.current().Literal == "from" {
+		p.advance() // consume 'from'
+		filePath, err := p.expect(lexer.TokenString)
+		if err != nil {
+			return nil, err
+		}
+		return &ImportFromDecl{
+			Names:   []string{path},
+			Path:    filePath.Literal,
+			DeclPos: tok.Pos,
+		}, nil
+	}
+
 	return &ImportDecl{
 		Path:    path,
+		DeclPos: tok.Pos,
+	}, nil
+}
+
+func (p *Parser) parseImportFromGroup(tok lexer.Token) (*ImportFromDecl, error) {
+	p.advance() // consume '{'
+
+	var names []string
+	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
+		first, err := p.expect(lexer.TokenIdent)
+		if err != nil {
+			return nil, err
+		}
+		path := first.Literal
+		for p.match(lexer.TokenDot) {
+			next, err := p.expect(lexer.TokenIdent)
+			if err != nil {
+				return nil, err
+			}
+			path += "." + next.Literal
+		}
+		names = append(names, path)
+		if !p.match(lexer.TokenComma) {
+			break
+		}
+	}
+
+	if _, err := p.expect(lexer.TokenRBrace); err != nil {
+		return nil, err
+	}
+
+	// Expect "from"
+	if !p.check(lexer.TokenIdent) || p.current().Literal != "from" {
+		return nil, p.errorf("expected 'from' after import group")
+	}
+	p.advance()
+
+	filePath, err := p.expect(lexer.TokenString)
+	if err != nil {
+		return nil, err
+	}
+
+	return &ImportFromDecl{
+		Names:   names,
+		Path:    filePath.Literal,
 		DeclPos: tok.Pos,
 	}, nil
 }
