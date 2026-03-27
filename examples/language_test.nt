@@ -1,0 +1,167 @@
+// Tests for core Newtalk language features
+
+// --- Classes for InheritanceTest ---
+class Animal {
+    class func new(n) { return self.alloc().init(n) }
+    func init(n) {
+        self.name = n
+        return self
+    }
+    func sound { return "..." }
+    func speak { return self.name ++ " says " ++ self.sound }
+}
+
+class Dog : Animal {
+    func sound { return "woof" }
+}
+
+trait Describable {
+    require func describe
+    func display { return "[ " ++ self.describe ++ " ]" }
+}
+
+class Item {
+    class func new(l) { return self.alloc().init(l) }
+    func init(l) {
+        self.label = l
+        return self
+    }
+    func describe { return self.label }
+}
+class Item : Describable {}
+
+// --- Helper functions ---
+func classify(n) {
+    return match (n) {
+        case 0 => "zero"
+        case 1 => "one"
+        case let x => "other"
+    }
+}
+
+func apply(fn, val) {
+    return fn.call(val)
+}
+
+// --- Test classes ---
+
+class InheritanceTest : TestCase {
+    func testClassInheritance {
+        let d = Dog.new("Rex")
+        self.assertEqual(d.speak, "Rex says woof")
+    }
+
+    func testTraitMixin {
+        let item = Item.new("widget")
+        self.assertEqual(item.display, "[ widget ]")
+    }
+}
+
+class ControlFlowTest : TestCase {
+    func testIfElse {
+        var result = ""
+        if (true) {
+            result = "yes"
+        } else {
+            result = "no"
+        }
+        self.assertEqual(result, "yes")
+    }
+
+    func testWhileLoop {
+        var sum = 0
+        var i = 1
+        while (i <= 5) {
+            sum = sum + i
+            i = i + 1
+        }
+        self.assertEqual(sum, 15)
+    }
+
+    func testForIn {
+        var sum = 0
+        for (x in [10, 20, 30]) {
+            sum = sum + x
+        }
+        self.assertEqual(sum, 60)
+    }
+
+    func testForInRange {
+        var count = 0
+        for (i in 0..5) {
+            count = count + 1
+        }
+        self.assertEqual(count, 5)
+    }
+
+    func testMatch {
+        self.assertEqual(classify(0), "zero")
+        self.assertEqual(classify(1), "one")
+        self.assertEqual(classify(42), "other")
+    }
+}
+
+class ErrorHandlingTest : TestCase {
+    func testTryCatch {
+        var caught = false
+        try {
+            throw "oops"
+        } catch (e) {
+            caught = true
+            self.assertEqual(e, "oops")
+        }
+        self.assertTrue(caught)
+    }
+
+    func testFinally {
+        var log = ""
+        try {
+            log = log ++ "try "
+            throw "err"
+        } catch (e) {
+            log = log ++ "catch "
+        } finally {
+            log = log ++ "finally"
+        }
+        self.assertEqual(log, "try catch finally")
+    }
+
+    func testAssertThrowsCatchesThrow {
+        self.assertThrows(() => {
+            throw "boom"
+        })
+    }
+}
+
+class ClosureTest : TestCase {
+    func testArrowFunc {
+        let double = (x) => x * 2
+        self.assertEqual(double.call(21), 42)
+    }
+
+    func testClosureCapture {
+        let multiplier = 10
+        let fn = (x) => x * multiplier
+        self.assertEqual(fn.call(5), 50)
+    }
+
+    func testHigherOrder {
+        self.assertEqual(apply((x) => x + 1, 41), 42)
+    }
+}
+
+class TypeConversionTest : TestCase {
+    func testIntegerToFloat {
+        self.assertEqual(42.toFloat, 42.0)
+    }
+
+    func testFloatToInteger {
+        self.assertEqual(3.7.toInteger, 3)
+    }
+
+    func testToString {
+        self.assertEqual(42.toString, "42")
+        self.assertEqual(true.toString, "true")
+        self.assertEqual(nil.toString, "nil")
+    }
+}

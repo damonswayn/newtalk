@@ -1,0 +1,196 @@
+// Tests for Newtalk collection types and their methods
+
+class ArrayTest : TestCase {
+    var arr
+
+    func setUp {
+        self.arr = [3, 1, 4, 1, 5, 9]
+    }
+
+    func testLength {
+        self.assertEqual(self.arr.length, 6)
+    }
+
+    func testAt {
+        self.assertEqual(self.arr[0], 3)
+        self.assertEqual(self.arr[5], 9)
+    }
+
+    func testPush {
+        self.arr.push(2)
+        self.assertEqual(self.arr.length, 7)
+        self.assertEqual(self.arr[6], 2)
+    }
+
+    func testContains {
+        self.assertTrue(self.arr.contains(4))
+        self.assertFalse(self.arr.contains(99))
+    }
+
+    func testIndexOf {
+        self.assertEqual(self.arr.indexOf(4), 2)
+        self.assertEqual(self.arr.indexOf(99), -1)
+    }
+
+    func testFirst {
+        self.assertEqual(self.arr.first, 3)
+    }
+
+    func testLast {
+        self.assertEqual(self.arr.last, 9)
+    }
+
+    func testIsEmpty {
+        self.assertFalse(self.arr.isEmpty)
+        self.assertTrue([].isEmpty)
+    }
+
+    func testMap {
+        let doubled = self.arr.map((x) => x * 2)
+        self.assertEqual(doubled[0], 6)
+        self.assertEqual(doubled.length, 6)
+    }
+
+    func testFilter {
+        let big = self.arr.filter((x) => x > 3)
+        self.assertEqual(big.length, 3)
+        self.assertContains(big, 4)
+        self.assertContains(big, 5)
+        self.assertContains(big, 9)
+    }
+
+    func testReduce {
+        let sum = self.arr.reduce(0, (acc, x) => acc + x)
+        self.assertEqual(sum, 23)
+    }
+
+    func testReverse {
+        let rev = self.arr.reverse
+        self.assertEqual(rev[0], 9)
+        self.assertEqual(rev[5], 3)
+    }
+
+    func testSort {
+        let sorted = self.arr.sort()
+        self.assertEqual(sorted[0], 1)
+        self.assertEqual(sorted[5], 9)
+    }
+
+    func testZip {
+        let pairs = [1, 2, 3].zip([10, 20, 30])
+        self.assertEqual(pairs.length, 3)
+        self.assertEqual(pairs[0][0], 1)
+        self.assertEqual(pairs[0][1], 10)
+    }
+
+    func testFlatMap {
+        let result = [1, 2, 3].flatMap((x) => [x, x * 10])
+        self.assertEqual(result.length, 6)
+        self.assertEqual(result[0], 1)
+        self.assertEqual(result[1], 10)
+    }
+}
+
+class DictTest : TestCase {
+    var dict
+
+    func setUp {
+        self.dict = #{"name": "Newtalk", "version": 1, "stable": true}
+    }
+
+    func testAt {
+        self.assertEqual(self.dict["name"], "Newtalk")
+        self.assertEqual(self.dict["version"], 1)
+    }
+
+    func testLength {
+        self.assertEqual(self.dict.length, 3)
+    }
+
+    func testKeys {
+        let keys = self.dict.keys
+        self.assertEqual(keys.length, 3)
+        self.assertContains(keys, "name")
+    }
+
+    func testValues {
+        let vals = self.dict.values
+        self.assertEqual(vals.length, 3)
+        self.assertContains(vals, "Newtalk")
+    }
+
+    func testContainsKey {
+        self.assertTrue(self.dict.containsKey("name"))
+        self.assertFalse(self.dict.containsKey("missing"))
+    }
+
+    func testMissingKeyReturnsNil {
+        self.assertNil(self.dict["nonexistent"])
+    }
+
+    func testMerge {
+        let extra = #{"version": 2, "debug": false}
+        let merged = self.dict.merge(extra)
+        self.assertEqual(merged["version"], 2)
+        self.assertEqual(merged.length, 4)
+    }
+
+    func testRemove {
+        let smaller = self.dict.remove("version")
+        self.assertEqual(smaller.length, 2)
+        self.assertFalse(smaller.containsKey("version"))
+    }
+
+    func testSubscriptAssign {
+        self.dict["version"] = 2
+        self.assertEqual(self.dict["version"], 2)
+    }
+}
+
+class StringTest : TestCase {
+    func testLength {
+        self.assertEqual("hello".length, 5)
+    }
+
+    func testConcat {
+        self.assertEqual("hello" ++ " " ++ "world", "hello world")
+    }
+
+    func testInterpolation {
+        let name = "Newtalk"
+        self.assertEqual("Hello, #{name}!", "Hello, Newtalk!")
+    }
+
+    func testSplit {
+        let parts = "a,b,c".split(",")
+        self.assertEqual(parts.length, 3)
+        self.assertEqual(parts[0], "a")
+    }
+
+    func testTrim {
+        self.assertEqual("  hello  ".trim, "hello")
+    }
+
+    func testContains {
+        self.assertTrue("hello world".contains("world"))
+        self.assertFalse("hello".contains("xyz"))
+    }
+
+    func testToUpper {
+        self.assertEqual("hello".toUpper, "HELLO")
+    }
+
+    func testToLower {
+        self.assertEqual("HELLO".toLower, "hello")
+    }
+
+    func testToInteger {
+        self.assertEqual("42".toInteger, 42)
+        self.assertNil("abc".toInteger)
+    }
+
+    func testToFloat {
+        self.assertEqual("3.14".toFloat, 3.14)
+        self.assertNil("xyz".toFloat)
+    }
+}

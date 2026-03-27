@@ -579,3 +579,5 @@ The `examples/` directory contains programs demonstrating each feature:
 | `require/` | Multi-file imports with require |
 | `custom_collection.nt` | Iterable/ArrayAccess traits, subscript syntax |
 | `calculator_test.nt` | SUnit-style testing with TestCase |
+| `collections_test.nt` | Array, Dict, String test suites |
+| `language_test.nt` | Inheritance, control flow, closures, error handling |
