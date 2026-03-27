@@ -27,9 +27,18 @@ func main() {
 		}
 	}
 
-	if len(filteredArgs) > 0 && filteredArgs[0] == "test" {
-		runTests(filteredArgs[1:])
-		return
+	if len(filteredArgs) > 0 {
+		switch filteredArgs[0] {
+		case "test":
+			runTests(filteredArgs[1:])
+			return
+		case "fmt":
+			runFormat(filteredArgs[1:])
+			return
+		case "check":
+			runCheck(filteredArgs[1:])
+			return
+		}
 	}
 
 	if len(filteredArgs) == 0 {

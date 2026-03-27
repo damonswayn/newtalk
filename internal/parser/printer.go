@@ -6,6 +6,24 @@ import (
 	"strings"
 )
 
+// PrintProgram converts a full program back to formatted Newtalk source text.
+func PrintProgram(prog *Program) string {
+	var b strings.Builder
+	for i, decl := range prog.Decls {
+		writeDecl(&b, decl, 0)
+		// Add blank line between top-level declarations (except between
+		// consecutive expression statements which are likely REPL-style lines)
+		if i < len(prog.Decls)-1 {
+			_, isStmt1 := decl.(*StmtDecl)
+			_, isStmt2 := prog.Decls[i+1].(*StmtDecl)
+			if !(isStmt1 && isStmt2) {
+				b.WriteByte('\n')
+			}
+		}
+	}
+	return b.String()
+}
+
 // PrintExpr converts an expression AST node back to Newtalk source text.
 func PrintExpr(expr Expr) string {
 	var b strings.Builder

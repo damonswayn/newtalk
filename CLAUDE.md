@@ -36,7 +36,9 @@ make test.unit FILE=path — Run a specific Go test file
 make test.cover      — Run Go tests with coverage
 make test.nt         — Run all Newtalk example tests (dot output)
 make test.nt.v       — Run all Newtalk example tests (verbose)
-make fmt             — Format code
+make fmt             — Format Go code (gofmt)
+make fmt.nt          — Format all Newtalk example files
+make check           — Parse-check all Newtalk example files
 ```
 
 ## Running Programs

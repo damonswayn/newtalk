@@ -40,6 +40,12 @@ test.mutation.parser:
 fmt:
 	gofmt -w .
 
+fmt.nt:
+	go run ./cmd/newtalk/ fmt examples/*.nt
+
+check:
+	go run ./cmd/newtalk/ check examples/*.nt
+
 # Cleanup
 clean:
 	go clean ./...
