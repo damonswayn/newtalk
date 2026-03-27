@@ -2556,3 +2556,76 @@ func TestAssertNil(t *testing.T) {
 		}
 	})
 }
+
+// ---------------------------------------------------------------------------
+// RunTests
+// ---------------------------------------------------------------------------
+
+func TestRunTestsBasic(t *testing.T) {
+	var buf bytes.Buffer
+	interp := New(&buf, strings.NewReader(""))
+	interp.Eval(`
+		class MathTest : TestCase {
+			func testAdd { self.assertEqual(2 + 3, 5) }
+			func testSub { self.assertEqual(5 - 3, 2) }
+		}
+	`)
+	failures := interp.RunTests(false)
+	if failures != 0 {
+		t.Errorf("expected 0 failures, got %d\noutput: %s", failures, buf.String())
+	}
+	if !strings.Contains(buf.String(), "2 passed") {
+		t.Errorf("expected '2 passed' in output: %s", buf.String())
+	}
+}
+
+func TestRunTestsWithFailure(t *testing.T) {
+	var buf bytes.Buffer
+	interp := New(&buf, strings.NewReader(""))
+	interp.Eval(`
+		class FailTest : TestCase {
+			func testWrong { self.assertEqual(1, 2) }
+		}
+	`)
+	failures := interp.RunTests(false)
+	if failures != 1 {
+		t.Errorf("expected 1 failure, got %d", failures)
+	}
+	if !strings.Contains(buf.String(), "FAIL") {
+		t.Errorf("expected FAIL in output: %s", buf.String())
+	}
+}
+
+func TestRunTestsVerbose(t *testing.T) {
+	var buf bytes.Buffer
+	interp := New(&buf, strings.NewReader(""))
+	interp.Eval(`
+		class VerbTest : TestCase {
+			func testOne { self.assertTrue(true) }
+		}
+	`)
+	interp.RunTests(true)
+	if !strings.Contains(buf.String(), "PASS") {
+		t.Errorf("expected PASS in verbose output: %s", buf.String())
+	}
+}
+
+func TestRunTestsSetUpTearDown(t *testing.T) {
+	var buf bytes.Buffer
+	interp := New(&buf, strings.NewReader(""))
+	interp.Eval(`
+		var log = []
+		class LifecycleTest : TestCase {
+			func setUp { log.push("setUp") }
+			func tearDown { log.push("tearDown") }
+			func testA { log.push("testA") }
+			func testB { log.push("testB") }
+		}
+	`)
+	interp.RunTests(false)
+	logVal, _ := interp.Globals().Get("log")
+	arr := logVal.(*runtime.NtArray)
+	if len(arr.Elements) != 6 {
+		t.Fatalf("expected 6 log entries, got %d: %v", len(arr.Elements), arr)
+	}
+}

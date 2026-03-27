@@ -1,10 +1,13 @@
 package interpreter
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 
 	"github.com/damonswayn/newtalk/internal/lexer"
@@ -345,4 +348,242 @@ func (interp *Interpreter) LoadImage(path string) error {
 	}
 
 	return runtime.DeserializeGlobals(data, interp.globals, methodRebuilder, blockRebuilder)
+}
+
+// TestResult records the outcome of a single test method execution.
+type TestResult struct {
+	ClassName  string
+	MethodName string
+	Passed     bool
+	IsError    bool
+	Message    string
+}
+
+// RunTests discovers all TestCase subclasses in globals, runs their test
+// methods through the setUp/test/tearDown lifecycle, and prints results.
+// Returns the number of failures + errors.
+func (interp *Interpreter) RunTests(verbose bool) int {
+	testCaseVal, err := interp.globals.Get("TestCase")
+	if err != nil {
+		fmt.Fprintf(interp.output, "TestCase class not found\n")
+		return 1
+	}
+	testCaseClass, ok := testCaseVal.(*runtime.NtClass)
+	if !ok {
+		fmt.Fprintf(interp.output, "TestCase is not a class\n")
+		return 1
+	}
+
+	// Collect test classes from globals.
+	var testClasses []*runtime.NtClass
+	for _, b := range interp.globals.ExportBindings() {
+		cls, ok := b.Value.(*runtime.NtClass)
+		if !ok {
+			continue
+		}
+		if isSubclassOf(cls, testCaseClass) {
+			testClasses = append(testClasses, cls)
+		}
+	}
+
+	sort.Slice(testClasses, func(i, j int) bool {
+		return testClasses[i].Name < testClasses[j].Name
+	})
+
+	var allResults []TestResult
+	var dotBuf bytes.Buffer
+
+	for _, cls := range testClasses {
+		results := interp.runTestClass(cls, verbose, &dotBuf)
+		allResults = append(allResults, results...)
+	}
+
+	interp.printTestSummary(allResults, verbose, &dotBuf)
+
+	failures := 0
+	for _, r := range allResults {
+		if !r.Passed {
+			failures++
+		}
+	}
+	return failures
+}
+
+// isSubclassOf returns true if cls has ancestor anywhere in its superclass chain.
+func isSubclassOf(cls, ancestor *runtime.NtClass) bool {
+	current := cls.Superclass
+	for current != nil {
+		if current == ancestor {
+			return true
+		}
+		current = current.Superclass
+	}
+	return false
+}
+
+// runTestClass runs all test methods on a single test class and returns results.
+func (interp *Interpreter) runTestClass(cls *runtime.NtClass, verbose bool, dotBuf *bytes.Buffer) []TestResult {
+	// Collect test method names from this class only (not inherited).
+	var testNames []string
+	for name := range cls.Methods {
+		if strings.HasPrefix(name, "test") {
+			testNames = append(testNames, name)
+		}
+	}
+	sort.Strings(testNames)
+
+	// Call setUpAll on metaclass if defined.
+	if cls.MetaClass != nil {
+		if m, ok := cls.MetaClass.Lookup("setUpAll"); ok {
+			m.Fn(cls, nil) //nolint:errcheck
+		}
+	}
+
+	var results []TestResult
+	for _, name := range testNames {
+		method, _ := cls.Lookup(name)
+		result := interp.runSingleTest(cls, name, method, verbose)
+		results = append(results, result)
+
+		if !verbose {
+			if result.IsError {
+				dotBuf.WriteString("E")
+			} else if !result.Passed {
+				dotBuf.WriteString("F")
+			} else {
+				dotBuf.WriteString(".")
+			}
+		}
+	}
+
+	// Call tearDownAll on metaclass if defined.
+	if cls.MetaClass != nil {
+		if m, ok := cls.MetaClass.Lookup("tearDownAll"); ok {
+			m.Fn(cls, nil) //nolint:errcheck
+		}
+	}
+
+	return results
+}
+
+// runSingleTest creates an instance, runs setUp/test/tearDown, and returns the result.
+func (interp *Interpreter) runSingleTest(cls *runtime.NtClass, methodName string, method *runtime.NtMethod, verbose bool) TestResult {
+	result := TestResult{
+		ClassName:  cls.Name,
+		MethodName: methodName,
+		Passed:     true,
+	}
+
+	// Create instance via alloc.
+	inst, allocErr := cls.Send("alloc", nil)
+	if allocErr != nil {
+		result.Passed = false
+		result.IsError = true
+		result.Message = fmt.Sprintf("alloc failed: %v", allocErr)
+		if verbose {
+			fmt.Fprintf(interp.output, "  ERROR %s.%s - %s\n", cls.Name, methodName, result.Message)
+		}
+		return result
+	}
+
+	// Run setUp.
+	setUpFailed := false
+	if setUp, ok := cls.Lookup("setUp"); ok {
+		_, setUpErr := setUp.Fn(inst, nil)
+		if setUpErr != nil {
+			setUpFailed = true
+			result.Passed = false
+			result.IsError = true
+			result.Message = fmt.Sprintf("setUp failed: %v", setUpErr)
+		}
+	}
+
+	// Run test method (skip if setUp failed).
+	if !setUpFailed {
+		_, testErr := method.Fn(inst, nil)
+		if testErr != nil {
+			result.Passed = false
+			if ts, ok := testErr.(*ThrowSignal); ok {
+				if isAssertionError(ts.Value) {
+					result.Message = ts.Value.String()
+				} else {
+					result.IsError = true
+					result.Message = fmt.Sprintf("unexpected exception: %s", ts.Value.String())
+				}
+			} else if _, ok := testErr.(*RuntimeError); ok {
+				result.IsError = true
+				result.Message = testErr.Error()
+			} else {
+				result.IsError = true
+				result.Message = testErr.Error()
+			}
+		}
+	}
+
+	// Always run tearDown.
+	if tearDown, ok := cls.Lookup("tearDown"); ok {
+		tearDown.Fn(inst, nil) //nolint:errcheck
+	}
+
+	if verbose {
+		if result.IsError {
+			fmt.Fprintf(interp.output, "  ERROR %s.%s - %s\n", cls.Name, methodName, result.Message)
+		} else if !result.Passed {
+			fmt.Fprintf(interp.output, "  FAIL  %s.%s - %s\n", cls.Name, methodName, result.Message)
+		} else {
+			fmt.Fprintf(interp.output, "  PASS  %s.%s\n", cls.Name, methodName)
+		}
+	}
+
+	return result
+}
+
+// isAssertionError checks whether an Object is an NtInstance of AssertionError.
+func isAssertionError(obj runtime.Object) bool {
+	inst, ok := obj.(*runtime.NtInstance)
+	if !ok {
+		return false
+	}
+	return inst.Cls.Name == "AssertionError"
+}
+
+// printTestSummary outputs the final test report.
+func (interp *Interpreter) printTestSummary(results []TestResult, verbose bool, dotBuf *bytes.Buffer) {
+	passed := 0
+	failed := 0
+	errors := 0
+	var failures []TestResult
+
+	for _, r := range results {
+		if r.Passed {
+			passed++
+		} else if r.IsError {
+			errors++
+			failures = append(failures, r)
+		} else {
+			failed++
+			failures = append(failures, r)
+		}
+	}
+
+	if !verbose {
+		fmt.Fprintf(interp.output, "%s\n", dotBuf.String())
+		for _, f := range failures {
+			label := "FAIL"
+			if f.IsError {
+				label = "ERROR"
+			}
+			fmt.Fprintf(interp.output, "%s: %s.%s - %s\n", label, f.ClassName, f.MethodName, f.Message)
+		}
+	}
+
+	total := len(results)
+	parts := []string{fmt.Sprintf("%d passed", passed)}
+	if failed > 0 {
+		parts = append(parts, fmt.Sprintf("%d failed", failed))
+	}
+	if errors > 0 {
+		parts = append(parts, fmt.Sprintf("%d error", errors))
+	}
+	fmt.Fprintf(interp.output, "%s (%d tests)\n", strings.Join(parts, ", "), total)
 }
