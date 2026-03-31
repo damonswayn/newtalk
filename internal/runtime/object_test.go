@@ -1449,3 +1449,121 @@ func TestStringLessThanWrongType(t *testing.T) {
 		t.Fatal("expected error for < with non-string arg")
 	}
 }
+
+func TestStringStartsWith(t *testing.T) {
+	result, err := NewString("hello world").Send("startsWith", []Object{NewString("hello")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result != NtTrue {
+		t.Error("expected true for matching prefix")
+	}
+	result, err = NewString("hello").Send("startsWith", []Object{NewString("world")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result != NtFalse {
+		t.Error("expected false for non-matching prefix")
+	}
+}
+
+func TestStringEndsWith(t *testing.T) {
+	result, err := NewString("hello world").Send("endsWith", []Object{NewString("world")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result != NtTrue {
+		t.Error("expected true for matching suffix")
+	}
+	result, err = NewString("hello world").Send("endsWith", []Object{NewString("hello")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result != NtFalse {
+		t.Error("expected false for non-matching suffix")
+	}
+}
+
+func TestStringReplace(t *testing.T) {
+	result, err := NewString("hello world").Send("replace", []Object{NewString("world"), NewString("newtalk")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	s, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if s.Value != "hello newtalk" {
+		t.Errorf("got %q, want %q", s.Value, "hello newtalk")
+	}
+}
+
+func TestStringReplaceAll(t *testing.T) {
+	result, err := NewString("aabbaa").Send("replace", []Object{NewString("a"), NewString("x")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	s, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if s.Value != "xxbbxx" {
+		t.Errorf("got %q, want %q", s.Value, "xxbbxx")
+	}
+}
+
+func TestStringRepeat(t *testing.T) {
+	result, err := NewString("ha").Send("repeat", []Object{NewInteger(3)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	s, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if s.Value != "hahaha" {
+		t.Errorf("got %q, want %q", s.Value, "hahaha")
+	}
+}
+
+func TestStringPadLeft(t *testing.T) {
+	result, err := NewString("42").Send("padLeft", []Object{NewInteger(5), NewString("0")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	s, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if s.Value != "00042" {
+		t.Errorf("got %q, want %q", s.Value, "00042")
+	}
+}
+
+func TestStringPadLeftAlreadyWide(t *testing.T) {
+	result, err := NewString("hello").Send("padLeft", []Object{NewInteger(3), NewString("0")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	s, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if s.Value != "hello" {
+		t.Errorf("got %q, want %q (no padding when already wide enough)", s.Value, "hello")
+	}
+}
+
+func TestStringPadRight(t *testing.T) {
+	result, err := NewString("hi").Send("padRight", []Object{NewInteger(5), NewString(".")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	s, ok := result.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if s.Value != "hi..." {
+		t.Errorf("got %q, want %q", s.Value, "hi...")
+	}
+}

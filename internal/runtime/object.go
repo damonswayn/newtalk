@@ -426,6 +426,86 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		}
 		return NewString(re.ReplaceAllString(n.Value, replacement.Value)), nil
 
+	case "startsWith":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtString \"startsWith\" expects 1 argument, got %d", len(args))
+		}
+		prefix, ok := args[0].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"startsWith\" expects string argument, got %T", args[0])
+		}
+		return NewBool(strings.HasPrefix(n.Value, prefix.Value)), nil
+
+	case "endsWith":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtString \"endsWith\" expects 1 argument, got %d", len(args))
+		}
+		suffix, ok := args[0].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"endsWith\" expects string argument, got %T", args[0])
+		}
+		return NewBool(strings.HasSuffix(n.Value, suffix.Value)), nil
+
+	case "replace":
+		if len(args) != 2 {
+			return nil, fmt.Errorf("NtString \"replace\" expects 2 arguments, got %d", len(args))
+		}
+		old, ok := args[0].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"replace\" expects string argument, got %T", args[0])
+		}
+		newStr, ok := args[1].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"replace\" expects string argument, got %T", args[1])
+		}
+		return NewString(strings.ReplaceAll(n.Value, old.Value, newStr.Value)), nil
+
+	case "repeat":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("NtString \"repeat\" expects 1 argument, got %d", len(args))
+		}
+		count, ok := args[0].(*NtInteger)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"repeat\" expects integer argument, got %T", args[0])
+		}
+		return NewString(strings.Repeat(n.Value, int(count.Value))), nil
+
+	case "padLeft":
+		if len(args) != 2 {
+			return nil, fmt.Errorf("NtString \"padLeft\" expects 2 arguments, got %d", len(args))
+		}
+		width, ok := args[0].(*NtInteger)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"padLeft\" expects integer width, got %T", args[0])
+		}
+		pad, ok := args[1].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"padLeft\" expects string pad char, got %T", args[1])
+		}
+		s := n.Value
+		for utf8.RuneCountInString(s) < int(width.Value) {
+			s = pad.Value + s
+		}
+		return NewString(s), nil
+
+	case "padRight":
+		if len(args) != 2 {
+			return nil, fmt.Errorf("NtString \"padRight\" expects 2 arguments, got %d", len(args))
+		}
+		width, ok := args[0].(*NtInteger)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"padRight\" expects integer width, got %T", args[0])
+		}
+		pad, ok := args[1].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("NtString \"padRight\" expects string pad char, got %T", args[1])
+		}
+		s := n.Value
+		for utf8.RuneCountInString(s) < int(width.Value) {
+			s = s + pad.Value
+		}
+		return NewString(s), nil
+
 	case "toString":
 		return n, nil
 
