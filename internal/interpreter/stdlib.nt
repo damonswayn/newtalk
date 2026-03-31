@@ -137,6 +137,17 @@ class Array : Iterable {
         }
         return result
     }
+
+    func eachWithIndex(fn) {
+        var i = 0
+        let iter = self.iterator
+        var item = iter.next
+        while (item != nil) {
+            fn.call(item, i)
+            i = i + 1
+            item = iter.next
+        }
+    }
 }
 
 class Integer {

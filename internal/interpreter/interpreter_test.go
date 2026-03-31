@@ -2802,3 +2802,79 @@ func TestMathMinMax(t *testing.T) {
 func TestMathPow(t *testing.T) {
 	assertFloat(t, evalProgram(t, "let _r = Math.pow(2, 10)"), 1024.0)
 }
+
+// ---------------------------------------------------------------------------
+// Collection stdlib additions: eachWithIndex, Dict for-in
+// ---------------------------------------------------------------------------
+
+func TestArrayEachWithIndex(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		var sum = 0
+		let nums = [10, 20, 30]
+		nums.eachWithIndex((item, i) => {
+			sum = sum + i
+		})
+		let _r = sum
+	`), 3) // 0 + 1 + 2
+}
+
+func TestArrayEachWithIndexItems(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		var total = 0
+		let nums = [10, 20, 30]
+		nums.eachWithIndex((item, i) => {
+			total = total + item
+		})
+		let _r = total
+	`), 60)
+}
+
+func TestDictForIn(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		var count = 0
+		let d = #{"a": 1, "b": 2}
+		for (pair in d) {
+			count = count + 1
+		}
+		let _r = count
+	`), 2)
+}
+
+func TestArrayTakeInterpreter(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let src = [1, 2, 3, 4, 5]
+		let arr = src.take(3)
+		let _r = arr.length
+	`), 3)
+}
+
+func TestArrayDropInterpreter(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let src = [1, 2, 3, 4, 5]
+		let arr = src.drop(2)
+		let _r = arr.length
+	`), 3)
+}
+
+func TestArrayUniqueInterpreter(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let src = [1, 2, 1, 3, 2]
+		let arr = src.unique
+		let _r = arr.length
+	`), 3)
+}
+
+func TestArrayChunkInterpreter(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let src = [1, 2, 3, 4, 5]
+		let arr = src.chunk(2)
+		let _r = arr.length
+	`), 3)
+}
+
+func TestArrayJoinInterpreter(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		let parts = ["a", "b", "c"]
+		let _r = parts.join(", ")
+	`), "a, b, c")
+}
