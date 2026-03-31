@@ -218,6 +218,11 @@ func (l *Lexer) NextToken() (Token, error) {
 			l.advance()
 			return Token{Type: TokenOr, Literal: "||", Pos: pos}, nil
 		}
+		if l.peek() == '>' {
+			l.advance()
+			l.advance()
+			return Token{Type: TokenPipeArrow, Literal: "|>", Pos: pos}, nil
+		}
 		l.advance()
 		return Token{Type: TokenPipe, Literal: "|", Pos: pos}, nil
 

@@ -532,3 +532,14 @@ type AwaitExpr struct {
 func (e *AwaitExpr) nodeType() string    { return "AwaitExpr" }
 func (e *AwaitExpr) Pos() lexer.Position { return e.ExprPos }
 func (e *AwaitExpr) exprNode()           {}
+
+// PipeExpr represents "left |> right" which passes left as the first argument to right.
+type PipeExpr struct {
+	Left    Expr
+	Right   Expr
+	ExprPos lexer.Position
+}
+
+func (e *PipeExpr) nodeType() string    { return "PipeExpr" }
+func (e *PipeExpr) Pos() lexer.Position { return e.ExprPos }
+func (e *PipeExpr) exprNode()           {}

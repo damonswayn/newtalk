@@ -2743,3 +2743,34 @@ func TestDefaultParamsExpression(t *testing.T) {
 		let _r = compute()
 	`), 200)
 }
+
+// ---------------------------------------------------------------------------
+// Pipe operator (|>)
+// ---------------------------------------------------------------------------
+
+func TestPipeOperator(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		func double(x) { return x * 2 }
+		let _r = 5 |> double
+	`), 10)
+}
+
+func TestPipeChain(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		func double(x) { return x * 2 }
+		func addOne(x) { return x + 1 }
+		let _r = 5 |> double |> addOne
+	`), 11)
+}
+
+func TestPipeWithBlock(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let _r = 5 |> (x) => x * 3
+	`), 15)
+}
+
+func TestPipeWithMethod(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		let _r = "hello" |> (s) => s.toUpper
+	`), "HELLO")
+}

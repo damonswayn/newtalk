@@ -211,6 +211,26 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 		}()
 		return future, nil
 
+	case *parser.PipeExpr:
+		left, err := interp.eval(node.Left, env)
+		if err != nil {
+			return nil, err
+		}
+		right, err := interp.eval(node.Right, env)
+		if err != nil {
+			return nil, err
+		}
+		result, callErr := right.Send("call", []runtime.Object{left})
+		if callErr != nil {
+			switch callErr.(type) {
+			case *RuntimeError, *ThrowSignal, *ReturnSignal:
+				return nil, callErr
+			default:
+				return nil, &RuntimeError{Pos: node.Pos(), Message: callErr.Error()}
+			}
+		}
+		return result, nil
+
 	case *parser.AwaitExpr:
 		val, err := interp.eval(node.Value, env)
 		if err != nil {

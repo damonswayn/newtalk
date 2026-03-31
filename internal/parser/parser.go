@@ -985,7 +985,23 @@ func (p *Parser) parseExprOrAssignStmt() (Stmt, error) {
 // ---------------------------------------------------------------------------
 
 func (p *Parser) parseExpr() (Expr, error) {
-	return p.parseOr()
+	return p.parsePipe()
+}
+
+func (p *Parser) parsePipe() (Expr, error) {
+	left, err := p.parseOr()
+	if err != nil {
+		return nil, err
+	}
+	for p.check(lexer.TokenPipeArrow) {
+		p.advance()
+		right, err := p.parseOr()
+		if err != nil {
+			return nil, err
+		}
+		left = &PipeExpr{Left: left, Right: right, ExprPos: left.Pos()}
+	}
+	return left, nil
 }
 
 func (p *Parser) parseOr() (Expr, error) {

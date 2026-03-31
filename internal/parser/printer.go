@@ -159,6 +159,11 @@ func writeExpr(b *strings.Builder, expr Expr) {
 		b.WriteString("await ")
 		writeExpr(b, e.Value)
 
+	case *PipeExpr:
+		writeExpr(b, e.Left)
+		b.WriteString(" |> ")
+		writeExpr(b, e.Right)
+
 	default:
 		b.WriteString(fmt.Sprintf("/* unknown expr %T */", expr))
 	}

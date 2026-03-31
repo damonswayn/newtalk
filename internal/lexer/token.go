@@ -80,6 +80,7 @@ const (
 	TokenDot
 	TokenQuestionDot
 	TokenPipe
+	TokenPipeArrow
 	TokenColon
 	TokenArrow
 	TokenFatArrow
@@ -163,7 +164,8 @@ var tokenNames = map[TokenType]string{
 	TokenDot:         ".",
 	TokenQuestionDot: "?.",
 	TokenPipe:        "|",
-	TokenColon:     ":",
+	TokenPipeArrow:   "|>",
+	TokenColon:       ":",
 	TokenArrow:     "->",
 	TokenFatArrow:  "=>",
 	TokenDotDot:    "..",
