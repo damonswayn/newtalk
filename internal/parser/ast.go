@@ -396,6 +396,7 @@ type MessageSend struct {
 	Selector string
 	Args     []Expr
 	Labels   []string // for keyword messages
+	NilSafe  bool     // true for ?. access
 	ExprPos  lexer.Position
 }
 

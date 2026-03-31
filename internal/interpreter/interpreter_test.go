@@ -2670,3 +2670,35 @@ func TestImportFromGroup(t *testing.T) {
 	result := evalFile(t, dir, "main.nt")
 	assertInt(t, result, 42)
 }
+
+// ---------------------------------------------------------------------------
+// Nil-safe navigation (?.)
+// ---------------------------------------------------------------------------
+
+func TestNilSafeNavigation(t *testing.T) {
+	assertNil(t, evalProgram(t, `
+		let x = nil
+		let _r = x?.toString
+	`))
+}
+
+func TestNilSafeNavigationNonNil(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let x = 42
+		let _r = x?.toString.length
+	`), 2)
+}
+
+func TestNilSafeChain(t *testing.T) {
+	assertNil(t, evalProgram(t, `
+		let x = nil
+		let _r = x?.foo?.bar
+	`))
+}
+
+func TestNilSafeWithArgs(t *testing.T) {
+	assertNil(t, evalProgram(t, `
+		let arr = nil
+		let _r = arr?.at(0)
+	`))
+}

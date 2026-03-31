@@ -1136,7 +1136,8 @@ func (p *Parser) parsePostfix() (Expr, error) {
 	}
 
 	for {
-		if p.check(lexer.TokenDot) {
+		if p.check(lexer.TokenDot) || p.check(lexer.TokenQuestionDot) {
+			nilSafe := p.current().Type == lexer.TokenQuestionDot
 			p.advance()
 			name, err := p.expect(lexer.TokenIdent)
 			if err != nil {
@@ -1151,6 +1152,7 @@ func (p *Parser) parsePostfix() (Expr, error) {
 					expr = &MessageSend{
 						Receiver: expr,
 						Selector: name.Literal,
+						NilSafe:  nilSafe,
 						ExprPos:  expr.Pos(),
 					}
 					continue
@@ -1174,6 +1176,7 @@ func (p *Parser) parsePostfix() (Expr, error) {
 					Selector: selector,
 					Args:     args,
 					Labels:   labels,
+					NilSafe:  nilSafe,
 					ExprPos:  expr.Pos(),
 				}
 			} else {
@@ -1181,6 +1184,7 @@ func (p *Parser) parsePostfix() (Expr, error) {
 				expr = &MessageSend{
 					Receiver: expr,
 					Selector: name.Literal,
+					NilSafe:  nilSafe,
 					ExprPos:  expr.Pos(),
 				}
 			}

@@ -78,6 +78,7 @@ const (
 	TokenHashBrace
 	TokenComma
 	TokenDot
+	TokenQuestionDot
 	TokenPipe
 	TokenColon
 	TokenArrow
@@ -159,8 +160,9 @@ var tokenNames = map[TokenType]string{
 	TokenRBracket:  "]",
 	TokenHashBrace: "#{",
 	TokenComma:     ",",
-	TokenDot:       ".",
-	TokenPipe:      "|",
+	TokenDot:         ".",
+	TokenQuestionDot: "?.",
+	TokenPipe:        "|",
 	TokenColon:     ":",
 	TokenArrow:     "->",
 	TokenFatArrow:  "=>",

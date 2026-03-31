@@ -179,7 +179,11 @@ func writeMessageSend(b *strings.Builder, ms *MessageSend) {
 
 	if ms.Receiver != nil {
 		writeExpr(b, ms.Receiver)
-		b.WriteByte('.')
+		if ms.NilSafe {
+			b.WriteString("?.")
+		} else {
+			b.WriteByte('.')
+		}
 		b.WriteString(baseName)
 		if len(ms.Args) > 0 {
 			b.WriteByte('(')

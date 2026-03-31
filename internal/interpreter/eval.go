@@ -303,6 +303,11 @@ func (interp *Interpreter) evalMessageSend(node *parser.MessageSend, env *runtim
 	if err != nil {
 		return nil, err
 	}
+	if node.NilSafe {
+		if _, isNil := receiver.(*runtime.NtNil); isNil {
+			return runtime.NtNilValue, nil
+		}
+	}
 	result, sendErr := receiver.Send(node.Selector, args)
 	if sendErr != nil {
 		switch sendErr.(type) {

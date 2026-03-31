@@ -277,6 +277,15 @@ func (l *Lexer) NextToken() (Token, error) {
 		l.advance()
 		return Token{Type: TokenColon, Literal: ":", Pos: pos}, nil
 
+	case l.ch == '?':
+		if l.peek() == '.' {
+			l.advance()
+			l.advance()
+			return Token{Type: TokenQuestionDot, Literal: "?.", Pos: pos}, nil
+		}
+		l.advance()
+		return Token{}, l.errorf(pos, "unexpected character '?'")
+
 	case l.ch == ';':
 		l.advance()
 		return Token{Type: TokenSemicolon, Literal: ";", Pos: pos}, nil
