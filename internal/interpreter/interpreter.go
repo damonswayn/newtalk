@@ -251,6 +251,7 @@ func (interp *Interpreter) SaveImage(path string) error {
 		"FileStream": true, "Integer": true, "Float": true,
 		"Array": true, "Range": true,
 		"Iterable": true, "ArrayAccess": true,
+		"JSON": true, "HTTP": true, "Env": true, "Process": true,
 	}
 
 	data, err := runtime.SerializeGlobals(interp.globals, builtinNames)

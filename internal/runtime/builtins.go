@@ -2,11 +2,16 @@ package runtime
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	gomath "math"
 	"math/rand"
+	"net/http"
 	"os"
+	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -212,4 +217,269 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 	env.Define("clock", NewBuiltinFunc("clock", func(args []Object) (Object, error) {
 		return NewFloat(float64(time.Now().UnixNano()) / 1e9), nil
 	}), false)
+
+	// -----------------------------------------------------------------------
+	// JSON module
+	// -----------------------------------------------------------------------
+	jsonMod := NewModule("JSON")
+
+	jsonMod.Define("parse", NewBuiltinFunc("JSON.parse", func(args []Object) (Object, error) {
+		if len(args) != 1 {
+			return nil, fmt.Errorf("JSON.parse expects 1 argument")
+		}
+		s, ok := args[0].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("JSON.parse expects string, got %T", args[0])
+		}
+		var raw interface{}
+		if err := json.Unmarshal([]byte(s.Value), &raw); err != nil {
+			return nil, fmt.Errorf("JSON.parse: %v", err)
+		}
+		return jsonToNewtalk(raw)
+	}))
+
+	jsonMod.Define("stringify", NewBuiltinFunc("JSON.stringify", func(args []Object) (Object, error) {
+		if len(args) != 1 {
+			return nil, fmt.Errorf("JSON.stringify expects 1 argument")
+		}
+		goVal := newtalkToGo(args[0])
+		data, err := json.Marshal(goVal)
+		if err != nil {
+			return nil, fmt.Errorf("JSON.stringify: %v", err)
+		}
+		return NewString(string(data)), nil
+	}))
+
+	env.Define("JSON", jsonMod, false)
+
+	// -----------------------------------------------------------------------
+	// HTTP module
+	// -----------------------------------------------------------------------
+	httpMod := NewModule("HTTP")
+
+	httpMod.Define("get", NewBuiltinFunc("HTTP.get", func(args []Object) (Object, error) {
+		if len(args) < 1 {
+			return nil, fmt.Errorf("HTTP.get expects at least 1 argument (url)")
+		}
+		url, ok := args[0].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("HTTP.get expects string url, got %T", args[0])
+		}
+		resp, err := http.Get(url.Value)
+		if err != nil {
+			return nil, fmt.Errorf("HTTP.get: %v", err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return nil, fmt.Errorf("HTTP.get: reading body: %v", err)
+		}
+		return NewDict([]NtDictEntry{
+			{Key: NewString("status"), Value: NewInteger(int64(resp.StatusCode))},
+			{Key: NewString("body"), Value: NewString(string(body))},
+		}), nil
+	}))
+
+	httpMod.Define("post", NewBuiltinFunc("HTTP.post", func(args []Object) (Object, error) {
+		if len(args) < 2 {
+			return nil, fmt.Errorf("HTTP.post expects at least 2 arguments (url, body)")
+		}
+		url, ok := args[0].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("HTTP.post expects string url")
+		}
+		bodyStr, ok := args[1].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("HTTP.post expects string body")
+		}
+		contentType := "application/json"
+		if len(args) >= 3 {
+			ct, ok := args[2].(*NtString)
+			if ok {
+				contentType = ct.Value
+			}
+		}
+		resp, err := http.Post(url.Value, contentType, strings.NewReader(bodyStr.Value))
+		if err != nil {
+			return nil, fmt.Errorf("HTTP.post: %v", err)
+		}
+		defer resp.Body.Close()
+		respBody, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return nil, fmt.Errorf("HTTP.post: reading body: %v", err)
+		}
+		return NewDict([]NtDictEntry{
+			{Key: NewString("status"), Value: NewInteger(int64(resp.StatusCode))},
+			{Key: NewString("body"), Value: NewString(string(respBody))},
+		}), nil
+	}))
+
+	env.Define("HTTP", httpMod, false)
+
+	// -----------------------------------------------------------------------
+	// Env module
+	// -----------------------------------------------------------------------
+	envMod := NewModule("Env")
+
+	envMod.Define("get", NewBuiltinFunc("Env.get", func(args []Object) (Object, error) {
+		if len(args) != 1 {
+			return nil, fmt.Errorf("Env.get expects 1 argument")
+		}
+		name, ok := args[0].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("Env.get expects string, got %T", args[0])
+		}
+		val, exists := os.LookupEnv(name.Value)
+		if !exists {
+			return NtNilValue, nil
+		}
+		return NewString(val), nil
+	}))
+
+	envMod.Define("set", NewBuiltinFunc("Env.set", func(args []Object) (Object, error) {
+		if len(args) != 2 {
+			return nil, fmt.Errorf("Env.set expects 2 arguments")
+		}
+		name, ok := args[0].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("Env.set expects string name")
+		}
+		value, ok := args[1].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("Env.set expects string value")
+		}
+		if err := os.Setenv(name.Value, value.Value); err != nil {
+			return nil, fmt.Errorf("Env.set: %v", err)
+		}
+		return NtNilValue, nil
+	}))
+
+	envMod.Define("all", NewBuiltinFunc("Env.all", func(args []Object) (Object, error) {
+		entries := []NtDictEntry{}
+		for _, kv := range os.Environ() {
+			parts := strings.SplitN(kv, "=", 2)
+			if len(parts) == 2 {
+				entries = append(entries, NtDictEntry{Key: NewString(parts[0]), Value: NewString(parts[1])})
+			}
+		}
+		return NewDict(entries), nil
+	}))
+
+	env.Define("Env", envMod, false)
+
+	// -----------------------------------------------------------------------
+	// Process module
+	// -----------------------------------------------------------------------
+	processMod := NewModule("Process")
+
+	processMod.Define("exec", NewBuiltinFunc("Process.exec", func(args []Object) (Object, error) {
+		if len(args) != 1 {
+			return nil, fmt.Errorf("Process.exec expects 1 argument")
+		}
+		cmdStr, ok := args[0].(*NtString)
+		if !ok {
+			return nil, fmt.Errorf("Process.exec expects string command")
+		}
+		cmd := exec.Command("sh", "-c", cmdStr.Value)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		exitCode := 0
+		if err != nil {
+			if exitErr, ok := err.(*exec.ExitError); ok {
+				exitCode = exitErr.ExitCode()
+			} else {
+				return nil, fmt.Errorf("Process.exec: %v", err)
+			}
+		}
+		return NewDict([]NtDictEntry{
+			{Key: NewString("stdout"), Value: NewString(stdout.String())},
+			{Key: NewString("stderr"), Value: NewString(stderr.String())},
+			{Key: NewString("exitCode"), Value: NewInteger(int64(exitCode))},
+		}), nil
+	}))
+
+	processMod.Define("args", NewBuiltinFunc("Process.args", func(args []Object) (Object, error) {
+		osArgs := os.Args
+		elems := make([]Object, len(osArgs))
+		for i, a := range osArgs {
+			elems[i] = NewString(a)
+		}
+		return NewArray(elems), nil
+	}))
+
+	env.Define("Process", processMod, false)
+}
+
+// ---------------------------------------------------------------------------
+// JSON conversion helpers
+// ---------------------------------------------------------------------------
+
+func jsonToNewtalk(val interface{}) (Object, error) {
+	switch v := val.(type) {
+	case nil:
+		return NtNilValue, nil
+	case bool:
+		return NewBool(v), nil
+	case float64:
+		if v == float64(int64(v)) {
+			return NewInteger(int64(v)), nil
+		}
+		return NewFloat(v), nil
+	case string:
+		return NewString(v), nil
+	case []interface{}:
+		elems := make([]Object, len(v))
+		for i, item := range v {
+			obj, err := jsonToNewtalk(item)
+			if err != nil {
+				return nil, err
+			}
+			elems[i] = obj
+		}
+		return NewArray(elems), nil
+	case map[string]interface{}:
+		entries := make([]NtDictEntry, 0, len(v))
+		for key, item := range v {
+			obj, err := jsonToNewtalk(item)
+			if err != nil {
+				return nil, err
+			}
+			entries = append(entries, NtDictEntry{Key: NewString(key), Value: obj})
+		}
+		return NewDict(entries), nil
+	default:
+		return NewString(fmt.Sprintf("%v", v)), nil
+	}
+}
+
+func newtalkToGo(obj Object) interface{} {
+	switch v := obj.(type) {
+	case *NtNil:
+		return nil
+	case *NtBool:
+		return v.Value
+	case *NtInteger:
+		return v.Value
+	case *NtFloat:
+		return v.Value
+	case *NtString:
+		return v.Value
+	case *NtArray:
+		arr := make([]interface{}, len(v.Elements))
+		for i, el := range v.Elements {
+			arr[i] = newtalkToGo(el)
+		}
+		return arr
+	case *NtDict:
+		m := make(map[string]interface{})
+		for _, e := range v.Entries {
+			key := e.Key.String()
+			m[key] = newtalkToGo(e.Value)
+		}
+		return m
+	default:
+		return obj.String()
+	}
 }

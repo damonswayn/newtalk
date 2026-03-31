@@ -2878,3 +2878,256 @@ func TestArrayJoinInterpreter(t *testing.T) {
 		let _r = parts.join(", ")
 	`), "a, b, c")
 }
+
+// ---------------------------------------------------------------------------
+// JSON module
+// ---------------------------------------------------------------------------
+
+func TestJSONParse(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let data = JSON.parse("{\"x\": 42}")
+		let _r = data["x"]
+	`), 42)
+}
+
+func TestJSONParseArray(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let arr = JSON.parse("[1, 2, 3]")
+		let _r = arr.length
+	`), 3)
+}
+
+func TestJSONParseString(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		let _r = JSON.parse("\"hello\"")
+	`), "hello")
+}
+
+func TestJSONParseBool(t *testing.T) {
+	assertBool(t, evalProgram(t, `
+		let _r = JSON.parse("true")
+	`), true)
+}
+
+func TestJSONParseNull(t *testing.T) {
+	assertNil(t, evalProgram(t, `
+		let _r = JSON.parse("null")
+	`))
+}
+
+func TestJSONParseFloat(t *testing.T) {
+	assertFloat(t, evalProgram(t, `
+		let _r = JSON.parse("3.14")
+	`), 3.14)
+}
+
+func TestJSONParseNested(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let data = JSON.parse("{\"a\": {\"b\": 99}}")
+		let inner = data["a"]
+		let _r = inner["b"]
+	`), 99)
+}
+
+func TestJSONParseInvalidError(t *testing.T) {
+	_, err := tryEvalProgram(`let _r = JSON.parse("not json")`)
+	if err == nil {
+		t.Fatal("expected error for invalid JSON")
+	}
+}
+
+func TestJSONParseArgCount(t *testing.T) {
+	_, err := tryEvalProgram(`let _r = JSON.parse()`)
+	if err == nil {
+		t.Fatal("expected error for no arguments")
+	}
+}
+
+func TestJSONParseArgType(t *testing.T) {
+	_, err := tryEvalProgram(`let _r = JSON.parse(42)`)
+	if err == nil {
+		t.Fatal("expected error for non-string argument")
+	}
+}
+
+func TestJSONStringify(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		let _r = JSON.stringify(#{"a": 1})
+	`), `{"a":1}`)
+}
+
+func TestJSONStringifyArray(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		let _r = JSON.stringify([1, 2, 3])
+	`), `[1,2,3]`)
+}
+
+func TestJSONStringifyString(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		let _r = JSON.stringify("hello")
+	`), `"hello"`)
+}
+
+func TestJSONStringifyNil(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		let _r = JSON.stringify(nil)
+	`), `null`)
+}
+
+func TestJSONStringifyBool(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		let _r = JSON.stringify(true)
+	`), `true`)
+}
+
+func TestJSONStringifyArgCount(t *testing.T) {
+	_, err := tryEvalProgram(`let _r = JSON.stringify()`)
+	if err == nil {
+		t.Fatal("expected error for no arguments")
+	}
+}
+
+func TestJSONRoundTrip(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let original = #{"name": "test", "value": 42}
+		let json = JSON.stringify(original)
+		let parsed = JSON.parse(json)
+		let _r = parsed["value"]
+	`), 42)
+}
+
+// ---------------------------------------------------------------------------
+// Env module
+// ---------------------------------------------------------------------------
+
+func TestEnvGet(t *testing.T) {
+	interp := New(io.Discard, strings.NewReader(""))
+	result, err := interp.Eval(`Env.get("HOME")`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := result.(*runtime.NtString); !ok {
+		t.Errorf("expected string for HOME, got %T", result)
+	}
+}
+
+func TestEnvGetMissing(t *testing.T) {
+	assertNil(t, evalProgram(t, `
+		let _r = Env.get("NEWTALK_NONEXISTENT_VAR_12345")
+	`))
+}
+
+func TestEnvSetAndGet(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		Env.set("NEWTALK_TEST_VAR_ABC", "hello_nt")
+		let _r = Env.get("NEWTALK_TEST_VAR_ABC")
+	`), "hello_nt")
+	os.Unsetenv("NEWTALK_TEST_VAR_ABC")
+}
+
+func TestEnvAll(t *testing.T) {
+	interp := New(io.Discard, strings.NewReader(""))
+	result, err := interp.Eval(`Env.all()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dict, ok := result.(*runtime.NtDict)
+	if !ok {
+		t.Fatalf("expected *NtDict, got %T", result)
+	}
+	if len(dict.Entries) == 0 {
+		t.Error("expected at least one env var in Env.all()")
+	}
+}
+
+func TestEnvGetArgCount(t *testing.T) {
+	_, err := tryEvalProgram(`let _r = Env.get()`)
+	if err == nil {
+		t.Fatal("expected error for no arguments")
+	}
+}
+
+func TestEnvGetArgType(t *testing.T) {
+	_, err := tryEvalProgram(`let _r = Env.get(42)`)
+	if err == nil {
+		t.Fatal("expected error for non-string argument")
+	}
+}
+
+func TestEnvSetArgCount(t *testing.T) {
+	_, err := tryEvalProgram(`Env.set("X")`)
+	if err == nil {
+		t.Fatal("expected error for wrong argument count")
+	}
+}
+
+func TestEnvSetArgType(t *testing.T) {
+	_, err := tryEvalProgram(`
+		Env.set(42, "value")
+		let _r = nil
+	`)
+	if err == nil {
+		t.Fatal("expected error for non-string name argument")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Process module
+// ---------------------------------------------------------------------------
+
+func TestProcessExec(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		let result = Process.exec("echo hello")
+		let _r = result["stdout"].trim
+	`), "hello")
+}
+
+func TestProcessExecExitCode(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let result = Process.exec("exit 0")
+		let _r = result["exitCode"]
+	`), 0)
+}
+
+func TestProcessExecNonZeroExit(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let result = Process.exec("exit 42")
+		let _r = result["exitCode"]
+	`), 42)
+}
+
+func TestProcessExecStderr(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		let result = Process.exec("echo oops >&2")
+		let _r = result["stderr"].trim
+	`), "oops")
+}
+
+func TestProcessExecArgCount(t *testing.T) {
+	_, err := tryEvalProgram(`let _r = Process.exec()`)
+	if err == nil {
+		t.Fatal("expected error for no arguments")
+	}
+}
+
+func TestProcessExecArgType(t *testing.T) {
+	_, err := tryEvalProgram(`let _r = Process.exec(42)`)
+	if err == nil {
+		t.Fatal("expected error for non-string argument")
+	}
+}
+
+func TestProcessArgs(t *testing.T) {
+	interp := New(io.Discard, strings.NewReader(""))
+	result, err := interp.Eval(`Process.args()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arr, ok := result.(*runtime.NtArray)
+	if !ok {
+		t.Fatalf("expected *NtArray, got %T", result)
+	}
+	if len(arr.Elements) == 0 {
+		t.Error("expected at least one element in Process.args()")
+	}
+}

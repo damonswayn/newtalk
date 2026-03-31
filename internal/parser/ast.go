@@ -393,12 +393,13 @@ func (e *BinaryExpr) exprNode()           {}
 
 // MessageSend represents a message send: receiver.selector(args).
 type MessageSend struct {
-	Receiver Expr
-	Selector string
-	Args     []Expr
-	Labels   []string // for keyword messages
-	NilSafe  bool     // true for ?. access
-	ExprPos  lexer.Position
+	Receiver  Expr
+	Selector  string
+	Args      []Expr
+	Labels    []string // for keyword messages
+	NilSafe   bool     // true for ?. access
+	HasParens bool     // true when written with explicit parentheses, e.g. foo()
+	ExprPos   lexer.Position
 }
 
 func (e *MessageSend) nodeType() string    { return "MessageSend" }

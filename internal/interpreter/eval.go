@@ -328,7 +328,15 @@ func (interp *Interpreter) evalMessageSend(node *parser.MessageSend, env *runtim
 			return runtime.NtNilValue, nil
 		}
 	}
-	result, sendErr := receiver.Send(node.Selector, args)
+	var result runtime.Object
+	var sendErr error
+	// When the receiver is a module and the call used explicit parentheses,
+	// use Call so that zero-arg functions are invoked rather than returned.
+	if mod, ok := receiver.(*runtime.NtModule); ok && node.HasParens {
+		result, sendErr = mod.Call(node.Selector, args)
+	} else {
+		result, sendErr = receiver.Send(node.Selector, args)
+	}
 	if sendErr != nil {
 		switch sendErr.(type) {
 		case *RuntimeError, *ThrowSignal, *ReturnSignal:

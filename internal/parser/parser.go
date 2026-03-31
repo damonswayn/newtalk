@@ -1182,10 +1182,11 @@ func (p *Parser) parsePostfix() (Expr, error) {
 				if p.check(lexer.TokenRParen) {
 					p.advance()
 					expr = &MessageSend{
-						Receiver: expr,
-						Selector: name.Literal,
-						NilSafe:  nilSafe,
-						ExprPos:  expr.Pos(),
+						Receiver:  expr,
+						Selector:  name.Literal,
+						NilSafe:   nilSafe,
+						HasParens: true,
+						ExprPos:   expr.Pos(),
 					}
 					continue
 				}
@@ -1204,12 +1205,13 @@ func (p *Parser) parsePostfix() (Expr, error) {
 				}
 
 				expr = &MessageSend{
-					Receiver: expr,
-					Selector: selector,
-					Args:     args,
-					Labels:   labels,
-					NilSafe:  nilSafe,
-					ExprPos:  expr.Pos(),
+					Receiver:  expr,
+					Selector:  selector,
+					Args:      args,
+					Labels:    labels,
+					NilSafe:   nilSafe,
+					HasParens: true,
+					ExprPos:   expr.Pos(),
 				}
 			} else {
 				// Unary message
@@ -1350,9 +1352,10 @@ func (p *Parser) parsePrimary() (Expr, error) {
 			if p.check(lexer.TokenRParen) {
 				p.advance()
 				return &MessageSend{
-					Receiver: nil,
-					Selector: tok.Literal,
-					ExprPos:  tok.Pos,
+					Receiver:  nil,
+					Selector:  tok.Literal,
+					HasParens: true,
+					ExprPos:   tok.Pos,
 				}, nil
 			}
 			args, labels, err := p.parseCallArgs()
@@ -1367,11 +1370,12 @@ func (p *Parser) parsePrimary() (Expr, error) {
 				selector = buildKeywordSelector(tok.Literal, labels)
 			}
 			return &MessageSend{
-				Receiver: nil,
-				Selector: selector,
-				Args:     args,
-				Labels:   labels,
-				ExprPos:  tok.Pos,
+				Receiver:  nil,
+				Selector:  selector,
+				Args:      args,
+				Labels:    labels,
+				HasParens: true,
+				ExprPos:   tok.Pos,
 			}, nil
 		}
 

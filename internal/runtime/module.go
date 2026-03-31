@@ -45,6 +45,17 @@ func (m *NtModule) Send(sel string, args []Object) (Object, error) {
 	return val, nil
 }
 
+// Call looks up a callable member by selector and invokes it with the given
+// args, even when args is empty. Use this for explicit zero-arg calls like
+// Module.method() as opposed to property-style access like Module.value.
+func (m *NtModule) Call(sel string, args []Object) (Object, error) {
+	val, ok := m.Members[sel]
+	if !ok {
+		return nil, fmt.Errorf("module %s has no member %q", m.Name, sel)
+	}
+	return val.Send("call", args)
+}
+
 // Class returns nil. Modules do not belong to a class.
 func (m *NtModule) Class() *NtClass { return nil }
 
