@@ -134,6 +134,38 @@ let result = match (value) {
 }
 ```
 
+### Nil-Safe Navigation
+
+```newtalk
+let user = nil
+println(user?.name)           // nil (no error)
+println(user?.address?.city)  // nil (chained)
+```
+
+### Default Parameters
+
+```newtalk
+func greet(name = "World") {
+    return "Hello, #{name}!"
+}
+println(greet())          // "Hello, World!"
+println(greet("Newtalk")) // "Hello, Newtalk!"
+```
+
+### Pipe Operator
+
+```newtalk
+let result = 5
+    |> (x) => x * 2
+    |> (x) => x + 1
+// result is 11
+
+// Works with named functions too
+func double(x) { return x * 2 }
+func addOne(x) { return x + 1 }
+let value = 5 |> double |> addOne  // 11
+```
+
 ### Classes
 
 ```newtalk

@@ -86,6 +86,9 @@ go run ./cmd/newtalk/ examples/hello.nt
 - Thread-safe global environment (sync.RWMutex on Env)
 - File imports: require "path/to/file.nt" with relative path resolution and load-once semantics
 - Composite imports: import Foo.Bar from "file.nt", import { A, B } from "file.nt"
+- Nil-safe navigation: obj?.method returns nil if obj is nil
+- Default parameter values: func greet(name = "World")
+- Pipe operator: value |> func for function chaining
 - Iterable trait with iterator protocol (map, filter, reduce, flatMap, first, last, isEmpty, contains, indexOf, toArray)
 - ArrayAccess trait for indexed access contracts
 - Subscript syntax: expr[i] desugars to at, expr[i] = val desugars to atPut
