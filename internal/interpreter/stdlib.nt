@@ -148,6 +148,83 @@ class Array : Iterable {
             item = iter.next
         }
     }
+
+    func take(n) {
+        var result = []
+        var i = 0
+        let iter = self.iterator
+        var item = iter.next
+        while (item != nil && i < n) {
+            result.push(item)
+            i = i + 1
+            item = iter.next
+        }
+        return result
+    }
+
+    func drop(n) {
+        var result = []
+        var i = 0
+        let iter = self.iterator
+        var item = iter.next
+        while (item != nil) {
+            if (i >= n) {
+                result.push(item)
+            }
+            i = i + 1
+            item = iter.next
+        }
+        return result
+    }
+
+    func unique {
+        var result = []
+        let iter = self.iterator
+        var item = iter.next
+        while (item != nil) {
+            if (!result.contains(item)) {
+                result.push(item)
+            }
+            item = iter.next
+        }
+        return result
+    }
+
+    func chunk(size) {
+        var result = []
+        var current = []
+        let iter = self.iterator
+        var item = iter.next
+        while (item != nil) {
+            current.push(item)
+            if (current.length == size) {
+                result.push(current)
+                current = []
+            }
+            item = iter.next
+        }
+        if (!current.isEmpty) {
+            result.push(current)
+        }
+        return result
+    }
+
+    func join(sep) {
+        var result = ""
+        var first = true
+        let iter = self.iterator
+        var item = iter.next
+        while (item != nil) {
+            if (first) {
+                first = false
+            } else {
+                result = result ++ sep
+            }
+            result = result ++ item.toString
+            item = iter.next
+        }
+        return result
+    }
 }
 
 class Integer {

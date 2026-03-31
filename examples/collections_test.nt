@@ -89,6 +89,94 @@ class ArrayTest : TestCase {
         self.assertEqual(result[0], 1)
         self.assertEqual(result[1], 10)
     }
+
+    func testTake {
+        let taken = [1, 2, 3, 4, 5].take(3)
+        self.assertEqual(taken.length, 3)
+        self.assertEqual(taken[0], 1)
+        self.assertEqual(taken[2], 3)
+    }
+
+    func testTakeMoreThanLength {
+        let taken = [1, 2].take(10)
+        self.assertEqual(taken.length, 2)
+    }
+
+    func testTakeZero {
+        let taken = [1, 2, 3].take(0)
+        self.assertEqual(taken.length, 0)
+    }
+
+    func testDrop {
+        let dropped = [1, 2, 3, 4, 5].drop(2)
+        self.assertEqual(dropped.length, 3)
+        self.assertEqual(dropped[0], 3)
+        self.assertEqual(dropped[2], 5)
+    }
+
+    func testDropMoreThanLength {
+        let dropped = [1, 2].drop(10)
+        self.assertEqual(dropped.length, 0)
+    }
+
+    func testDropZero {
+        let dropped = [1, 2, 3].drop(0)
+        self.assertEqual(dropped.length, 3)
+        self.assertEqual(dropped[0], 1)
+    }
+
+    func testUnique {
+        let u = [1, 2, 1, 3, 2].unique
+        self.assertEqual(u.length, 3)
+        self.assertEqual(u[0], 1)
+        self.assertEqual(u[1], 2)
+        self.assertEqual(u[2], 3)
+    }
+
+    func testUniquePreservesOrder {
+        let u = [3, 1, 3, 2].unique
+        self.assertEqual(u[0], 3)
+        self.assertEqual(u[1], 1)
+        self.assertEqual(u[2], 2)
+    }
+
+    func testUniqueEmpty {
+        let u = [].unique
+        self.assertEqual(u.length, 0)
+    }
+
+    func testChunk {
+        let chunks = [1, 2, 3, 4, 5].chunk(2)
+        self.assertEqual(chunks.length, 3)
+        self.assertEqual(chunks[0].length, 2)
+        self.assertEqual(chunks[1].length, 2)
+        self.assertEqual(chunks[2].length, 1)
+    }
+
+    func testChunkEvenSplit {
+        let chunks = [1, 2, 3, 4].chunk(2)
+        self.assertEqual(chunks.length, 2)
+    }
+
+    func testChunkEmpty {
+        let chunks = [].chunk(3)
+        self.assertEqual(chunks.length, 0)
+    }
+
+    func testJoin {
+        let joined = ["a", "b", "c"].join(", ")
+        self.assertEqual(joined, "a, b, c")
+    }
+
+    func testJoinEmpty {
+        let joined = [].join(", ")
+        self.assertEqual(joined, "")
+    }
+
+    func testJoinIntegers {
+        let joined = [1, 2, 3].join("-")
+        self.assertEqual(joined, "1-2-3")
+    }
 }
 
 class DictTest : TestCase {
