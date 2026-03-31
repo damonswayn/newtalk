@@ -89,6 +89,14 @@ go run ./cmd/newtalk/ examples/hello.nt
 - Nil-safe navigation: obj?.method returns nil if obj is nil
 - Default parameter values: func greet(name = "World")
 - Pipe operator: value |> func for function chaining
+- String utilities: startsWith, endsWith, replace, repeat, padLeft, padRight
+- Math module: random, abs, min, max, pow (plus existing pi, e, floor, ceil, round)
+- Array: take, drop, unique, chunk, join, eachWithIndex
+- Dict: each, iterator (for-in support), map, filter
+- JSON module: parse, stringify
+- HTTP module: get, post
+- Env module: get, set, all
+- Process module: exec, args
 - Iterable trait with iterator protocol (map, filter, reduce, flatMap, first, last, isEmpty, contains, indexOf, toArray)
 - ArrayAccess trait for indexed access contracts
 - Subscript syntax: expr[i] desugars to at, expr[i] = val desugars to atPut

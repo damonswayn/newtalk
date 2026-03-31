@@ -497,6 +497,12 @@ Assertions: `assertEqual`, `assertTrue`, `assertFalse`, `assertNil`, `assertThro
 | `reverse` | New array in reverse order |
 | `zip(other)` | Pair elements from two arrays |
 | `sort()` | Natural ordering (integers, floats, strings) |
+| `take(n)` | First n elements |
+| `drop(n)` | All elements after the first n |
+| `unique` | Remove duplicates (by string representation) |
+| `chunk(n)` | Split into arrays of size n |
+| `join(sep)` | Join elements into a string with separator |
+| `eachWithIndex(block)` | Iterate with `(item, index)` |
 | `sort(block)` | Custom comparator: `(a, b) => a > b` |
 
 ### Dict
@@ -510,6 +516,8 @@ Assertions: `assertEqual`, `assertTrue`, `assertFalse`, `assertNil`, `assertThro
 | `containsKey(key)` | True if key exists |
 | `merge(other)` | New dict with other's entries merged in |
 | `remove(key)` | New dict without the given key |
+| `each(block)` | Iterate with `(key, value)` |
+| `iterator` | Returns iterator yielding `[key, value]` pairs |
 
 ### String
 
@@ -530,6 +538,12 @@ Assertions: `assertEqual`, `assertTrue`, `assertFalse`, `assertNil`, `assertThro
 | `replaceRegex(pattern, replacement)` | Replace all matches |
 | `toInteger` | Parse as integer, nil on failure |
 | `toFloat` | Parse as float, nil on failure |
+| `startsWith(prefix)` | True if string starts with prefix |
+| `endsWith(suffix)` | True if string ends with suffix |
+| `replace(old, new)` | Replace all occurrences |
+| `repeat(n)` | Repeat string n times |
+| `padLeft(width, char)` | Pad on the left to width |
+| `padRight(width, char)` | Pad on the right to width |
 
 ### Integer and Float
 
@@ -551,6 +565,40 @@ Assertions: `assertEqual`, `assertTrue`, `assertFalse`, `assertNil`, `assertThro
 | `Math.floor(n)` | Round down to integer |
 | `Math.ceil(n)` | Round up to integer |
 | `Math.round(n)` | Round to nearest integer |
+| `Math.abs(n)` | Absolute value |
+| `Math.min(a, b)` | Smaller of two numbers |
+| `Math.max(a, b)` | Larger of two numbers |
+| `Math.pow(base, exp)` | Exponentiation |
+| `Math.random()` | Random float in [0, 1) |
+
+### JSON Module
+
+| Method | Description |
+|--------|-------------|
+| `JSON.parse(string)` | Parse JSON string to Dict/Array/primitive |
+| `JSON.stringify(value)` | Convert value to JSON string |
+
+### HTTP Module
+
+| Method | Description |
+|--------|-------------|
+| `HTTP.get(url)` | GET request, returns `#{"status": int, "body": string}` |
+| `HTTP.post(url, body, contentType?)` | POST request, same return format |
+
+### Env Module
+
+| Method | Description |
+|--------|-------------|
+| `Env.get(name)` | Get environment variable, nil if not set |
+| `Env.set(name, value)` | Set environment variable |
+| `Env.all()` | Dict of all environment variables |
+
+### Process Module
+
+| Method | Description |
+|--------|-------------|
+| `Process.exec(command)` | Run shell command, returns `#{"stdout", "stderr", "exitCode"}` |
+| `Process.args()` | Array of command-line arguments |
 
 ### All Types
 
