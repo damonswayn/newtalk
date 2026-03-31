@@ -2774,3 +2774,31 @@ func TestPipeWithMethod(t *testing.T) {
 		let _r = "hello" |> (s) => s.toUpper
 	`), "HELLO")
 }
+
+func TestMathRandom(t *testing.T) {
+	result := evalProgram(t, "let f = Math.random\nlet _r = f()")
+	if _, ok := result.(*runtime.NtFloat); !ok {
+		t.Errorf("expected float, got %T", result)
+	}
+}
+
+func TestMathAbs(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = Math.abs(-42)"), 42)
+}
+
+func TestMathAbsPositive(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = Math.abs(7)"), 7)
+}
+
+func TestMathAbsFloat(t *testing.T) {
+	assertFloat(t, evalProgram(t, "let _r = Math.abs(-3.5)"), 3.5)
+}
+
+func TestMathMinMax(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = Math.min(3, 7)"), 3)
+	assertInt(t, evalProgram(t, "let _r = Math.max(3, 7)"), 7)
+}
+
+func TestMathPow(t *testing.T) {
+	assertFloat(t, evalProgram(t, "let _r = Math.pow(2, 10)"), 1024.0)
+}
