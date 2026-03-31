@@ -80,6 +80,7 @@ type Param struct {
 	Label    string // external label (empty if none)
 	Name     string // internal name
 	TypeAnno string // optional type annotation
+	Default  Expr   // optional default value, nil if none
 }
 
 // MethodDecl represents a method or function declaration.

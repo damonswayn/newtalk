@@ -408,10 +408,26 @@ func (p *Parser) parseParam() (Param, error) {
 		if p.check(lexer.TokenIdent) {
 			typeAnno = p.advance().Literal
 		}
-		return Param{Label: first.Literal, Name: first.Literal, TypeAnno: typeAnno}, nil
+		param := Param{Label: first.Literal, Name: first.Literal, TypeAnno: typeAnno}
+		if p.match(lexer.TokenAssign) {
+			def, err := p.parseExpr()
+			if err != nil {
+				return Param{}, err
+			}
+			param.Default = def
+		}
+		return param, nil
 	}
 
-	return Param{Name: first.Literal}, nil
+	param := Param{Name: first.Literal}
+	if p.match(lexer.TokenAssign) {
+		def, err := p.parseExpr()
+		if err != nil {
+			return Param{}, err
+		}
+		param.Default = def
+	}
+	return param, nil
 }
 
 // buildKeywordSelector constructs a keyword selector. The method name is always

@@ -62,6 +62,13 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 			for i, param := range params {
 				if i < len(args) {
 					childEnv.Define(param.Name, args[i], false)
+				} else if param.Default != nil {
+					defVal, defErr := interp.eval(param.Default, childEnv)
+					if defErr != nil {
+						interp.popFrame()
+						return nil, defErr
+					}
+					childEnv.Define(param.Name, defVal, false)
 				} else {
 					childEnv.Define(param.Name, runtime.NtNilValue, false)
 				}
@@ -222,6 +229,13 @@ func (interp *Interpreter) execClassDecl(node *parser.ClassDecl, env *runtime.En
 				for j, param := range methodParams {
 					if j < len(args) {
 						childEnv.Define(param.Name, args[j], false)
+					} else if param.Default != nil {
+						defVal, defErr := interp.eval(param.Default, childEnv)
+						if defErr != nil {
+							interp.popFrame()
+							return nil, defErr
+						}
+						childEnv.Define(param.Name, defVal, false)
 					} else {
 						childEnv.Define(param.Name, runtime.NtNilValue, false)
 					}
@@ -298,6 +312,13 @@ func (interp *Interpreter) reopenClass(cls *runtime.NtClass, node *parser.ClassD
 				for j, param := range methodParams {
 					if j < len(args) {
 						childEnv.Define(param.Name, args[j], false)
+					} else if param.Default != nil {
+						defVal, defErr := interp.eval(param.Default, childEnv)
+						if defErr != nil {
+							interp.popFrame()
+							return nil, defErr
+						}
+						childEnv.Define(param.Name, defVal, false)
 					} else {
 						childEnv.Define(param.Name, runtime.NtNilValue, false)
 					}
@@ -391,6 +412,13 @@ func (interp *Interpreter) execTraitDecl(node *parser.TraitDecl, env *runtime.En
 				for j, param := range methodParams {
 					if j < len(args) {
 						childEnv.Define(param.Name, args[j], false)
+					} else if param.Default != nil {
+						defVal, defErr := interp.eval(param.Default, childEnv)
+						if defErr != nil {
+							interp.popFrame()
+							return nil, defErr
+						}
+						childEnv.Define(param.Name, defVal, false)
 					} else {
 						childEnv.Define(param.Name, runtime.NtNilValue, false)
 					}
@@ -678,6 +706,12 @@ func (interp *Interpreter) spawnActor(
 			for j, param := range methodParams {
 				if j < len(args) {
 					childEnv.Define(param.Name, args[j], false)
+				} else if param.Default != nil {
+					defVal, defErr := actorInterp.eval(param.Default, childEnv)
+					if defErr != nil {
+						return nil, defErr
+					}
+					childEnv.Define(param.Name, defVal, false)
 				} else {
 					childEnv.Define(param.Name, runtime.NtNilValue, false)
 				}

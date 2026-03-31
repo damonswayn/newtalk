@@ -577,6 +577,10 @@ func writeMethodDecl(b *strings.Builder, md *MethodDecl, indent int) {
 					b.WriteString(p.TypeAnno)
 				}
 			}
+			if p.Default != nil {
+				b.WriteString(" = ")
+				writeExpr(b, p.Default)
+			}
 		}
 		b.WriteByte(')')
 	}

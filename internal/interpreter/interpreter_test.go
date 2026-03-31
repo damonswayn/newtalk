@@ -2702,3 +2702,44 @@ func TestNilSafeWithArgs(t *testing.T) {
 		let _r = arr?.at(0)
 	`))
 }
+
+// ---------------------------------------------------------------------------
+// Default parameter values
+// ---------------------------------------------------------------------------
+
+func TestDefaultParams(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		func greet(name = "World") {
+			return "Hello, #{name}!"
+		}
+		let _r = greet()
+	`), "Hello, World!")
+}
+
+func TestDefaultParamsOverride(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		func greet(name = "World") {
+			return "Hello, #{name}!"
+		}
+		let _r = greet("Newtalk")
+	`), "Hello, Newtalk!")
+}
+
+func TestDefaultParamsMultiple(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		func add(a, b = 10) {
+			return a + b
+		}
+		let _r = add(5)
+	`), 15)
+}
+
+func TestDefaultParamsExpression(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let base = 100
+		func compute(x = base * 2) {
+			return x
+		}
+		let _r = compute()
+	`), 200)
+}
