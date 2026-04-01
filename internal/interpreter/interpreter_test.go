@@ -3131,3 +3131,536 @@ func TestProcessArgs(t *testing.T) {
 		t.Error("expected at least one element in Process.args()")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Math module — edge cases targeting mutation survivors
+// ---------------------------------------------------------------------------
+
+func TestMathFloorNegative(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = Math.floor(-1.5)"), -2)
+}
+
+func TestMathFloorIntegerLike(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = Math.floor(3.0)"), 3)
+}
+
+func TestMathCeilNegative(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = Math.ceil(-1.5)"), -1)
+}
+
+func TestMathCeilIntegerLike(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = Math.ceil(3.0)"), 3)
+}
+
+func TestMathRoundHalf(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = Math.round(2.5)"), 3)
+}
+
+func TestMathRoundDown(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = Math.round(2.4)"), 2)
+}
+
+func TestMathAbsZero(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = Math.abs(0)"), 0)
+}
+
+func TestMathAbsZeroFloat(t *testing.T) {
+	assertFloat(t, evalProgram(t, "let _r = Math.abs(0.0)"), 0.0)
+}
+
+func TestMathMinEqual(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = Math.min(5, 5)"), 5)
+}
+
+func TestMathMaxEqual(t *testing.T) {
+	assertInt(t, evalProgram(t, "let _r = Math.max(5, 5)"), 5)
+}
+
+func TestMathMinFloat(t *testing.T) {
+	assertFloat(t, evalProgram(t, "let _r = Math.min(1.5, 2.5)"), 1.5)
+}
+
+func TestMathMaxFloat(t *testing.T) {
+	assertFloat(t, evalProgram(t, "let _r = Math.max(1.5, 2.5)"), 2.5)
+}
+
+func TestMathPowZeroExponent(t *testing.T) {
+	assertFloat(t, evalProgram(t, "let _r = Math.pow(2.0, 0.0)"), 1.0)
+}
+
+func TestMathPowZeroBase(t *testing.T) {
+	assertFloat(t, evalProgram(t, "let _r = Math.pow(0.0, 5.0)"), 0.0)
+}
+
+func TestMathFloorArgCount(t *testing.T) {
+	_, err := tryEvalProgram("let _r = Math.floor()")
+	if err == nil {
+		t.Fatal("expected error for Math.floor() with no args")
+	}
+}
+
+func TestMathCeilArgCount(t *testing.T) {
+	_, err := tryEvalProgram("let _r = Math.ceil()")
+	if err == nil {
+		t.Fatal("expected error for Math.ceil() with no args")
+	}
+}
+
+func TestMathRoundArgCount(t *testing.T) {
+	_, err := tryEvalProgram("let _r = Math.round()")
+	if err == nil {
+		t.Fatal("expected error for Math.round() with no args")
+	}
+}
+
+func TestMathAbsArgCount(t *testing.T) {
+	_, err := tryEvalProgram("let _r = Math.abs()")
+	if err == nil {
+		t.Fatal("expected error for Math.abs() with no args")
+	}
+}
+
+func TestMathMinArgCount(t *testing.T) {
+	_, err := tryEvalProgram("let _r = Math.min(1)")
+	if err == nil {
+		t.Fatal("expected error for Math.min() with 1 arg")
+	}
+}
+
+func TestMathMaxArgCount(t *testing.T) {
+	_, err := tryEvalProgram("let _r = Math.max(1)")
+	if err == nil {
+		t.Fatal("expected error for Math.max() with 1 arg")
+	}
+}
+
+func TestMathPowArgCount(t *testing.T) {
+	_, err := tryEvalProgram("let _r = Math.pow(2.0)")
+	if err == nil {
+		t.Fatal("expected error for Math.pow() with 1 arg")
+	}
+}
+
+func TestMathFloorArgType(t *testing.T) {
+	_, err := tryEvalProgram(`let _r = Math.floor("hello")`)
+	if err == nil {
+		t.Fatal("expected error for Math.floor with string arg")
+	}
+}
+
+func TestMathCeilArgType(t *testing.T) {
+	_, err := tryEvalProgram(`let _r = Math.ceil("hello")`)
+	if err == nil {
+		t.Fatal("expected error for Math.ceil with string arg")
+	}
+}
+
+func TestMathRoundArgType(t *testing.T) {
+	_, err := tryEvalProgram(`let _r = Math.round("hello")`)
+	if err == nil {
+		t.Fatal("expected error for Math.round with string arg")
+	}
+}
+
+func TestMathAbsArgType(t *testing.T) {
+	_, err := tryEvalProgram(`let _r = Math.abs("hello")`)
+	if err == nil {
+		t.Fatal("expected error for Math.abs with string arg")
+	}
+}
+
+func TestMathMinMixedTypes(t *testing.T) {
+	_, err := tryEvalProgram("let _r = Math.min(1, 2.0)")
+	if err == nil {
+		t.Fatal("expected error for Math.min with mixed int/float args")
+	}
+}
+
+func TestMathMaxMixedTypes(t *testing.T) {
+	_, err := tryEvalProgram("let _r = Math.max(1, 2.0)")
+	if err == nil {
+		t.Fatal("expected error for Math.max with mixed int/float args")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// FileStream — writeLine and nextLine targeting mutation survivors
+// ---------------------------------------------------------------------------
+
+func TestFileStreamWriteLineAndNextLine(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "lines.txt")
+
+	interp := New(io.Discard, strings.NewReader(""))
+
+	_, err := interp.Eval(fmt.Sprintf(`
+		let f = FileStream.create("%s")
+		f.writeLine("first")
+		f.writeLine("second")
+		f.writeLine("third")
+		f.close
+	`, path))
+	if err != nil {
+		t.Fatalf("write phase: %v", err)
+	}
+
+	result, err := interp.Eval(fmt.Sprintf(`
+		let r = FileStream.open("%s")
+		let line1 = r.nextLine
+		let line2 = r.nextLine
+		let line3 = r.nextLine
+		r.close
+		line1
+	`, path))
+	if err != nil {
+		t.Fatalf("read phase: %v", err)
+	}
+	s, ok := result.(*runtime.NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", result)
+	}
+	if s.Value != "first" {
+		t.Errorf("line1: got %q, want %q", s.Value, "first")
+	}
+}
+
+func TestFileStreamNextLineSequence(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "seq.txt")
+	if err := os.WriteFile(path, []byte("one\ntwo\nthree\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	assertString(t, evalProgram(t, fmt.Sprintf(`
+		let f = FileStream.open("%s")
+		let _first = f.nextLine
+		let _r = f.nextLine
+		f.close
+	`, path)), "two")
+}
+
+func TestFileStreamNextLineEOF(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "eof.txt")
+	if err := os.WriteFile(path, []byte("only\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	assertNil(t, evalProgram(t, fmt.Sprintf(`
+		let f = FileStream.open("%s")
+		let _first = f.nextLine
+		let _r = f.nextLine
+		f.close
+	`, path)))
+}
+
+func TestFileStreamMode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "mode.txt")
+	if err := os.WriteFile(path, []byte("hi"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	interp := New(io.Discard, strings.NewReader(""))
+
+	readResult, err := interp.Eval(fmt.Sprintf(`
+		let rf = FileStream.open("%s")
+		rf.close
+		rf
+	`, path))
+	if err != nil {
+		t.Fatalf("open for read: %v", err)
+	}
+	rf, ok := readResult.(*runtime.NtFileStream)
+	if !ok {
+		t.Fatalf("expected *NtFileStream, got %T", readResult)
+	}
+	if rf.Mode() != "read" {
+		t.Errorf("Mode() = %q, want %q", rf.Mode(), "read")
+	}
+
+	writeResult, err := interp.Eval(fmt.Sprintf(`
+		let wf = FileStream.create("%s")
+		wf.close
+		wf
+	`, path))
+	if err != nil {
+		t.Fatalf("open for write: %v", err)
+	}
+	wf, ok := writeResult.(*runtime.NtFileStream)
+	if !ok {
+		t.Fatalf("expected *NtFileStream, got %T", writeResult)
+	}
+	if wf.Mode() != "write" {
+		t.Errorf("Mode() = %q, want %q", wf.Mode(), "write")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Image persistence — round trips targeting mutation survivors
+// ---------------------------------------------------------------------------
+
+func TestImageRoundTripArray(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "img.json")
+
+	interp1 := New(io.Discard, strings.NewReader(""))
+	if _, err := interp1.Eval("let nums = [10, 20, 30]"); err != nil {
+		t.Fatalf("eval: %v", err)
+	}
+	if err := interp1.SaveImage(imgPath); err != nil {
+		t.Fatalf("SaveImage: %v", err)
+	}
+
+	interp2 := New(io.Discard, strings.NewReader(""))
+	if err := interp2.LoadImage(imgPath); err != nil {
+		t.Fatalf("LoadImage: %v", err)
+	}
+
+	result, err := interp2.Eval("nums.length")
+	if err != nil {
+		t.Fatalf("eval nums.length: %v", err)
+	}
+	assertInt(t, result, 3)
+
+	result, err = interp2.Eval("nums[1]")
+	if err != nil {
+		t.Fatalf("eval nums[1]: %v", err)
+	}
+	assertInt(t, result, 20)
+}
+
+func TestImageRoundTripDict(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "img.json")
+
+	interp1 := New(io.Discard, strings.NewReader(""))
+	if _, err := interp1.Eval(`let config = #{"host": "localhost", "port": 8080}`); err != nil {
+		t.Fatalf("eval: %v", err)
+	}
+	if err := interp1.SaveImage(imgPath); err != nil {
+		t.Fatalf("SaveImage: %v", err)
+	}
+
+	interp2 := New(io.Discard, strings.NewReader(""))
+	if err := interp2.LoadImage(imgPath); err != nil {
+		t.Fatalf("LoadImage: %v", err)
+	}
+
+	result, err := interp2.Eval(`config["host"]`)
+	if err != nil {
+		t.Fatalf("eval config[host]: %v", err)
+	}
+	assertString(t, result, "localhost")
+
+	result, err = interp2.Eval(`config["port"]`)
+	if err != nil {
+		t.Fatalf("eval config[port]: %v", err)
+	}
+	assertInt(t, result, 8080)
+}
+
+func TestImageRoundTripNestedCollections(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "img.json")
+
+	interp1 := New(io.Discard, strings.NewReader(""))
+	if _, err := interp1.Eval(`let data = [1, [2, 3], #{"k": 4}]`); err != nil {
+		t.Fatalf("eval: %v", err)
+	}
+	if err := interp1.SaveImage(imgPath); err != nil {
+		t.Fatalf("SaveImage: %v", err)
+	}
+
+	interp2 := New(io.Discard, strings.NewReader(""))
+	if err := interp2.LoadImage(imgPath); err != nil {
+		t.Fatalf("LoadImage: %v", err)
+	}
+
+	result, err := interp2.Eval("data.length")
+	if err != nil {
+		t.Fatalf("eval data.length: %v", err)
+	}
+	assertInt(t, result, 3)
+
+	result, err = interp2.Eval("data[1][0]")
+	if err != nil {
+		t.Fatalf("eval data[1][0]: %v", err)
+	}
+	assertInt(t, result, 2)
+
+	result, err = interp2.Eval(`data[2]["k"]`)
+	if err != nil {
+		t.Fatalf("eval data[2][k]: %v", err)
+	}
+	assertInt(t, result, 4)
+}
+
+func TestImageRoundTripMutableBinding(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "img.json")
+
+	interp1 := New(io.Discard, strings.NewReader(""))
+	if _, err := interp1.Eval("var counter = 10"); err != nil {
+		t.Fatalf("eval: %v", err)
+	}
+	if err := interp1.SaveImage(imgPath); err != nil {
+		t.Fatalf("SaveImage: %v", err)
+	}
+
+	interp2 := New(io.Discard, strings.NewReader(""))
+	if err := interp2.LoadImage(imgPath); err != nil {
+		t.Fatalf("LoadImage: %v", err)
+	}
+
+	// Verify value survived.
+	result, err := interp2.Eval("counter")
+	if err != nil {
+		t.Fatalf("eval counter: %v", err)
+	}
+	assertInt(t, result, 10)
+
+	// Verify it is still mutable after load.
+	if _, err := interp2.Eval("counter = 99"); err != nil {
+		t.Fatalf("mutate counter: %v", err)
+	}
+	result, err = interp2.Eval("counter")
+	if err != nil {
+		t.Fatalf("eval counter after mutate: %v", err)
+	}
+	assertInt(t, result, 99)
+}
+
+func TestImageRoundTripInstanceFields(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "img.json")
+
+	interp1 := New(io.Discard, strings.NewReader(""))
+	_, err := interp1.Eval(`
+		class Point {
+			class func new(x, y) { return self.alloc().init(x, y) }
+			func init(x, y) {
+				self.x = x
+				self.y = y
+				return self
+			}
+		}
+		let p = Point.new(3, 4)
+	`)
+	if err != nil {
+		t.Fatalf("eval class+instance: %v", err)
+	}
+	if err := interp1.SaveImage(imgPath); err != nil {
+		t.Fatalf("SaveImage: %v", err)
+	}
+
+	interp2 := New(io.Discard, strings.NewReader(""))
+	if err := interp2.LoadImage(imgPath); err != nil {
+		t.Fatalf("LoadImage: %v", err)
+	}
+
+	result, err := interp2.Eval("p.x")
+	if err != nil {
+		t.Fatalf("eval p.x: %v", err)
+	}
+	assertInt(t, result, 3)
+
+	result, err = interp2.Eval("p.y")
+	if err != nil {
+		t.Fatalf("eval p.y: %v", err)
+	}
+	assertInt(t, result, 4)
+}
+
+func TestImageRoundTripBlockPrimitiveClosure(t *testing.T) {
+	// Blocks that capture primitive values (integers, strings, booleans) round-trip
+	// through image persistence correctly. This verifies the block serialization path.
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "img.json")
+
+	interp1 := New(io.Discard, strings.NewReader(""))
+	// Use a block defined inside a function call so it closes over the numeric
+	// argument rather than any global names.
+	_, err := interp1.Eval(`
+		func makeAdder(n) { return (x) => { x + n } }
+		let addFive = makeAdder(5)
+	`)
+	if err != nil {
+		t.Fatalf("eval: %v", err)
+	}
+	if err := interp1.SaveImage(imgPath); err != nil {
+		t.Fatalf("SaveImage: %v", err)
+	}
+
+	interp2 := New(io.Discard, strings.NewReader(""))
+	if err := interp2.LoadImage(imgPath); err != nil {
+		t.Fatalf("LoadImage: %v", err)
+	}
+
+	result, err := interp2.Eval("addFive.call(10)")
+	if err != nil {
+		t.Fatalf("eval addFive.call(10): %v", err)
+	}
+	assertInt(t, result, 15)
+}
+
+func TestImageRoundTripSymbol(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "img.json")
+
+	interp1 := New(io.Discard, strings.NewReader(""))
+	if _, err := interp1.Eval("let tag = :active"); err != nil {
+		t.Fatalf("eval: %v", err)
+	}
+	if err := interp1.SaveImage(imgPath); err != nil {
+		t.Fatalf("SaveImage: %v", err)
+	}
+
+	interp2 := New(io.Discard, strings.NewReader(""))
+	if err := interp2.LoadImage(imgPath); err != nil {
+		t.Fatalf("LoadImage: %v", err)
+	}
+
+	result, err := interp2.Eval("tag")
+	if err != nil {
+		t.Fatalf("eval tag: %v", err)
+	}
+	sym, ok := result.(*runtime.NtSymbol)
+	if !ok {
+		t.Fatalf("expected *NtSymbol, got %T", result)
+	}
+	if sym.Name != "active" {
+		t.Errorf("sym.Name = %q, want %q", sym.Name, "active")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Actor — multiple methods with shared state targeting mutation survivors
+// ---------------------------------------------------------------------------
+
+func TestActorMultipleMethodsSharedState(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		actor Calc {
+			var result = 0
+			func add(n) { result = result + n }
+			func subtract(n) { result = result - n }
+			func get() { return result }
+		}
+		let c = Calc.new()
+		c.add(10)
+		c.add(20)
+		c.subtract(5)
+		let _r = await c.get()
+	`), 25)
+}
+
+func TestActorUnknownMessage(t *testing.T) {
+	_, err := tryEvalProgram(`
+		actor Empty {}
+		let a = Empty.new()
+		let _r = await a.nonexistent()
+	`)
+	if err == nil {
+		t.Fatal("expected error sending unknown message to actor")
+	}
+}
