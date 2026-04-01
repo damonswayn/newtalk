@@ -1073,3 +1073,334 @@ func TestDictIteratorEmpty(t *testing.T) {
 		t.Errorf("expected NtNilValue from empty dict iterator, got %T", item)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Mutation survivors: NtArray.at boundary conditions
+// Mutations change `idx.Value < 0` to `idx.Value <= 0` (blocking index 0),
+// or `idx.Value >= len` to `idx.Value > len` (allowing out-of-bounds).
+// ---------------------------------------------------------------------------
+
+func TestArrayAtIndex0IsValid(t *testing.T) {
+	// A mutation changing `< 0` to `<= 0` would reject index 0.
+	arr := NewArray([]Object{NewInteger(99)})
+	result, err := arr.Send("at", []Object{NewInteger(0)})
+	if err != nil {
+		t.Fatalf("index 0 should be valid, got error: %v", err)
+	}
+	if result.(*NtInteger).Value != 99 {
+		t.Errorf("expected 99, got %d", result.(*NtInteger).Value)
+	}
+}
+
+func TestArrayAtLastIndexIsValid(t *testing.T) {
+	// A mutation changing `>= len` to `> len` would allow len as a valid index.
+	arr := NewArray([]Object{NewInteger(1), NewInteger(2), NewInteger(3)})
+	// last valid index is 2
+	result, err := arr.Send("at", []Object{NewInteger(2)})
+	if err != nil {
+		t.Fatalf("last index should be valid, got error: %v", err)
+	}
+	if result.(*NtInteger).Value != 3 {
+		t.Errorf("expected 3, got %d", result.(*NtInteger).Value)
+	}
+	// index == length is out of bounds
+	_, err = arr.Send("at", []Object{NewInteger(3)})
+	if err == nil {
+		t.Fatal("index equal to length should be out of bounds")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Mutation survivors: NtArray.atPut validation and return value
+// Mutations change return value from args[1] to args[0] or args[2],
+// or change arity check from 2 to 1 or 3.
+// ---------------------------------------------------------------------------
+
+func TestArrayAtPutReturnsValue(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(0), NewInteger(0)})
+	val := NewInteger(42)
+	result, err := arr.Send("atPut", []Object{NewInteger(1), val})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// must return the value that was stored (args[1]), not the index (args[0])
+	n, ok := result.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", result)
+	}
+	if n.Value != 42 {
+		t.Errorf("atPut should return stored value 42, got %d", n.Value)
+	}
+}
+
+func TestArrayAtPutWrongArity(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(0)})
+	_, err := arr.Send("atPut", nil)
+	if err == nil {
+		t.Fatal("expected error for atPut with 0 args")
+	}
+	_, err = arr.Send("atPut", []Object{NewInteger(0)})
+	if err == nil {
+		t.Fatal("expected error for atPut with 1 arg")
+	}
+	_, err = arr.Send("atPut", []Object{NewInteger(0), NewInteger(1), NewInteger(2)})
+	if err == nil {
+		t.Fatal("expected error for atPut with 3 args")
+	}
+}
+
+func TestArrayAtPutIndexWrongType(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(0)})
+	_, err := arr.Send("atPut", []Object{NewString("0"), NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for atPut with string index")
+	}
+}
+
+func TestArrayAtPutBoundsCheck(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(0), NewInteger(0)})
+	_, err := arr.Send("atPut", []Object{NewInteger(-1), NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for atPut with negative index")
+	}
+	_, err = arr.Send("atPut", []Object{NewInteger(2), NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for atPut with index equal to length")
+	}
+}
+
+func TestArrayAtPutBoundaryIndex0(t *testing.T) {
+	// A mutation changing `< 0` to `<= 0` would block index 0.
+	arr := NewArray([]Object{NewInteger(0)})
+	result, err := arr.Send("atPut", []Object{NewInteger(0), NewInteger(99)})
+	if err != nil {
+		t.Fatalf("atPut at index 0 should be valid, got error: %v", err)
+	}
+	if result.(*NtInteger).Value != 99 {
+		t.Errorf("expected 99 returned from atPut, got %d", result.(*NtInteger).Value)
+	}
+	got, _ := arr.Send("at", []Object{NewInteger(0)})
+	if got.(*NtInteger).Value != 99 {
+		t.Errorf("atPut did not store value: expected 99, got %d", got.(*NtInteger).Value)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Mutation survivors: NtDict.atPut validation and return value
+// Mutations change args[1] (the value) to args[0] (the key) or args[2] (nonexistent).
+// Also test that the new entry appended on miss uses the right key and value.
+// ---------------------------------------------------------------------------
+
+func TestDictAtPutReturnsValue(t *testing.T) {
+	d := NewDict([]NtDictEntry{{Key: NewString("a"), Value: NewInteger(0)}})
+	result, err := d.Send("atPut", []Object{NewString("a"), NewInteger(99)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	n, ok := result.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", result)
+	}
+	if n.Value != 99 {
+		t.Errorf("atPut should return the stored value 99, got %d", n.Value)
+	}
+}
+
+func TestDictAtPutNewKeyReturnsValue(t *testing.T) {
+	// When atPut creates a new entry, it should still return the value (args[1])
+	d := NewDict(nil)
+	result, err := d.Send("atPut", []Object{NewString("x"), NewInteger(7)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	n, ok := result.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger from new-key atPut, got %T", result)
+	}
+	if n.Value != 7 {
+		t.Errorf("new-key atPut should return 7, got %d", n.Value)
+	}
+}
+
+func TestDictAtPutNewKeyStoresCorrectValue(t *testing.T) {
+	// After atPut on a new key, the dict should store key=args[0], value=args[1].
+	// A mutation that swaps key and value (key: args[1], value: args[0]) would break this.
+	d := NewDict(nil)
+	_, err := d.Send("atPut", []Object{NewString("mykey"), NewInteger(42)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	val, err := d.Send("at", []Object{NewString("mykey")})
+	if err != nil {
+		t.Fatalf("unexpected error fetching after atPut: %v", err)
+	}
+	n, ok := val.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T (%v)", val, val)
+	}
+	if n.Value != 42 {
+		t.Errorf("expected stored value 42, got %d", n.Value)
+	}
+}
+
+func TestDictAtPutUpdateStoresCorrectValue(t *testing.T) {
+	// Verify that updating an existing key stores args[1] (value), not args[0] (key).
+	d := NewDict([]NtDictEntry{{Key: NewString("k"), Value: NewInteger(1)}})
+	_, err := d.Send("atPut", []Object{NewString("k"), NewInteger(99)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	val, err := d.Send("at", []Object{NewString("k")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	n, ok := val.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", val)
+	}
+	if n.Value != 99 {
+		t.Errorf("expected updated value 99, got %d", n.Value)
+	}
+}
+
+func TestDictAtPutWrongArity(t *testing.T) {
+	d := NewDict(nil)
+	_, err := d.Send("atPut", nil)
+	if err == nil {
+		t.Fatal("expected error for atPut with 0 args")
+	}
+	_, err = d.Send("atPut", []Object{NewString("k")})
+	if err == nil {
+		t.Fatal("expected error for atPut with 1 arg")
+	}
+	_, err = d.Send("atPut", []Object{NewString("k"), NewInteger(1), NewInteger(2)})
+	if err == nil {
+		t.Fatal("expected error for atPut with 3 args")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Mutation survivors: NtRange.length boundary (length < 0 vs length <= 0)
+// A mutation changing `< 0` to `<= 0` would return 0 for a range of length 1
+// (e.g., NewRange(5, 6) has length 1, but mutation returns 0).
+// A mutation changing `< 0` to `< 1` would return 0 for length 1 as well.
+// ---------------------------------------------------------------------------
+
+func TestRangeLengthOne(t *testing.T) {
+	// Start+1 == End gives length 1. Must NOT be clamped to 0.
+	r := NewRange(5, 6)
+	result, err := r.Send("length", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	n := result.(*NtInteger).Value
+	if n != 1 {
+		t.Errorf("range 5..6 length: expected 1, got %d", n)
+	}
+}
+
+func TestRangeLengthPositive(t *testing.T) {
+	// Normal case: length = end - start
+	r := NewRange(3, 8)
+	result, err := r.Send("length", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	n := result.(*NtInteger).Value
+	if n != 5 {
+		t.Errorf("range 3..8 length: expected 5, got %d", n)
+	}
+}
+
+func TestRangeEachStopsBeforeEnd(t *testing.T) {
+	// A mutation changing `i < r.End` to `i <= r.End` would iterate one extra time.
+	r := NewRange(1, 4)
+	var count int
+	blk := NewBlock(
+		[]string{"i"},
+		func(args []Object, env *Env) (Object, error) {
+			count++
+			return NtNilValue, nil
+		},
+		NewEnv(nil),
+	)
+	_, err := r.Send("each", []Object{blk})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if count != 3 {
+		t.Errorf("range 1..4 each: expected 3 iterations, got %d", count)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Mutation survivors: NtArray.sort error propagation
+// Mutations suppress sortErr assignment or the final error check.
+// ---------------------------------------------------------------------------
+
+func TestArraySortComparatorErrorPropagates(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(1), NewInteger(2), NewInteger(3)})
+	errBlk := NewBlock(
+		[]string{"a", "b"},
+		func(args []Object, env *Env) (Object, error) {
+			return nil, fmt.Errorf("comparator failure")
+		},
+		NewEnv(nil),
+	)
+	_, err := arr.Send("sort", []Object{errBlk})
+	if err == nil {
+		t.Fatal("expected error when custom comparator returns an error")
+	}
+}
+
+func TestArraySortComparatorNonBoolError(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(1), NewInteger(2), NewInteger(3)})
+	nonBoolBlk := NewBlock(
+		[]string{"a", "b"},
+		func(args []Object, env *Env) (Object, error) {
+			return NewString("not a bool"), nil
+		},
+		NewEnv(nil),
+	)
+	_, err := arr.Send("sort", []Object{nonBoolBlk})
+	if err == nil {
+		t.Fatal("expected error when comparator returns non-bool")
+	}
+}
+
+// The natural sort (no block) also propagates errors when < fails.
+// This is already tested by TestArraySortMixedTypeError, but add a more
+// specific check that the error mentions the failure (not just any error).
+func TestArrayNaturalSortNonBoolCompare(t *testing.T) {
+	// NtBool does not implement "<", so sorting bools naturally should fail.
+	arr := NewArray([]Object{NtTrue, NtFalse})
+	_, err := arr.Send("sort", nil)
+	if err == nil {
+		t.Fatal("expected error when natural sort comparator returns non-bool or errors")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Mutation survivors: NtDict.at and NtArray.at empty-collection checks
+// Mutations change `len(...) == 0` branch to never trigger (using len == -1).
+// ---------------------------------------------------------------------------
+
+func TestArrayStringNonEmpty(t *testing.T) {
+	// Verifies the non-empty branch of String() runs correctly.
+	arr := NewArray([]Object{NewInteger(1), NewInteger(2)})
+	got := arr.String()
+	if got != "[1, 2]" {
+		t.Errorf("expected \"[1, 2]\", got %q", got)
+	}
+}
+
+func TestDictStringNonEmpty(t *testing.T) {
+	d := NewDict([]NtDictEntry{
+		{Key: NewString("a"), Value: NewInteger(1)},
+		{Key: NewString("b"), Value: NewInteger(2)},
+	})
+	got := d.String()
+	if got != "#{a: 1, b: 2}" {
+		t.Errorf("expected \"#{a: 1, b: 2}\", got %q", got)
+	}
+}

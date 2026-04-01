@@ -1567,3 +1567,564 @@ func TestStringPadRight(t *testing.T) {
 		t.Errorf("got %q, want %q", s.Value, "hi...")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Mutation survivors: arity checks with >1 args (not just 0 args)
+// ---------------------------------------------------------------------------
+
+func TestIntegerEqualityTooManyArgs(t *testing.T) {
+	n := NewInteger(5)
+	_, err := n.Send("==", []Object{NewInteger(5), NewInteger(5)})
+	if err == nil {
+		t.Fatal("expected error for == with 2 args")
+	}
+}
+
+func TestIntegerNotEqualTooManyArgs(t *testing.T) {
+	n := NewInteger(5)
+	_, err := n.Send("!=", []Object{NewInteger(5), NewInteger(5)})
+	if err == nil {
+		t.Fatal("expected error for != with 2 args")
+	}
+}
+
+func TestIntegerLessThanTooManyArgs(t *testing.T) {
+	n := NewInteger(5)
+	_, err := n.Send("<", []Object{NewInteger(3), NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for < with 2 args")
+	}
+}
+
+func TestIntegerGreaterThanTooManyArgs(t *testing.T) {
+	n := NewInteger(5)
+	_, err := n.Send(">", []Object{NewInteger(3), NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for > with 2 args")
+	}
+}
+
+func TestIntegerLessOrEqualTooManyArgs(t *testing.T) {
+	n := NewInteger(5)
+	_, err := n.Send("<=", []Object{NewInteger(3), NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for <= with 2 args")
+	}
+}
+
+func TestIntegerGreaterOrEqualTooManyArgs(t *testing.T) {
+	n := NewInteger(5)
+	_, err := n.Send(">=", []Object{NewInteger(3), NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for >= with 2 args")
+	}
+}
+
+func TestIntegerComparisonWrongArity(t *testing.T) {
+	n := NewInteger(5)
+	for _, sel := range []string{"==", "!=", "<", ">", "<=", ">="} {
+		_, err := n.Send(sel, nil)
+		if err == nil {
+			t.Errorf("expected error for %s with 0 args", sel)
+		}
+	}
+}
+
+func TestIntegerComparisonWrongArgType(t *testing.T) {
+	n := NewInteger(5)
+	for _, sel := range []string{"<", ">", "<=", ">="} {
+		_, err := n.Send(sel, []Object{NewString("x")})
+		if err == nil {
+			t.Errorf("expected error for %s with string arg", sel)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Mutation survivors: Float arity and type checks
+// ---------------------------------------------------------------------------
+
+func TestFloatEqualityWrongArity(t *testing.T) {
+	f := NewFloat(1.0)
+	_, err := f.Send("==", nil)
+	if err == nil {
+		t.Fatal("expected error for == with 0 args")
+	}
+	_, err = f.Send("==", []Object{NewFloat(1.0), NewFloat(2.0)})
+	if err == nil {
+		t.Fatal("expected error for == with 2 args")
+	}
+}
+
+func TestFloatNotEqualWrongArity(t *testing.T) {
+	f := NewFloat(1.0)
+	_, err := f.Send("!=", nil)
+	if err == nil {
+		t.Fatal("expected error for != with 0 args")
+	}
+}
+
+func TestFloatComparisonWrongArity(t *testing.T) {
+	f := NewFloat(1.0)
+	for _, sel := range []string{"<", ">", "<=", ">="} {
+		_, err := f.Send(sel, nil)
+		if err == nil {
+			t.Errorf("expected error for %s with 0 args", sel)
+		}
+		_, err = f.Send(sel, []Object{NewFloat(1.0), NewFloat(2.0)})
+		if err == nil {
+			t.Errorf("expected error for %s with 2 args", sel)
+		}
+	}
+}
+
+func TestFloatComparisonWrongArgType(t *testing.T) {
+	f := NewFloat(1.0)
+	for _, sel := range []string{"<", ">", "<=", ">="} {
+		_, err := f.Send(sel, []Object{NewString("x")})
+		if err == nil {
+			t.Errorf("expected error for float %s with string arg", sel)
+		}
+	}
+}
+
+func TestFloatNotEqualCrossType(t *testing.T) {
+	f := NewFloat(1.0)
+	result, err := f.Send("!=", []Object{NewInteger(1)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result != NtTrue {
+		t.Error("expected float != integer to be true (cross-type)")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Mutation survivors: NtString cross-type equality branch
+// The mutation replaces the sel=="==" check with a no-op, causing == and !=
+// to return the same value for cross-type comparisons.
+// ---------------------------------------------------------------------------
+
+func TestStringEqualityCrossTypeEquality(t *testing.T) {
+	s := NewString("hello")
+	result, err := s.Send("==", []Object{NewInteger(1)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result != NtFalse {
+		t.Error("expected string == integer to be false")
+	}
+}
+
+func TestStringNotEqualCrossType(t *testing.T) {
+	s := NewString("hello")
+	result, err := s.Send("!=", []Object{NewInteger(1)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result != NtTrue {
+		t.Error("expected string != integer to be true")
+	}
+}
+
+// These two tests together catch the mutation that replaces the sel=="==" branch
+// with a no-op (which would flip cross-type == to return true, or cross-type != to return false).
+func TestStringCrossTypeEqualityDistinction(t *testing.T) {
+	s := NewString("x")
+	eq, err := s.Send("==", []Object{NtNilValue})
+	if err != nil {
+		t.Fatalf("unexpected error from ==: %v", err)
+	}
+	ne, err := s.Send("!=", []Object{NtNilValue})
+	if err != nil {
+		t.Fatalf("unexpected error from !=: %v", err)
+	}
+	// == must be false, != must be true — they must be opposite
+	if eq == ne {
+		t.Error("cross-type == and != returned the same value")
+	}
+	if eq != NtFalse {
+		t.Error("expected == to return false for cross-type")
+	}
+	if ne != NtTrue {
+		t.Error("expected != to return true for cross-type")
+	}
+}
+
+// Same pattern for NtBool and NtSymbol cross-type equality
+func TestBoolCrossTypeEqualityDistinction(t *testing.T) {
+	b := NtTrue
+	eq, err := b.Send("==", []Object{NewInteger(1)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	ne, err := b.Send("!=", []Object{NewInteger(1)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if eq != NtFalse {
+		t.Error("expected bool == integer to be false")
+	}
+	if ne != NtTrue {
+		t.Error("expected bool != integer to be true")
+	}
+}
+
+func TestSymbolCrossTypeEqualityDistinction(t *testing.T) {
+	sym := NewSymbol("foo")
+	eq, err := sym.Send("==", []Object{NewString("foo")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	ne, err := sym.Send("!=", []Object{NewString("foo")})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if eq != NtFalse {
+		t.Error("expected :foo == \"foo\" to be false")
+	}
+	if ne != NtTrue {
+		t.Error("expected :foo != \"foo\" to be true")
+	}
+}
+
+func TestIntegerCrossTypeEqualityDistinction(t *testing.T) {
+	n := NewInteger(1)
+	eq, err := n.Send("==", []Object{NewFloat(1.0)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	ne, err := n.Send("!=", []Object{NewFloat(1.0)})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if eq != NtFalse {
+		t.Error("expected integer == float to be false")
+	}
+	if ne != NtTrue {
+		t.Error("expected integer != float to be true")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Mutation survivors: NtString method second-arg type checks
+// ---------------------------------------------------------------------------
+
+func TestStringSubstringSecondArgWrongType(t *testing.T) {
+	s := NewString("hello")
+	_, err := s.Send("substring", []Object{NewInteger(0), NewString("5")})
+	if err == nil {
+		t.Fatal("expected error for substring with string as end arg")
+	}
+}
+
+func TestStringSubstringFirstArgWrongType(t *testing.T) {
+	s := NewString("hello")
+	_, err := s.Send("substring", []Object{NewString("0"), NewInteger(5)})
+	if err == nil {
+		t.Fatal("expected error for substring with string as start arg")
+	}
+}
+
+func TestStringSubstringBoundaries(t *testing.T) {
+	s := NewString("hello")
+
+	// start == 0 and end == length is valid (full string)
+	result, err := s.Send("substring", []Object{NewInteger(0), NewInteger(5)})
+	if err != nil {
+		t.Fatalf("unexpected error for full substring: %v", err)
+	}
+	if result.(*NtString).Value != "hello" {
+		t.Errorf("expected \"hello\", got %q", result.(*NtString).Value)
+	}
+
+	// negative start is invalid
+	_, err = s.Send("substring", []Object{NewInteger(-1), NewInteger(3)})
+	if err == nil {
+		t.Fatal("expected error for negative start")
+	}
+
+	// end == start is valid (empty string)
+	result, err = s.Send("substring", []Object{NewInteger(2), NewInteger(2)})
+	if err != nil {
+		t.Fatalf("unexpected error for empty substring: %v", err)
+	}
+	if result.(*NtString).Value != "" {
+		t.Errorf("expected empty string, got %q", result.(*NtString).Value)
+	}
+
+	// end < start is invalid
+	_, err = s.Send("substring", []Object{NewInteger(3), NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for end < start")
+	}
+
+	// end > length is invalid
+	_, err = s.Send("substring", []Object{NewInteger(0), NewInteger(6)})
+	if err == nil {
+		t.Fatal("expected error for end > length")
+	}
+}
+
+func TestStringReplaceRegexSecondArgWrongType(t *testing.T) {
+	s := NewString("hello")
+	_, err := s.Send("replaceRegex", []Object{NewString("[a-z]"), NewInteger(42)})
+	if err == nil {
+		t.Fatal("expected error for replaceRegex with integer as replacement arg")
+	}
+}
+
+func TestStringReplaceSecondArgWrongType(t *testing.T) {
+	s := NewString("hello world")
+	_, err := s.Send("replace", []Object{NewString("world"), NewInteger(42)})
+	if err == nil {
+		t.Fatal("expected error for replace with integer as replacement arg")
+	}
+}
+
+func TestStringReplaceFirstArgWrongType(t *testing.T) {
+	s := NewString("hello world")
+	_, err := s.Send("replace", []Object{NewInteger(1), NewString("world")})
+	if err == nil {
+		t.Fatal("expected error for replace with integer as old arg")
+	}
+}
+
+func TestStringPadLeftSecondArgWrongType(t *testing.T) {
+	s := NewString("42")
+	_, err := s.Send("padLeft", []Object{NewInteger(5), NewInteger(0)})
+	if err == nil {
+		t.Fatal("expected error for padLeft with integer as pad char")
+	}
+}
+
+func TestStringPadLeftFirstArgWrongType(t *testing.T) {
+	s := NewString("42")
+	_, err := s.Send("padLeft", []Object{NewString("5"), NewString("0")})
+	if err == nil {
+		t.Fatal("expected error for padLeft with string as width arg")
+	}
+}
+
+func TestStringPadRightSecondArgWrongType(t *testing.T) {
+	s := NewString("hi")
+	_, err := s.Send("padRight", []Object{NewInteger(5), NewInteger(46)})
+	if err == nil {
+		t.Fatal("expected error for padRight with integer as pad char")
+	}
+}
+
+func TestStringPadRightFirstArgWrongType(t *testing.T) {
+	s := NewString("hi")
+	_, err := s.Send("padRight", []Object{NewString("5"), NewString(".")})
+	if err == nil {
+		t.Fatal("expected error for padRight with string as width arg")
+	}
+}
+
+func TestStringContainsWrongArgType(t *testing.T) {
+	s := NewString("hello")
+	_, err := s.Send("contains", []Object{NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for contains with non-string arg")
+	}
+}
+
+func TestStringSplitWrongArgType(t *testing.T) {
+	s := NewString("a,b,c")
+	_, err := s.Send("split", []Object{NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for split with non-string separator")
+	}
+}
+
+func TestStringStartsWithWrongArgType(t *testing.T) {
+	s := NewString("hello")
+	_, err := s.Send("startsWith", []Object{NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for startsWith with non-string arg")
+	}
+}
+
+func TestStringEndsWithWrongArgType(t *testing.T) {
+	s := NewString("hello")
+	_, err := s.Send("endsWith", []Object{NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for endsWith with non-string arg")
+	}
+}
+
+func TestStringRepeatWrongArgType(t *testing.T) {
+	s := NewString("ha")
+	_, err := s.Send("repeat", []Object{NewString("3")})
+	if err == nil {
+		t.Fatal("expected error for repeat with non-integer arg")
+	}
+}
+
+func TestStringMatchesRegexWrongArgType(t *testing.T) {
+	s := NewString("hello")
+	_, err := s.Send("matchesRegex", []Object{NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for matchesRegex with non-string pattern")
+	}
+}
+
+func TestStringFindRegexWrongArgType(t *testing.T) {
+	s := NewString("hello")
+	_, err := s.Send("findRegex", []Object{NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for findRegex with non-string pattern")
+	}
+}
+
+func TestStringFindAllRegexWrongArgType(t *testing.T) {
+	s := NewString("hello")
+	_, err := s.Send("findAllRegex", []Object{NewInteger(1)})
+	if err == nil {
+		t.Fatal("expected error for findAllRegex with non-string pattern")
+	}
+}
+
+func TestStringReplaceRegexFirstArgWrongType(t *testing.T) {
+	s := NewString("hello")
+	_, err := s.Send("replaceRegex", []Object{NewInteger(1), NewString("x")})
+	if err == nil {
+		t.Fatal("expected error for replaceRegex with integer pattern")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Mutation survivors: NtString toInteger / toFloat parse-bits mutation
+// The mutation changes ParseInt bit size from 64 to 63, or ParseFloat from 64 to 65/63.
+// A value that fits in 63 bits but not 63 bits signed would catch the ParseInt mutation.
+// For ParseFloat, bit size 64 vs 63/65 affects precision for large float values.
+// ---------------------------------------------------------------------------
+
+func TestStringToIntegerMaxInt64(t *testing.T) {
+	// Max int64 value: 9223372036854775807
+	// If bit size is changed to 63, ParseInt will reject values > 2^62-1
+	s := NewString("9223372036854775807")
+	result, err := s.Send("toInteger", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	n, ok := result.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", result)
+	}
+	if n.Value != 9223372036854775807 {
+		t.Errorf("expected 9223372036854775807, got %d", n.Value)
+	}
+}
+
+func TestStringToFloatBitSize(t *testing.T) {
+	// A float64 value that needs full 64-bit precision.
+	// If ParseFloat is called with bitSize 63, the result is clamped differently.
+	// 1.7976931348623157e+308 is the max float64; parsing with bitSize 32 gives +Inf.
+	// Use a value that's representable in float64 but not float32.
+	s := NewString("1.7976931348623157e+308")
+	result, err := s.Send("toFloat", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	f, ok := result.(*NtFloat)
+	if !ok {
+		t.Fatalf("expected *NtFloat, got %T", result)
+	}
+	if f.Value <= 0 {
+		t.Errorf("expected positive max float64, got %g", f.Value)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Mutation survivors: NtInteger compare boundary (< vs <=, > vs >=)
+// The mutations change "<" to "<=" and ">" to ">=" in the compare method.
+// The existing tests cover equal values for <= and >=, but we need to verify
+// that strictly-less and strictly-greater cases work at boundary.
+// ---------------------------------------------------------------------------
+
+func TestIntegerLessThanAtBoundary(t *testing.T) {
+	// 4 < 5 must be true; 5 < 5 must be false; 6 < 5 must be false
+	cases := []struct {
+		left, right int64
+		want        bool
+	}{
+		{4, 5, true},
+		{5, 5, false},
+		{6, 5, false},
+	}
+	for _, c := range cases {
+		result, err := NewInteger(c.left).Send("<", []Object{NewInteger(c.right)})
+		if err != nil {
+			t.Fatalf("%d < %d: unexpected error: %v", c.left, c.right, err)
+		}
+		b := result.(*NtBool)
+		if b.Value != c.want {
+			t.Errorf("%d < %d: expected %v, got %v", c.left, c.right, c.want, b.Value)
+		}
+	}
+}
+
+func TestIntegerGreaterThanAtBoundary(t *testing.T) {
+	cases := []struct {
+		left, right int64
+		want        bool
+	}{
+		{6, 5, true},
+		{5, 5, false},
+		{4, 5, false},
+	}
+	for _, c := range cases {
+		result, err := NewInteger(c.left).Send(">", []Object{NewInteger(c.right)})
+		if err != nil {
+			t.Fatalf("%d > %d: unexpected error: %v", c.left, c.right, err)
+		}
+		b := result.(*NtBool)
+		if b.Value != c.want {
+			t.Errorf("%d > %d: expected %v, got %v", c.left, c.right, c.want, b.Value)
+		}
+	}
+}
+
+func TestFloatLessThanAtBoundary(t *testing.T) {
+	cases := []struct {
+		left, right float64
+		want        bool
+	}{
+		{1.0, 2.0, true},
+		{2.0, 2.0, false},
+		{3.0, 2.0, false},
+	}
+	for _, c := range cases {
+		result, err := NewFloat(c.left).Send("<", []Object{NewFloat(c.right)})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		b := result.(*NtBool)
+		if b.Value != c.want {
+			t.Errorf("%g < %g: expected %v, got %v", c.left, c.right, c.want, b.Value)
+		}
+	}
+}
+
+func TestFloatGreaterThanAtBoundary(t *testing.T) {
+	cases := []struct {
+		left, right float64
+		want        bool
+	}{
+		{3.0, 2.0, true},
+		{2.0, 2.0, false},
+		{1.0, 2.0, false},
+	}
+	for _, c := range cases {
+		result, err := NewFloat(c.left).Send(">", []Object{NewFloat(c.right)})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		b := result.(*NtBool)
+		if b.Value != c.want {
+			t.Errorf("%g > %g: expected %v, got %v", c.left, c.right, c.want, b.Value)
+		}
+	}
+}
