@@ -139,3 +139,185 @@ func TestActorDrainMailbox(t *testing.T) {
 	ref.Resume()
 	ref.Stop()
 }
+
+func TestActorNewWithStateAndStartLoop(t *testing.T) {
+	env := NewEnv(nil)
+	env.Define("count", NewInteger(10), true)
+
+	methods := map[string]func(self Object, args []Object) (Object, error){
+		"get": func(self Object, args []Object) (Object, error) {
+			val, _ := env.Get("count")
+			return val, nil
+		},
+		"inc": func(self Object, args []Object) (Object, error) {
+			val, _ := env.Get("count")
+			n := val.(*NtInteger).Value
+			env.Set("count", NewInteger(n+1))
+			return NtNilValue, nil
+		},
+	}
+
+	ref := NewActorRefWithState("Counter", methods, env)
+	ref.StartLoop()
+
+	f, err := ref.SendMessage("inc", nil)
+	if err != nil {
+		t.Fatalf("SendMessage inc: %v", err)
+	}
+	_, err = f.Await()
+	if err != nil {
+		t.Fatalf("Await inc: %v", err)
+	}
+
+	f2, err := ref.SendMessage("get", nil)
+	if err != nil {
+		t.Fatalf("SendMessage get: %v", err)
+	}
+	val, err := f2.Await()
+	if err != nil {
+		t.Fatalf("Await get: %v", err)
+	}
+	if val.(*NtInteger).Value != 11 {
+		t.Errorf("expected 11, got %v", val)
+	}
+	ref.Stop()
+}
+
+func TestActorDrainMailboxOnPausedWithQueuedMessages(t *testing.T) {
+	env := NewEnv(nil)
+	env.Define("count", NewInteger(0), true)
+
+	methods := map[string]func(self Object, args []Object) (Object, error){
+		"inc": func(self Object, args []Object) (Object, error) {
+			val, _ := env.Get("count")
+			n := val.(*NtInteger).Value
+			env.Set("count", NewInteger(n+1))
+			return NtNilValue, nil
+		},
+		"get": func(self Object, args []Object) (Object, error) {
+			val, _ := env.Get("count")
+			return val, nil
+		},
+	}
+
+	ref := NewActorRef("Drainer", methods)
+
+	// Process some messages first, then pause.
+	f, _ := ref.SendMessage("inc", nil)
+	f.Await()
+	f, _ = ref.SendMessage("inc", nil)
+	f.Await()
+	ref.Pause()
+
+	// Queue messages while paused.
+	ref.SendMessage("inc", nil)
+	ref.SendMessage("inc", nil)
+	ref.SendMessage("inc", nil)
+
+	// Drain should pull all queued messages.
+	drained := ref.DrainMailbox()
+	if len(drained) != 3 {
+		t.Errorf("expected 3 drained messages, got %d", len(drained))
+	}
+	for i, msg := range drained {
+		if msg.Selector != "inc" {
+			t.Errorf("drained[%d]: expected 'inc', got %q", i, msg.Selector)
+		}
+	}
+
+	// Count should still be 2 because drained messages were not processed.
+	ref.Resume()
+	f, _ = ref.SendMessage("get", nil)
+	val, _ := f.Await()
+	if val.(*NtInteger).Value != 2 {
+		t.Errorf("expected count=2 after draining, got %v", val)
+	}
+	ref.Stop()
+}
+
+func TestActorClassReturnsNil(t *testing.T) {
+	ref := NewActorRef("Test", nil)
+	if ref.Class() != nil {
+		t.Error("expected nil class")
+	}
+	ref.Stop()
+}
+
+func TestActorName(t *testing.T) {
+	ref := NewActorRef("MyActor", nil)
+	if ref.Name() != "MyActor" {
+		t.Errorf("expected 'MyActor', got %q", ref.Name())
+	}
+	ref.Stop()
+}
+
+func TestActorStringRepresentation(t *testing.T) {
+	ref := NewActorRef("Greeter", nil)
+	if ref.String() != "<actor:Greeter>" {
+		t.Errorf("expected '<actor:Greeter>', got %q", ref.String())
+	}
+	ref.Stop()
+}
+
+func TestActorNewWithStateNilMethods(t *testing.T) {
+	env := NewEnv(nil)
+	ref := NewActorRefWithState("Empty", nil, env)
+	ref.StartLoop()
+
+	f, err := ref.SendMessage("anything", nil)
+	if err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	_, err = f.Await()
+	if err == nil {
+		t.Error("expected error for unknown method on actor created with nil methods")
+	}
+	ref.Stop()
+}
+
+func TestActorPauseResumeFullCycle(t *testing.T) {
+	env := NewEnv(nil)
+	env.Define("state", NewString("initial"), true)
+
+	methods := map[string]func(self Object, args []Object) (Object, error){
+		"set": func(self Object, args []Object) (Object, error) {
+			if len(args) > 0 {
+				env.Set("state", args[0])
+			}
+			return NtNilValue, nil
+		},
+		"get": func(self Object, args []Object) (Object, error) {
+			val, _ := env.Get("state")
+			return val, nil
+		},
+	}
+
+	ref := NewActorRef("StateMachine", methods)
+
+	// Set state, pause, read state, drain, resume.
+	f, _ := ref.SendMessage("set", []Object{NewString("running")})
+	f.Await()
+	ref.Pause()
+
+	// Read state while paused (via env directly).
+	val, _ := env.Get("state")
+	if val.(*NtString).Value != "running" {
+		t.Errorf("expected 'running', got %v", val)
+	}
+
+	// Queue a message, drain it.
+	ref.SendMessage("set", []Object{NewString("should-not-apply")})
+	drained := ref.DrainMailbox()
+	if len(drained) != 1 {
+		t.Errorf("expected 1 drained message, got %d", len(drained))
+	}
+
+	// Resume and verify state didn't change from the drained message.
+	ref.Resume()
+	f, _ = ref.SendMessage("get", nil)
+	result, _ := f.Await()
+	if result.(*NtString).Value != "running" {
+		t.Errorf("expected state to remain 'running', got %v", result)
+	}
+	ref.Stop()
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -227,12 +228,71 @@ func TestCLITestVerbose(t *testing.T) {
 
 func runREPLWithInput(t *testing.T, input string) string {
 	t.Helper()
+	return runREPLWithInputAndFlags(t, input)
+}
+
+func runREPLWithInputAndFlags(t *testing.T, input string, flags ...string) string {
+	t.Helper()
 	bin := buildBinary(t)
-	cmd := exec.Command(bin)
+	cmd := exec.Command(bin, flags...)
 	cmd.Stdin = strings.NewReader(input)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	_ = cmd.Run() // REPL exits on :quit or EOF
 	return out.String()
+}
+
+func TestREPLSaveAndLoad(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "test.json")
+
+	// Session 1: define state and save.
+	input1 := fmt.Sprintf("let x = 42\n:save %s\n:quit\n", imgPath)
+	output1 := runREPLWithInputAndFlags(t, input1, "--no-image")
+	if !strings.Contains(output1, "Saved") {
+		t.Errorf("expected 'Saved' in output: %s", output1)
+	}
+
+	// Verify file was created.
+	if _, err := os.Stat(imgPath); os.IsNotExist(err) {
+		t.Fatal("image file was not created")
+	}
+
+	// Session 2: load and verify the value is available.
+	input2 := fmt.Sprintf(":load %s\nx\n:quit\n", imgPath)
+	output2 := runREPLWithInputAndFlags(t, input2, "--no-image")
+	if !strings.Contains(output2, "42") {
+		t.Errorf("expected '42' after load: %s", output2)
+	}
+}
+
+func TestREPLClear(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "clear-test.json")
+
+	// Create a file to clear.
+	os.WriteFile(imgPath, []byte("{}"), 0644)
+
+	// Run :clear (it removes the image file at imagePath, which defaults to
+	// ~/.newtalk/image.json unless --image is set). We use --image to point
+	// it at our temp file.
+	input := ":clear\n:quit\n"
+	output := runREPLWithInputAndFlags(t, input, "--image", imgPath)
+	if !strings.Contains(output, "Image cleared") {
+		t.Errorf("expected 'Image cleared' in output: %s", output)
+	}
+}
+
+func TestREPLNoImage(t *testing.T) {
+	// With --no-image, the REPL should not attempt to load or save images.
+	input := "let x = 99\nx\n:quit\n"
+	output := runREPLWithInputAndFlags(t, input, "--no-image")
+	if !strings.Contains(output, "99") {
+		t.Errorf("expected '99' in output: %s", output)
+	}
+	// Should not contain "Saved image" since --no-image is set.
+	if strings.Contains(output, "Saved image") {
+		t.Errorf("did not expect 'Saved image' with --no-image: %s", output)
+	}
 }

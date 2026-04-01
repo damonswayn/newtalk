@@ -3664,3 +3664,238 @@ func TestActorUnknownMessage(t *testing.T) {
 		t.Fatal("expected error sending unknown message to actor")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// RunTests edge cases (Area 3)
+// ---------------------------------------------------------------------------
+
+func TestRunTestsSetUpFailure(t *testing.T) {
+	var buf bytes.Buffer
+	interp := New(&buf, strings.NewReader(""))
+	interp.Eval(`
+		class BadSetUp : TestCase {
+			func setUp {
+				throw "setUp exploded"
+			}
+			func testSomething {
+				self.assertTrue(true)
+			}
+		}
+	`)
+	failures := interp.RunTests(false)
+	if failures == 0 {
+		t.Error("expected failures when setUp throws")
+	}
+	output := buf.String()
+	if !strings.Contains(output, "setUp failed") {
+		t.Errorf("expected 'setUp failed' in output: %s", output)
+	}
+}
+
+func TestRunTestsUnexpectedError(t *testing.T) {
+	var buf bytes.Buffer
+	interp := New(&buf, strings.NewReader(""))
+	interp.Eval(`
+		class ErrorTest : TestCase {
+			func testBadAccess {
+				let x = nil
+				x.nonexistent
+			}
+		}
+	`)
+	failures := interp.RunTests(false)
+	if failures == 0 {
+		t.Error("expected failures for runtime error")
+	}
+}
+
+func TestRunTestsNoTestCaseSubclasses(t *testing.T) {
+	var buf bytes.Buffer
+	interp := New(&buf, strings.NewReader(""))
+	failures := interp.RunTests(false)
+	if failures != 0 {
+		t.Error("expected 0 failures when no tests exist")
+	}
+	if !strings.Contains(buf.String(), "0 passed") {
+		t.Errorf("expected '0 passed' in output: %s", buf.String())
+	}
+}
+
+func TestRunTestsTearDownAlwaysRuns(t *testing.T) {
+	var buf bytes.Buffer
+	interp := New(&buf, strings.NewReader(""))
+	interp.Eval(`
+		var tearDownRan = false
+		class TearDownTest : TestCase {
+			func testFail {
+				self.assertEqual(1, 2)
+			}
+			func tearDown {
+				tearDownRan = true
+			}
+		}
+	`)
+	interp.RunTests(false)
+	val, _ := interp.Globals().Get("tearDownRan")
+	if val.(*runtime.NtBool).Value != true {
+		t.Error("expected tearDown to run even when test fails")
+	}
+}
+
+func TestRunTestsMultipleClasses(t *testing.T) {
+	var buf bytes.Buffer
+	interp := New(&buf, strings.NewReader(""))
+	interp.Eval(`
+		class AlphaTest : TestCase {
+			func testA { self.assertTrue(true) }
+		}
+		class BetaTest : TestCase {
+			func testB { self.assertTrue(true) }
+		}
+	`)
+	failures := interp.RunTests(true)
+	if failures != 0 {
+		t.Errorf("expected 0 failures, got %d", failures)
+	}
+	output := buf.String()
+	if !strings.Contains(output, "AlphaTest") || !strings.Contains(output, "BetaTest") {
+		t.Errorf("expected both class names in verbose output: %s", output)
+	}
+	if !strings.Contains(output, "2 passed") {
+		t.Errorf("expected '2 passed': %s", output)
+	}
+}
+
+func TestRunTestsSetUpFailureVerbose(t *testing.T) {
+	var buf bytes.Buffer
+	interp := New(&buf, strings.NewReader(""))
+	interp.Eval(`
+		class VerboseSetUpFail : TestCase {
+			func setUp {
+				throw "boom"
+			}
+			func testA {
+				self.assertTrue(true)
+			}
+		}
+	`)
+	failures := interp.RunTests(true)
+	if failures == 0 {
+		t.Error("expected failures when setUp throws")
+	}
+	output := buf.String()
+	if !strings.Contains(output, "ERROR") {
+		t.Errorf("expected ERROR in verbose output: %s", output)
+	}
+}
+
+func TestRunTestsUnexpectedErrorVerbose(t *testing.T) {
+	var buf bytes.Buffer
+	interp := New(&buf, strings.NewReader(""))
+	interp.Eval(`
+		class VerboseErrorTest : TestCase {
+			func testBoom {
+				throw "unexpected"
+			}
+		}
+	`)
+	failures := interp.RunTests(true)
+	if failures == 0 {
+		t.Error("expected failures for unexpected throw")
+	}
+	output := buf.String()
+	if !strings.Contains(output, "ERROR") {
+		t.Errorf("expected ERROR in verbose output: %s", output)
+	}
+}
+
+func TestRunTestsFailureVerbose(t *testing.T) {
+	var buf bytes.Buffer
+	interp := New(&buf, strings.NewReader(""))
+	interp.Eval(`
+		class VerboseFailTest : TestCase {
+			func testBadAssert {
+				self.assertEqual(1, 2)
+			}
+		}
+	`)
+	failures := interp.RunTests(true)
+	if failures != 1 {
+		t.Errorf("expected 1 failure, got %d", failures)
+	}
+	output := buf.String()
+	if !strings.Contains(output, "FAIL") {
+		t.Errorf("expected FAIL in verbose output: %s", output)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Trait error paths (Area 4)
+// ---------------------------------------------------------------------------
+
+func TestTraitUnknownInClass(t *testing.T) {
+	_, err := tryEvalProgram(`
+		class Foo : NonexistentTrait {}
+	`)
+	if err == nil {
+		t.Error("expected error for unknown trait")
+	}
+}
+
+func TestTraitRequiredMethodMissingFromClass(t *testing.T) {
+	_, err := tryEvalProgram(`
+		trait Describable {
+			require func describe
+			func display { return self.describe }
+		}
+		class Foo : Describable {}
+	`)
+	if err == nil {
+		t.Error("expected error for missing required method")
+	}
+	if !strings.Contains(err.Error(), "does not implement required method") {
+		t.Errorf("unexpected error message: %v", err)
+	}
+}
+
+func TestTraitNotATrait(t *testing.T) {
+	_, err := tryEvalProgram(`
+		let x = 42
+		class Foo : x {}
+	`)
+	if err == nil {
+		t.Error("expected error when trait name resolves to non-trait")
+	}
+}
+
+func TestReopenClassUnknownTraitInTraitList(t *testing.T) {
+	// When the unknown trait is in the traits list (+ syntax), the
+	// reopening code correctly errors.
+	_, err := tryEvalProgram(`
+		trait A { func a { return "a" } }
+		class Foo {}
+		class Foo : A + NonexistentTrait {}
+	`)
+	if err == nil {
+		t.Error("expected error for unknown trait in reopening trait list")
+	}
+	if !strings.Contains(err.Error(), "unknown trait") {
+		t.Errorf("unexpected error message: %v", err)
+	}
+}
+
+func TestReopenClassNotATraitInTraitList(t *testing.T) {
+	// When a non-trait value is referenced in the traits list, it should error.
+	_, err := tryEvalProgram(`
+		trait A { func a { return "a" } }
+		let notATrait = 42
+		class Foo {}
+		class Foo : A + notATrait {}
+	`)
+	if err == nil {
+		t.Error("expected error when reopening class with non-trait value in trait list")
+	}
+	if !strings.Contains(err.Error(), "is not a trait") {
+		t.Errorf("unexpected error message: %v", err)
+	}
+}
