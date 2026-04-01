@@ -2,3 +2,4 @@
 /newtalk-lsp
 editors/vscode-newtalk/node_modules/
 editors/vscode-newtalk/out/
+mutation-reports/
