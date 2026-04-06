@@ -10,17 +10,8 @@ import (
 	"github.com/damonswayn/newtalk/internal/parser"
 )
 
-func runTests(args []string) {
-	verbose := false
-	var files []string
-	for _, arg := range args {
-		if arg == "-v" {
-			verbose = true
-		} else {
-			files = append(files, arg)
-		}
-	}
-
+func runTests(config testCommand) {
+	files := config.Files
 	if len(files) == 0 {
 		matches, _ := filepath.Glob("*_test.nt")
 		files = matches
@@ -65,7 +56,7 @@ func runTests(args []string) {
 		}
 	}
 
-	failures := interp.RunTests(verbose)
+	failures := interp.RunTests(config.Verbose)
 	if failures > 0 {
 		os.Exit(1)
 	}

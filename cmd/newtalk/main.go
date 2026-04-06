@@ -11,42 +11,31 @@ import (
 )
 
 func main() {
-	args := os.Args[1:]
-	var filteredArgs []string
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--no-image":
-			noImage = true
-		case "--image":
-			if i+1 < len(args) {
-				imagePath = args[i+1]
-				i++
-			}
-		default:
-			filteredArgs = append(filteredArgs, args[i])
-		}
+	config, err := parseCLIArgs(os.Args[1:])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "argument error: %v\n", err)
+		os.Exit(1)
 	}
 
-	if len(filteredArgs) > 0 {
-		switch filteredArgs[0] {
-		case "test":
-			runTests(filteredArgs[1:])
-			return
-		case "fmt":
-			runFormat(filteredArgs[1:])
-			return
-		case "check":
-			runCheck(filteredArgs[1:])
-			return
-		}
-	}
+	noImage = config.NoImage
+	imagePath = config.ImagePath
 
-	if len(filteredArgs) == 0 {
+	switch config.Command {
+	case commandREPL:
 		runREPL()
+		return
+	case commandTest:
+		runTests(config.Test)
+		return
+	case commandFormat:
+		runFormat(config.Format.Files)
+		return
+	case commandCheck:
+		runCheck(config.Check.Files)
 		return
 	}
 
-	absPath, err := filepath.Abs(filteredArgs[0])
+	absPath, err := filepath.Abs(config.Script)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error resolving path: %v\n", err)
 		os.Exit(1)
