@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"fmt"
+	"sync"
 	"sync/atomic"
 )
 
@@ -20,9 +21,13 @@ type NtActorRef struct {
 	mailbox  chan ActorMessage
 	methods  map[string]func(self Object, args []Object) (Object, error)
 	dead     int32
+	deadOnce sync.Once
 	deadCh   chan struct{}
 	deadErr  error
 	Env      *Env
+	sendMu   sync.RWMutex
+	stateMu  sync.Mutex
+	paused   bool
 	resumeCh chan struct{} // closed to signal resume after pause
 }
 
@@ -68,17 +73,36 @@ func (ref *NtActorRef) StartLoop() {
 func (ref *NtActorRef) loop() {
 	defer func() {
 		if r := recover(); r != nil {
-			ref.deadErr = fmt.Errorf("actor %s panicked: %v", ref.name, r)
-			atomic.StoreInt32(&ref.dead, 1)
-			close(ref.deadCh)
+			ref.markDead(fmt.Errorf("actor %s panicked: %v", ref.name, r))
 			ref.drainWithError()
 		}
 	}()
 
-	for msg := range ref.mailbox {
+	for {
+		msg, ok := <-ref.mailbox
+		if !ok {
+			ref.drainWithError()
+			return
+		}
+
+		if atomic.LoadInt32(&ref.dead) == 1 {
+			ref.resolveWithDeadError(msg)
+			ref.drainWithError()
+			return
+		}
+
 		if msg.Selector == "__pause__" {
 			msg.Reply.Resolve(NtNilValue, nil)
-			<-ref.resumeCh // block until resumed
+			ref.stateMu.Lock()
+			resumeCh := ref.resumeCh
+			ref.stateMu.Unlock()
+			if resumeCh != nil {
+				<-resumeCh
+			}
+			if atomic.LoadInt32(&ref.dead) == 1 {
+				ref.drainWithError()
+				return
+			}
 			continue
 		}
 
@@ -97,8 +121,11 @@ func (ref *NtActorRef) loop() {
 func (ref *NtActorRef) drainWithError() {
 	for {
 		select {
-		case msg := <-ref.mailbox:
-			msg.Reply.Resolve(nil, fmt.Errorf("actor %s is dead: %v", ref.name, ref.deadErr))
+		case msg, ok := <-ref.mailbox:
+			if !ok {
+				return
+			}
+			ref.resolveWithDeadError(msg)
 		default:
 			return
 		}
@@ -121,16 +148,53 @@ func (ref *NtActorRef) DrainMailbox() []ActorMessage {
 
 // Pause enqueues a pause sentinel and blocks until the actor processes all
 // prior messages and enters its paused state.
-func (ref *NtActorRef) Pause() {
-	ref.resumeCh = make(chan struct{})
+func (ref *NtActorRef) Pause() error {
+	if atomic.LoadInt32(&ref.dead) == 1 {
+		return ref.deadError()
+	}
+
+	ref.stateMu.Lock()
+	if ref.paused {
+		ref.stateMu.Unlock()
+		return fmt.Errorf("actor %s is already paused", ref.name)
+	}
+	resumeCh := make(chan struct{})
+	ref.paused = true
+	ref.resumeCh = resumeCh
+	ref.stateMu.Unlock()
+
 	future := NewFuture()
-	ref.mailbox <- ActorMessage{Selector: "__pause__", Reply: future}
-	future.Await() // blocks until the actor hits the pause point
+	if err := ref.enqueueMessage(ActorMessage{Selector: "__pause__", Reply: future}); err != nil {
+		ref.clearPause(resumeCh)
+		return err
+	}
+
+	if _, err := future.Await(); err != nil {
+		ref.clearPause(resumeCh)
+		return err
+	}
+
+	return nil
 }
 
 // Resume unblocks a paused actor, allowing it to continue processing messages.
-func (ref *NtActorRef) Resume() {
-	close(ref.resumeCh)
+func (ref *NtActorRef) Resume() error {
+	if atomic.LoadInt32(&ref.dead) == 1 {
+		return ref.deadError()
+	}
+
+	ref.stateMu.Lock()
+	if !ref.paused || ref.resumeCh == nil {
+		ref.stateMu.Unlock()
+		return fmt.Errorf("actor %s is not paused", ref.name)
+	}
+	resumeCh := ref.resumeCh
+	ref.paused = false
+	ref.resumeCh = nil
+	ref.stateMu.Unlock()
+
+	close(resumeCh)
+	return nil
 }
 
 // SendMessage enqueues a message on the actor's mailbox and returns a future
@@ -138,21 +202,27 @@ func (ref *NtActorRef) Resume() {
 // immediately if the actor is already dead.
 func (ref *NtActorRef) SendMessage(selector string, args []Object) (*NtFuture, error) {
 	if atomic.LoadInt32(&ref.dead) == 1 {
-		return nil, fmt.Errorf("actor %s is dead: %v", ref.name, ref.deadErr)
+		return nil, ref.deadError()
 	}
 	future := NewFuture()
 	msg := ActorMessage{Selector: selector, Args: args, Reply: future}
-	select {
-	case ref.mailbox <- msg:
-		return future, nil
-	case <-ref.deadCh:
-		return nil, fmt.Errorf("actor %s is dead: %v", ref.name, ref.deadErr)
+	if err := ref.enqueueMessage(msg); err != nil {
+		return nil, err
 	}
+	return future, nil
 }
 
 // Stop closes the actor's mailbox, causing the loop goroutine to exit after
 // draining any remaining messages.
 func (ref *NtActorRef) Stop() {
+	ref.sendMu.Lock()
+	defer ref.sendMu.Unlock()
+
+	if atomic.LoadInt32(&ref.dead) == 1 {
+		return
+	}
+
+	ref.markDead(fmt.Errorf("actor %s is stopped", ref.name))
 	close(ref.mailbox)
 }
 
@@ -177,4 +247,70 @@ func (ref *NtActorRef) Name() string {
 // String returns a human-readable representation of the actor reference.
 func (ref *NtActorRef) String() string {
 	return fmt.Sprintf("<actor:%s>", ref.name)
+}
+
+func (ref *NtActorRef) enqueueMessage(msg ActorMessage) error {
+	ref.sendMu.RLock()
+	defer ref.sendMu.RUnlock()
+
+	if atomic.LoadInt32(&ref.dead) == 1 {
+		return ref.deadError()
+	}
+
+	select {
+	case ref.mailbox <- msg:
+		return nil
+	case <-ref.deadCh:
+		return ref.deadError()
+	}
+}
+
+func (ref *NtActorRef) clearPause(resumeCh chan struct{}) {
+	ref.stateMu.Lock()
+	defer ref.stateMu.Unlock()
+
+	if ref.resumeCh != resumeCh {
+		return
+	}
+
+	ref.paused = false
+	ref.resumeCh = nil
+}
+
+func (ref *NtActorRef) markDead(err error) {
+	ref.stateMu.Lock()
+	if ref.deadErr == nil {
+		ref.deadErr = err
+	}
+	resumeCh := ref.resumeCh
+	ref.paused = false
+	ref.resumeCh = nil
+	ref.stateMu.Unlock()
+
+	if resumeCh != nil {
+		close(resumeCh)
+	}
+
+	ref.deadOnce.Do(func() {
+		atomic.StoreInt32(&ref.dead, 1)
+		close(ref.deadCh)
+	})
+}
+
+func (ref *NtActorRef) deadError() error {
+	ref.stateMu.Lock()
+	defer ref.stateMu.Unlock()
+
+	if ref.deadErr == nil {
+		return fmt.Errorf("actor %s is dead", ref.name)
+	}
+
+	return fmt.Errorf("actor %s is dead: %v", ref.name, ref.deadErr)
+}
+
+func (ref *NtActorRef) resolveWithDeadError(msg ActorMessage) {
+	if msg.Reply == nil {
+		return
+	}
+	msg.Reply.Resolve(nil, ref.deadError())
 }

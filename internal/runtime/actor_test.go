@@ -94,13 +94,17 @@ func TestActorPauseResume(t *testing.T) {
 
 	ref.SendMessage("inc", nil)
 	ref.SendMessage("inc", nil)
-	ref.Pause()
+	if err := ref.Pause(); err != nil {
+		t.Fatalf("Pause: %v", err)
+	}
 
 	if count != 2 {
 		t.Errorf("expected 2 after pause, got %d", count)
 	}
 
-	ref.Resume()
+	if err := ref.Resume(); err != nil {
+		t.Fatalf("Resume: %v", err)
+	}
 	f, err := ref.SendMessage("inc", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -115,6 +119,39 @@ func TestActorPauseResume(t *testing.T) {
 	ref.Stop()
 }
 
+func TestActorSendAfterStopReturnsError(t *testing.T) {
+	ref := NewActorRef("Stopped", nil)
+	ref.Stop()
+
+	if _, err := ref.SendMessage("work", nil); err == nil {
+		t.Fatal("expected send after stop to return an error")
+	}
+}
+
+func TestActorResumeWithoutPauseReturnsError(t *testing.T) {
+	ref := NewActorRef("Counter", nil)
+	defer ref.Stop()
+
+	if err := ref.Resume(); err == nil {
+		t.Fatal("expected resume without pause to return an error")
+	}
+}
+
+func TestActorPauseTwiceReturnsError(t *testing.T) {
+	ref := NewActorRef("Counter", nil)
+	defer ref.Stop()
+
+	if err := ref.Pause(); err != nil {
+		t.Fatalf("first pause failed: %v", err)
+	}
+	if err := ref.Pause(); err == nil {
+		t.Fatal("expected second pause to return an error")
+	}
+	if err := ref.Resume(); err != nil {
+		t.Fatalf("resume failed: %v", err)
+	}
+}
+
 func TestActorDrainMailbox(t *testing.T) {
 	methods := map[string]func(self Object, args []Object) (Object, error){
 		"work": func(self Object, args []Object) (Object, error) {
@@ -122,7 +159,9 @@ func TestActorDrainMailbox(t *testing.T) {
 		},
 	}
 	ref := NewActorRef("Worker", methods)
-	ref.Pause() // process any pending messages, then block
+	if err := ref.Pause(); err != nil { // process any pending messages, then block
+		t.Fatalf("Pause: %v", err)
+	}
 
 	// Send messages while paused — they queue in mailbox
 	ref.SendMessage("work", nil)
@@ -136,7 +175,9 @@ func TestActorDrainMailbox(t *testing.T) {
 		t.Errorf("expected 'work', got %q", msgs[0].Selector)
 	}
 
-	ref.Resume()
+	if err := ref.Resume(); err != nil {
+		t.Fatalf("Resume: %v", err)
+	}
 	ref.Stop()
 }
 
@@ -207,7 +248,9 @@ func TestActorDrainMailboxOnPausedWithQueuedMessages(t *testing.T) {
 	f.Await()
 	f, _ = ref.SendMessage("inc", nil)
 	f.Await()
-	ref.Pause()
+	if err := ref.Pause(); err != nil {
+		t.Fatalf("Pause: %v", err)
+	}
 
 	// Queue messages while paused.
 	ref.SendMessage("inc", nil)
@@ -226,7 +269,9 @@ func TestActorDrainMailboxOnPausedWithQueuedMessages(t *testing.T) {
 	}
 
 	// Count should still be 2 because drained messages were not processed.
-	ref.Resume()
+	if err := ref.Resume(); err != nil {
+		t.Fatalf("Resume: %v", err)
+	}
 	f, _ = ref.SendMessage("get", nil)
 	val, _ := f.Await()
 	if val.(*NtInteger).Value != 2 {
@@ -297,7 +342,9 @@ func TestActorPauseResumeFullCycle(t *testing.T) {
 	// Set state, pause, read state, drain, resume.
 	f, _ := ref.SendMessage("set", []Object{NewString("running")})
 	f.Await()
-	ref.Pause()
+	if err := ref.Pause(); err != nil {
+		t.Fatalf("Pause: %v", err)
+	}
 
 	// Read state while paused (via env directly).
 	val, _ := env.Get("state")
@@ -313,7 +360,9 @@ func TestActorPauseResumeFullCycle(t *testing.T) {
 	}
 
 	// Resume and verify state didn't change from the drained message.
-	ref.Resume()
+	if err := ref.Resume(); err != nil {
+		t.Fatalf("Resume: %v", err)
+	}
 	f, _ = ref.SendMessage("get", nil)
 	result, _ := f.Await()
 	if result.(*NtString).Value != "running" {
