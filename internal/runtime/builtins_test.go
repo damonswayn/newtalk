@@ -3,8 +3,11 @@ package runtime
 import (
 	"bytes"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRegisterBuiltinsPrint(t *testing.T) {
@@ -197,6 +200,265 @@ func TestPrintlnWithFailingWriter(t *testing.T) {
 	_, err = printlnFn.Send("call", []Object{NewString("hello")})
 	if err == nil {
 		t.Fatal("expected error from failing writer")
+	}
+}
+
+type fakeHTTPClient struct {
+	response *http.Response
+	err      error
+	requests []*http.Request
+}
+
+func (f *fakeHTTPClient) Do(req *http.Request) (*http.Response, error) {
+	f.requests = append(f.requests, req)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.response, nil
+}
+
+type fakeProcessRunner struct {
+	result   ProcessResult
+	err      error
+	commands []string
+}
+
+func (f *fakeProcessRunner) Run(command string) (ProcessResult, error) {
+	f.commands = append(f.commands, command)
+	if f.err != nil {
+		return ProcessResult{}, f.err
+	}
+	return f.result, nil
+}
+
+func TestRegisterBuiltinsClockUsesInjectedNow(t *testing.T) {
+	env := NewEnv(nil)
+	RegisterBuiltinsWithServices(env, io.Discard, strings.NewReader(""), RuntimeServices{
+		Now: func() time.Time {
+			return time.Unix(123, 500_000_000)
+		},
+	})
+
+	obj, err := env.Get("clock")
+	if err != nil {
+		t.Fatalf("expected clock to be defined, got error: %v", err)
+	}
+
+	result, err := obj.Send("call", nil)
+	if err != nil {
+		t.Fatalf("clock call failed: %v", err)
+	}
+
+	floatResult, ok := result.(*NtFloat)
+	if !ok {
+		t.Fatalf("clock returned %T, want *NtFloat", result)
+	}
+	if floatResult.Value != 123.5 {
+		t.Fatalf("clock = %v, want 123.5", floatResult.Value)
+	}
+}
+
+func TestRegisterBuiltinsMathRandomUsesInjectedRand(t *testing.T) {
+	env := NewEnv(nil)
+	RegisterBuiltinsWithServices(env, io.Discard, strings.NewReader(""), RuntimeServices{
+		RandFloat64: func() float64 { return 0.25 },
+	})
+
+	mathObj, err := env.Get("Math")
+	if err != nil {
+		t.Fatalf("expected Math to be defined, got error: %v", err)
+	}
+	mathMod := mathObj.(*NtModule)
+	randomFn, ok := mathMod.Get("random")
+	if !ok {
+		t.Fatal("missing Math.random")
+	}
+
+	result, err := randomFn.Send("call", nil)
+	if err != nil {
+		t.Fatalf("Math.random call failed: %v", err)
+	}
+
+	floatResult, ok := result.(*NtFloat)
+	if !ok {
+		t.Fatalf("Math.random returned %T, want *NtFloat", result)
+	}
+	if floatResult.Value != 0.25 {
+		t.Fatalf("Math.random = %v, want 0.25", floatResult.Value)
+	}
+}
+
+func TestRegisterBuiltinsHTTPGetUsesInjectedClient(t *testing.T) {
+	client := &fakeHTTPClient{
+		response: &http.Response{
+			StatusCode: 201,
+			Body:       io.NopCloser(strings.NewReader("payload")),
+		},
+	}
+	env := NewEnv(nil)
+	RegisterBuiltinsWithServices(env, io.Discard, strings.NewReader(""), RuntimeServices{
+		HTTPClient: client,
+	})
+
+	httpObj, err := env.Get("HTTP")
+	if err != nil {
+		t.Fatalf("expected HTTP to be defined, got error: %v", err)
+	}
+	httpMod := httpObj.(*NtModule)
+	getFn, ok := httpMod.Get("get")
+	if !ok {
+		t.Fatal("missing HTTP.get")
+	}
+
+	result, err := getFn.Send("call", []Object{NewString("https://example.com/test")})
+	if err != nil {
+		t.Fatalf("HTTP.get call failed: %v", err)
+	}
+
+	if len(client.requests) != 1 {
+		t.Fatalf("len(requests) = %d, want 1", len(client.requests))
+	}
+	if client.requests[0].Method != http.MethodGet {
+		t.Fatalf("method = %q, want %q", client.requests[0].Method, http.MethodGet)
+	}
+	if client.requests[0].URL.String() != "https://example.com/test" {
+		t.Fatalf("url = %q, want %q", client.requests[0].URL.String(), "https://example.com/test")
+	}
+
+	dictResult, ok := result.(*NtDict)
+	if !ok {
+		t.Fatalf("HTTP.get returned %T, want *NtDict", result)
+	}
+	found := map[string]Object{}
+	for _, entry := range dictResult.Entries {
+		found[entry.Key.(*NtString).Value] = entry.Value
+	}
+	if found["status"].(*NtInteger).Value != 201 {
+		t.Fatalf("status = %v, want 201", found["status"])
+	}
+	if found["body"].(*NtString).Value != "payload" {
+		t.Fatalf("body = %q, want %q", found["body"].(*NtString).Value, "payload")
+	}
+}
+
+func TestRegisterBuiltinsHTTPPostUsesInjectedClient(t *testing.T) {
+	client := &fakeHTTPClient{
+		response: &http.Response{
+			StatusCode: 202,
+			Body:       io.NopCloser(strings.NewReader("created")),
+		},
+	}
+	env := NewEnv(nil)
+	RegisterBuiltinsWithServices(env, io.Discard, strings.NewReader(""), RuntimeServices{
+		HTTPClient: client,
+	})
+
+	httpObj, err := env.Get("HTTP")
+	if err != nil {
+		t.Fatalf("expected HTTP to be defined, got error: %v", err)
+	}
+	httpMod := httpObj.(*NtModule)
+	postFn, ok := httpMod.Get("post")
+	if !ok {
+		t.Fatal("missing HTTP.post")
+	}
+
+	result, err := postFn.Send("call", []Object{
+		NewString("https://example.com/create"),
+		NewString("{\"name\":\"newtalk\"}"),
+		NewString("application/custom+json"),
+	})
+	if err != nil {
+		t.Fatalf("HTTP.post call failed: %v", err)
+	}
+
+	if len(client.requests) != 1 {
+		t.Fatalf("len(requests) = %d, want 1", len(client.requests))
+	}
+	if client.requests[0].Method != http.MethodPost {
+		t.Fatalf("method = %q, want %q", client.requests[0].Method, http.MethodPost)
+	}
+	if client.requests[0].URL.String() != "https://example.com/create" {
+		t.Fatalf("url = %q, want %q", client.requests[0].URL.String(), "https://example.com/create")
+	}
+	if client.requests[0].Header.Get("Content-Type") != "application/custom+json" {
+		t.Fatalf("content type = %q, want %q", client.requests[0].Header.Get("Content-Type"), "application/custom+json")
+	}
+	body, err := io.ReadAll(client.requests[0].Body)
+	if err != nil {
+		t.Fatalf("reading request body: %v", err)
+	}
+	if string(body) != "{\"name\":\"newtalk\"}" {
+		t.Fatalf("body = %q, want %q", string(body), "{\"name\":\"newtalk\"}")
+	}
+
+	dictResult, ok := result.(*NtDict)
+	if !ok {
+		t.Fatalf("HTTP.post returned %T, want *NtDict", result)
+	}
+	found := map[string]Object{}
+	for _, entry := range dictResult.Entries {
+		found[entry.Key.(*NtString).Value] = entry.Value
+	}
+	if found["status"].(*NtInteger).Value != 202 {
+		t.Fatalf("status = %v, want 202", found["status"])
+	}
+	if found["body"].(*NtString).Value != "created" {
+		t.Fatalf("body = %q, want %q", found["body"].(*NtString).Value, "created")
+	}
+}
+
+func TestRegisterBuiltinsProcessExecUsesInjectedRunner(t *testing.T) {
+	runner := &fakeProcessRunner{
+		result: ProcessResult{
+			Stdout:   "out",
+			Stderr:   "err",
+			ExitCode: 7,
+		},
+	}
+	env := NewEnv(nil)
+	RegisterBuiltinsWithServices(env, io.Discard, strings.NewReader(""), RuntimeServices{
+		ProcessRunner: runner,
+	})
+
+	processObj, err := env.Get("Process")
+	if err != nil {
+		t.Fatalf("expected Process to be defined, got error: %v", err)
+	}
+	processMod := processObj.(*NtModule)
+	execFn, ok := processMod.Get("exec")
+	if !ok {
+		t.Fatal("missing Process.exec")
+	}
+
+	result, err := execFn.Send("call", []Object{NewString("echo hello")})
+	if err != nil {
+		t.Fatalf("Process.exec call failed: %v", err)
+	}
+
+	if len(runner.commands) != 1 {
+		t.Fatalf("len(commands) = %d, want 1", len(runner.commands))
+	}
+	if runner.commands[0] != "echo hello" {
+		t.Fatalf("command = %q, want %q", runner.commands[0], "echo hello")
+	}
+
+	dictResult, ok := result.(*NtDict)
+	if !ok {
+		t.Fatalf("Process.exec returned %T, want *NtDict", result)
+	}
+	found := map[string]Object{}
+	for _, entry := range dictResult.Entries {
+		found[entry.Key.(*NtString).Value] = entry.Value
+	}
+	if found["stdout"].(*NtString).Value != "out" {
+		t.Fatalf("stdout = %q, want %q", found["stdout"].(*NtString).Value, "out")
+	}
+	if found["stderr"].(*NtString).Value != "err" {
+		t.Fatalf("stderr = %q, want %q", found["stderr"].(*NtString).Value, "err")
+	}
+	if found["exitCode"].(*NtInteger).Value != 7 {
+		t.Fatalf("exitCode = %v, want 7", found["exitCode"])
 	}
 }
 

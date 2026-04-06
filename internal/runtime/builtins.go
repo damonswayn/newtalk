@@ -2,22 +2,23 @@ package runtime
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	gomath "math"
-	"math/rand"
-	"net/http"
 	"os"
-	"os/exec"
 	"strings"
-	"time"
 )
 
 // RegisterBuiltins defines the built-in functions (print, println) in the given
 // environment, writing their output to w.
 func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) *Builtins {
+	return RegisterBuiltinsWithServices(env, w, r, RuntimeServices{})
+}
+
+func RegisterBuiltinsWithServices(env *Env, w io.Writer, r io.Reader, services RuntimeServices) *Builtins {
+	services = normalizeRuntimeServices(services)
+
 	builtins := NewBuiltins()
 	env.Define("Integer", builtins.IntegerClass, false)
 	env.Define("Float", builtins.FloatClass, false)
@@ -64,6 +65,46 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) *Builtins {
 		return NtNilValue, nil
 	}), false)
 
+	registerMathBuiltins(env, builtins, services)
+
+	// FileStream class
+	env.Define("FileStream", NewFileStreamClass(), false)
+
+	// readLine reads a line from the reader (stdin in production)
+	scanner := bufio.NewScanner(r)
+	env.Define("readLine", NewBuiltinFunc("readLine", func(args []Object) (Object, error) {
+		if scanner.Scan() {
+			return builtins.NewString(scanner.Text()), nil
+		}
+		return NtNilValue, nil
+	}), false)
+
+	// exit terminates the process
+	env.Define("exit", NewBuiltinFunc("exit", func(args []Object) (Object, error) {
+		code := 0
+		if len(args) > 0 {
+			if intArg, ok := args[0].(*NtInteger); ok {
+				code = int(intArg.Value)
+			}
+		}
+		os.Exit(code)
+		return NtNilValue, nil
+	}), false)
+
+	// clock returns current time as seconds since Unix epoch
+	env.Define("clock", NewBuiltinFunc("clock", func(args []Object) (Object, error) {
+		return builtins.NewFloat(float64(services.Now().UnixNano()) / 1e9), nil
+	}), false)
+
+	registerJSONBuiltins(env, builtins)
+	registerHTTPBuiltins(env, builtins, services)
+	registerEnvBuiltins(env, builtins)
+	registerProcessBuiltins(env, builtins, services)
+
+	return builtins
+}
+
+func registerMathBuiltins(env *Env, builtins *Builtins, services RuntimeServices) {
 	mathMod := NewModule("Math")
 	mathMod.Define("pi", builtins.NewFloat(3.141592653589793))
 	mathMod.Define("e", builtins.NewFloat(2.718281828459045))
@@ -98,7 +139,7 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) *Builtins {
 		return builtins.NewInteger(int64(gomath.Round(f.Value))), nil
 	}))
 	mathMod.Define("random", NewBuiltinFunc("Math.random", func(args []Object) (Object, error) {
-		return builtins.NewFloat(rand.Float64()), nil
+		return builtins.NewFloat(services.RandFloat64()), nil
 	}))
 	mathMod.Define("abs", NewBuiltinFunc("Math.abs", func(args []Object) (Object, error) {
 		if len(args) != 1 {
@@ -168,7 +209,7 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) *Builtins {
 		if len(args) != 2 {
 			return nil, fmt.Errorf("Math.pow expects 2 arguments")
 		}
-		var base, exp float64
+		var base float64
 		switch v := args[0].(type) {
 		case *NtInteger:
 			base = float64(v.Value)
@@ -177,6 +218,8 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) *Builtins {
 		default:
 			return nil, fmt.Errorf("Math.pow expects numbers")
 		}
+
+		var exp float64
 		switch v := args[1].(type) {
 		case *NtInteger:
 			exp = float64(v.Value)
@@ -185,42 +228,13 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) *Builtins {
 		default:
 			return nil, fmt.Errorf("Math.pow expects numbers")
 		}
+
 		return builtins.NewFloat(gomath.Pow(base, exp)), nil
 	}))
 	env.Define("Math", mathMod, false)
+}
 
-	// FileStream class
-	env.Define("FileStream", NewFileStreamClass(), false)
-
-	// readLine reads a line from the reader (stdin in production)
-	scanner := bufio.NewScanner(r)
-	env.Define("readLine", NewBuiltinFunc("readLine", func(args []Object) (Object, error) {
-		if scanner.Scan() {
-			return builtins.NewString(scanner.Text()), nil
-		}
-		return NtNilValue, nil
-	}), false)
-
-	// exit terminates the process
-	env.Define("exit", NewBuiltinFunc("exit", func(args []Object) (Object, error) {
-		code := 0
-		if len(args) > 0 {
-			if intArg, ok := args[0].(*NtInteger); ok {
-				code = int(intArg.Value)
-			}
-		}
-		os.Exit(code)
-		return NtNilValue, nil
-	}), false)
-
-	// clock returns current time as seconds since Unix epoch
-	env.Define("clock", NewBuiltinFunc("clock", func(args []Object) (Object, error) {
-		return builtins.NewFloat(float64(time.Now().UnixNano()) / 1e9), nil
-	}), false)
-
-	// -----------------------------------------------------------------------
-	// JSON module
-	// -----------------------------------------------------------------------
+func registerJSONBuiltins(env *Env, builtins *Builtins) {
 	jsonMod := NewModule("JSON")
 
 	jsonMod.Define("parse", NewBuiltinFunc("JSON.parse", func(args []Object) (Object, error) {
@@ -251,10 +265,9 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) *Builtins {
 	}))
 
 	env.Define("JSON", jsonMod, false)
+}
 
-	// -----------------------------------------------------------------------
-	// HTTP module
-	// -----------------------------------------------------------------------
+func registerHTTPBuiltins(env *Env, builtins *Builtins, services RuntimeServices) {
 	httpMod := NewModule("HTTP")
 
 	httpMod.Define("get", NewBuiltinFunc("HTTP.get", func(args []Object) (Object, error) {
@@ -265,7 +278,11 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) *Builtins {
 		if !ok {
 			return nil, fmt.Errorf("HTTP.get expects string url, got %T", args[0])
 		}
-		resp, err := http.Get(url.Value)
+		req, err := newHTTPRequest("GET", url.Value, nil, "")
+		if err != nil {
+			return nil, fmt.Errorf("HTTP.get: %v", err)
+		}
+		resp, err := services.HTTPClient.Do(req)
 		if err != nil {
 			return nil, fmt.Errorf("HTTP.get: %v", err)
 		}
@@ -299,7 +316,11 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) *Builtins {
 				contentType = ct.Value
 			}
 		}
-		resp, err := http.Post(url.Value, contentType, strings.NewReader(bodyStr.Value))
+		req, err := newPostRequest(url.Value, bodyStr.Value, contentType)
+		if err != nil {
+			return nil, fmt.Errorf("HTTP.post: %v", err)
+		}
+		resp, err := services.HTTPClient.Do(req)
 		if err != nil {
 			return nil, fmt.Errorf("HTTP.post: %v", err)
 		}
@@ -315,10 +336,9 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) *Builtins {
 	}))
 
 	env.Define("HTTP", httpMod, false)
+}
 
-	// -----------------------------------------------------------------------
-	// Env module
-	// -----------------------------------------------------------------------
+func registerEnvBuiltins(env *Env, builtins *Builtins) {
 	envMod := NewModule("Env")
 
 	envMod.Define("get", NewBuiltinFunc("Env.get", func(args []Object) (Object, error) {
@@ -366,10 +386,9 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) *Builtins {
 	}))
 
 	env.Define("Env", envMod, false)
+}
 
-	// -----------------------------------------------------------------------
-	// Process module
-	// -----------------------------------------------------------------------
+func registerProcessBuiltins(env *Env, builtins *Builtins, services RuntimeServices) {
 	processMod := NewModule("Process")
 
 	processMod.Define("exec", NewBuiltinFunc("Process.exec", func(args []Object) (Object, error) {
@@ -380,23 +399,14 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) *Builtins {
 		if !ok {
 			return nil, fmt.Errorf("Process.exec expects string command")
 		}
-		cmd := exec.Command("sh", "-c", cmdStr.Value)
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout = &stdout
-		cmd.Stderr = &stderr
-		err := cmd.Run()
-		exitCode := 0
+		result, err := services.ProcessRunner.Run(cmdStr.Value)
 		if err != nil {
-			if exitErr, ok := err.(*exec.ExitError); ok {
-				exitCode = exitErr.ExitCode()
-			} else {
-				return nil, fmt.Errorf("Process.exec: %v", err)
-			}
+			return nil, fmt.Errorf("Process.exec: %v", err)
 		}
 		return builtins.NewDict([]NtDictEntry{
-			{Key: builtins.NewString("stdout"), Value: builtins.NewString(stdout.String())},
-			{Key: builtins.NewString("stderr"), Value: builtins.NewString(stderr.String())},
-			{Key: builtins.NewString("exitCode"), Value: builtins.NewInteger(int64(exitCode))},
+			{Key: builtins.NewString("stdout"), Value: builtins.NewString(result.Stdout)},
+			{Key: builtins.NewString("stderr"), Value: builtins.NewString(result.Stderr)},
+			{Key: builtins.NewString("exitCode"), Value: builtins.NewInteger(int64(result.ExitCode))},
 		}), nil
 	}))
 
@@ -410,8 +420,6 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) *Builtins {
 	}))
 
 	env.Define("Process", processMod, false)
-
-	return builtins
 }
 
 // ---------------------------------------------------------------------------
