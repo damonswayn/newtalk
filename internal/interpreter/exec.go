@@ -756,11 +756,27 @@ func (interp *Interpreter) execRequireDecl(node *parser.RequireDecl) error {
 		return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("cannot resolve path %q: %v", node.Path, err)}
 	}
 
-	if interp.loaded[absPath] {
+	if interp.isRequiring(absPath) {
 		return nil
 	}
-	interp.loaded[absPath] = true
 
+	for {
+		wait, loaded, finish := interp.loader.begin(absPath)
+		if loaded {
+			return nil
+		}
+		if wait != nil {
+			<-wait
+			continue
+		}
+
+		runErr := interp.runRequiredFile(node, absPath)
+		finish(runErr == nil)
+		return runErr
+	}
+}
+
+func (interp *Interpreter) runRequiredFile(node *parser.RequireDecl, absPath string) error {
 	source, err := os.ReadFile(absPath)
 	if err != nil {
 		return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("cannot read %q: %v", node.Path, err)}
@@ -770,14 +786,15 @@ func (interp *Interpreter) execRequireDecl(node *parser.RequireDecl) error {
 	if err != nil {
 		return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("%s: %v", node.Path, err)}
 	}
-
 	prog, err := parser.Parse(tokens)
 	if err != nil {
 		return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("%s: %v", node.Path, err)}
 	}
 
+	interp.requireStack = append(interp.requireStack, absPath)
 	interp.fileStack = append(interp.fileStack, filepath.Dir(absPath))
 	defer func() {
+		interp.requireStack = interp.requireStack[:len(interp.requireStack)-1]
 		interp.fileStack = interp.fileStack[:len(interp.fileStack)-1]
 	}()
 

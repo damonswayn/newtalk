@@ -24,7 +24,11 @@ func defaultImagePath() string {
 
 func runREPL() {
 	reader := bufio.NewReader(os.Stdin)
-	interp := interpreter.New(os.Stdout, reader)
+	interp, err := interpreter.New(os.Stdout, reader)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error initializing interpreter: %v\n", err)
+		return
+	}
 	cwd, _ := os.Getwd()
 	interp.SetBaseDir(cwd)
 	fmt.Println("Newtalk REPL (type :quit to exit)")

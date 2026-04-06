@@ -43,7 +43,10 @@ func tryEvalProgram(input string) (runtime.Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	interp := New(io.Discard, strings.NewReader(""))
+	interp, err := New(io.Discard, strings.NewReader(""))
+	if err != nil {
+		return nil, err
+	}
 	if err := interp.Run(prog); err != nil {
 		return nil, err
 	}
@@ -120,7 +123,7 @@ func captureOutput(t *testing.T, input string) string {
 		t.Fatalf("captureOutput parse failed: %v", err)
 	}
 	var buf bytes.Buffer
-	interp := New(&buf, strings.NewReader(""))
+	interp := newTestInterpreter(t, &buf, strings.NewReader(""))
 	if err := interp.Run(prog); err != nil {
 		t.Fatalf("captureOutput run failed: %v", err)
 	}
@@ -403,7 +406,7 @@ func TestEvalBangOnInt(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestNewRegistersBuiltins(t *testing.T) {
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	val, err := interp.Globals().Get("println")
 	if err != nil {
 		t.Fatalf("expected println to be defined: %v", err)
@@ -427,7 +430,7 @@ func evalProgramError(t *testing.T, source string) error {
 	if err != nil {
 		t.Fatalf("parser error: %v", err)
 	}
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	return interp.Run(prog)
 }
 
@@ -1351,7 +1354,7 @@ func TestEvalReadLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	interp := New(io.Discard, strings.NewReader("hello from stdin\n"))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader("hello from stdin\n"))
 	if err := interp.Run(prog); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1669,7 +1672,7 @@ func TestStdlibExpandedArrayMethods(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestEvalReturnsExpressionValue(t *testing.T) {
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	result, err := interp.Eval("2 + 3")
 	if err != nil {
 		t.Fatal(err)
@@ -1678,7 +1681,7 @@ func TestEvalReturnsExpressionValue(t *testing.T) {
 }
 
 func TestEvalReturnsNilForDeclaration(t *testing.T) {
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	result, err := interp.Eval("let x = 42")
 	if err != nil {
 		t.Fatal(err)
@@ -1689,7 +1692,7 @@ func TestEvalReturnsNilForDeclaration(t *testing.T) {
 }
 
 func TestEvalPersistsState(t *testing.T) {
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	_, err := interp.Eval("let x = 42")
 	if err != nil {
 		t.Fatal(err)
@@ -1863,7 +1866,7 @@ func evalFile(t *testing.T, dir, name string) runtime.Object {
 	if err != nil {
 		t.Fatalf("parser error: %v", err)
 	}
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	interp.SetBaseDir(dir)
 	if err := interp.Run(prog); err != nil {
 		t.Fatalf("runtime error: %v", err)
@@ -1952,7 +1955,7 @@ func TestRequireFileNotFound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parser error: %v", err)
 	}
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	interp.SetBaseDir(dir)
 	runErr := interp.Run(prog)
 	if runErr == nil {
@@ -1981,7 +1984,7 @@ func TestRequireErrorInFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parser error: %v", err)
 	}
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	interp.SetBaseDir(dir)
 	runErr := interp.Run(prog)
 	if runErr == nil {
@@ -1990,6 +1993,49 @@ func TestRequireErrorInFile(t *testing.T) {
 	if !strings.Contains(runErr.Error(), "bad.nt") {
 		t.Errorf("expected 'bad.nt' in error message, got: %v", runErr)
 	}
+}
+
+func TestRequireCanRetryAfterFailure(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "bad.nt", `let broken = (`)
+	writeFile(t, dir, "main.nt", `
+require "bad.nt"
+let _r = recovered
+`)
+
+	path := filepath.Join(dir, "main.nt")
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("failed to read main.nt: %v", err)
+	}
+	tokens, err := lexer.Tokenize(string(source))
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		t.Fatalf("parser error: %v", err)
+	}
+
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	interp.SetBaseDir(dir)
+
+	runErr := interp.Run(prog)
+	if runErr == nil {
+		t.Fatal("expected error from bad.nt, got nil")
+	}
+
+	writeFile(t, dir, "bad.nt", `let recovered = 42`)
+
+	if err := interp.Run(prog); err != nil {
+		t.Fatalf("expected require retry to succeed, got: %v", err)
+	}
+
+	result, err := interp.Globals().Get("_r")
+	if err != nil {
+		t.Fatalf("_r not defined after retry: %v", err)
+	}
+	assertInt(t, result, 42)
 }
 
 // ---------------------------------------------------------------------------
@@ -2291,7 +2337,7 @@ func TestIterableTraitOnCustomClass(t *testing.T) {
 }
 
 func TestMethodSourceCaptured(t *testing.T) {
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	_, err := interp.Eval(`
 		class Foo {
 			func bar(x) { return x * 2 }
@@ -2329,7 +2375,7 @@ func TestSaveAndLoadImage(t *testing.T) {
 	imgPath := filepath.Join(dir, "test.json")
 
 	// Session 1: create state.
-	interp1 := New(io.Discard, strings.NewReader(""))
+	interp1 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if _, err := interp1.Eval("let x = 42"); err != nil {
 		t.Fatalf("eval let x: %v", err)
 	}
@@ -2342,7 +2388,7 @@ func TestSaveAndLoadImage(t *testing.T) {
 	}
 
 	// Session 2: load state.
-	interp2 := New(io.Discard, strings.NewReader(""))
+	interp2 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if err := interp2.LoadImage(imgPath); err != nil {
 		t.Fatalf("LoadImage: %v", err)
 	}
@@ -2376,7 +2422,7 @@ func TestSaveAndLoadImageWithClass(t *testing.T) {
 	dir := t.TempDir()
 	imgPath := filepath.Join(dir, "test.json")
 
-	interp1 := New(io.Discard, strings.NewReader(""))
+	interp1 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	_, err := interp1.Eval(`
 		class Dog {
 			let name: String
@@ -2395,7 +2441,7 @@ func TestSaveAndLoadImageWithClass(t *testing.T) {
 		t.Fatalf("SaveImage: %v", err)
 	}
 
-	interp2 := New(io.Discard, strings.NewReader(""))
+	interp2 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if err := interp2.LoadImage(imgPath); err != nil {
 		t.Fatalf("LoadImage: %v", err)
 	}
@@ -2417,7 +2463,7 @@ func TestSaveImageCreatesDirectory(t *testing.T) {
 	dir := t.TempDir()
 	imgPath := filepath.Join(dir, "sub", "dir", "test.json")
 
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if _, err := interp.Eval("let a = 1"); err != nil {
 		t.Fatalf("eval: %v", err)
 	}
@@ -2430,7 +2476,7 @@ func TestSaveImageCreatesDirectory(t *testing.T) {
 }
 
 func TestLoadImageNonexistentFile(t *testing.T) {
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	err := interp.LoadImage("/tmp/does_not_exist_newtalk_test.json")
 	if err == nil {
 		t.Fatal("expected error loading nonexistent file, got nil")
@@ -2442,7 +2488,7 @@ func TestLoadImageNonexistentFile(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestTestCaseInStdlib(t *testing.T) {
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 
 	tcVal, err := interp.Globals().Get("TestCase")
 	if err != nil {
@@ -2563,7 +2609,7 @@ func TestAssertNil(t *testing.T) {
 
 func TestRunTestsBasic(t *testing.T) {
 	var buf bytes.Buffer
-	interp := New(&buf, strings.NewReader(""))
+	interp := newTestInterpreter(t, &buf, strings.NewReader(""))
 	interp.Eval(`
 		class MathTest : TestCase {
 			func testAdd { self.assertEqual(2 + 3, 5) }
@@ -2581,7 +2627,7 @@ func TestRunTestsBasic(t *testing.T) {
 
 func TestRunTestsWithFailure(t *testing.T) {
 	var buf bytes.Buffer
-	interp := New(&buf, strings.NewReader(""))
+	interp := newTestInterpreter(t, &buf, strings.NewReader(""))
 	interp.Eval(`
 		class FailTest : TestCase {
 			func testWrong { self.assertEqual(1, 2) }
@@ -2598,7 +2644,7 @@ func TestRunTestsWithFailure(t *testing.T) {
 
 func TestRunTestsVerbose(t *testing.T) {
 	var buf bytes.Buffer
-	interp := New(&buf, strings.NewReader(""))
+	interp := newTestInterpreter(t, &buf, strings.NewReader(""))
 	interp.Eval(`
 		class VerbTest : TestCase {
 			func testOne { self.assertTrue(true) }
@@ -2612,7 +2658,7 @@ func TestRunTestsVerbose(t *testing.T) {
 
 func TestRunTestsSetUpTearDown(t *testing.T) {
 	var buf bytes.Buffer
-	interp := New(&buf, strings.NewReader(""))
+	interp := newTestInterpreter(t, &buf, strings.NewReader(""))
 	interp.Eval(`
 		var log = []
 		class LifecycleTest : TestCase {
@@ -3001,7 +3047,7 @@ func TestJSONRoundTrip(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestEnvGet(t *testing.T) {
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	result, err := interp.Eval(`Env.get("HOME")`)
 	if err != nil {
 		t.Fatal(err)
@@ -3026,7 +3072,7 @@ func TestEnvSetAndGet(t *testing.T) {
 }
 
 func TestEnvAll(t *testing.T) {
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	result, err := interp.Eval(`Env.all()`)
 	if err != nil {
 		t.Fatal(err)
@@ -3118,7 +3164,7 @@ func TestProcessExecArgType(t *testing.T) {
 }
 
 func TestProcessArgs(t *testing.T) {
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	result, err := interp.Eval(`Process.args()`)
 	if err != nil {
 		t.Fatal(err)
@@ -3291,7 +3337,7 @@ func TestFileStreamWriteLineAndNextLine(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "lines.txt")
 
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 
 	_, err := interp.Eval(fmt.Sprintf(`
 		let f = FileStream.create("%s")
@@ -3361,7 +3407,7 @@ func TestFileStreamMode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 
 	readResult, err := interp.Eval(fmt.Sprintf(`
 		let rf = FileStream.open("%s")
@@ -3404,7 +3450,7 @@ func TestImageRoundTripArray(t *testing.T) {
 	dir := t.TempDir()
 	imgPath := filepath.Join(dir, "img.json")
 
-	interp1 := New(io.Discard, strings.NewReader(""))
+	interp1 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if _, err := interp1.Eval("let nums = [10, 20, 30]"); err != nil {
 		t.Fatalf("eval: %v", err)
 	}
@@ -3412,7 +3458,7 @@ func TestImageRoundTripArray(t *testing.T) {
 		t.Fatalf("SaveImage: %v", err)
 	}
 
-	interp2 := New(io.Discard, strings.NewReader(""))
+	interp2 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if err := interp2.LoadImage(imgPath); err != nil {
 		t.Fatalf("LoadImage: %v", err)
 	}
@@ -3434,7 +3480,7 @@ func TestImageRoundTripDict(t *testing.T) {
 	dir := t.TempDir()
 	imgPath := filepath.Join(dir, "img.json")
 
-	interp1 := New(io.Discard, strings.NewReader(""))
+	interp1 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if _, err := interp1.Eval(`let config = #{"host": "localhost", "port": 8080}`); err != nil {
 		t.Fatalf("eval: %v", err)
 	}
@@ -3442,7 +3488,7 @@ func TestImageRoundTripDict(t *testing.T) {
 		t.Fatalf("SaveImage: %v", err)
 	}
 
-	interp2 := New(io.Discard, strings.NewReader(""))
+	interp2 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if err := interp2.LoadImage(imgPath); err != nil {
 		t.Fatalf("LoadImage: %v", err)
 	}
@@ -3464,7 +3510,7 @@ func TestImageRoundTripNestedCollections(t *testing.T) {
 	dir := t.TempDir()
 	imgPath := filepath.Join(dir, "img.json")
 
-	interp1 := New(io.Discard, strings.NewReader(""))
+	interp1 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if _, err := interp1.Eval(`let data = [1, [2, 3], #{"k": 4}]`); err != nil {
 		t.Fatalf("eval: %v", err)
 	}
@@ -3472,7 +3518,7 @@ func TestImageRoundTripNestedCollections(t *testing.T) {
 		t.Fatalf("SaveImage: %v", err)
 	}
 
-	interp2 := New(io.Discard, strings.NewReader(""))
+	interp2 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if err := interp2.LoadImage(imgPath); err != nil {
 		t.Fatalf("LoadImage: %v", err)
 	}
@@ -3500,7 +3546,7 @@ func TestImageRoundTripMutableBinding(t *testing.T) {
 	dir := t.TempDir()
 	imgPath := filepath.Join(dir, "img.json")
 
-	interp1 := New(io.Discard, strings.NewReader(""))
+	interp1 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if _, err := interp1.Eval("var counter = 10"); err != nil {
 		t.Fatalf("eval: %v", err)
 	}
@@ -3508,7 +3554,7 @@ func TestImageRoundTripMutableBinding(t *testing.T) {
 		t.Fatalf("SaveImage: %v", err)
 	}
 
-	interp2 := New(io.Discard, strings.NewReader(""))
+	interp2 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if err := interp2.LoadImage(imgPath); err != nil {
 		t.Fatalf("LoadImage: %v", err)
 	}
@@ -3535,7 +3581,7 @@ func TestImageRoundTripInstanceFields(t *testing.T) {
 	dir := t.TempDir()
 	imgPath := filepath.Join(dir, "img.json")
 
-	interp1 := New(io.Discard, strings.NewReader(""))
+	interp1 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	_, err := interp1.Eval(`
 		class Point {
 			class func new(x, y) { return self.alloc().init(x, y) }
@@ -3554,7 +3600,7 @@ func TestImageRoundTripInstanceFields(t *testing.T) {
 		t.Fatalf("SaveImage: %v", err)
 	}
 
-	interp2 := New(io.Discard, strings.NewReader(""))
+	interp2 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if err := interp2.LoadImage(imgPath); err != nil {
 		t.Fatalf("LoadImage: %v", err)
 	}
@@ -3578,7 +3624,7 @@ func TestImageRoundTripBlockPrimitiveClosure(t *testing.T) {
 	dir := t.TempDir()
 	imgPath := filepath.Join(dir, "img.json")
 
-	interp1 := New(io.Discard, strings.NewReader(""))
+	interp1 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	// Use a block defined inside a function call so it closes over the numeric
 	// argument rather than any global names.
 	_, err := interp1.Eval(`
@@ -3592,7 +3638,7 @@ func TestImageRoundTripBlockPrimitiveClosure(t *testing.T) {
 		t.Fatalf("SaveImage: %v", err)
 	}
 
-	interp2 := New(io.Discard, strings.NewReader(""))
+	interp2 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if err := interp2.LoadImage(imgPath); err != nil {
 		t.Fatalf("LoadImage: %v", err)
 	}
@@ -3608,7 +3654,7 @@ func TestImageRoundTripSymbol(t *testing.T) {
 	dir := t.TempDir()
 	imgPath := filepath.Join(dir, "img.json")
 
-	interp1 := New(io.Discard, strings.NewReader(""))
+	interp1 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if _, err := interp1.Eval("let tag = :active"); err != nil {
 		t.Fatalf("eval: %v", err)
 	}
@@ -3616,7 +3662,7 @@ func TestImageRoundTripSymbol(t *testing.T) {
 		t.Fatalf("SaveImage: %v", err)
 	}
 
-	interp2 := New(io.Discard, strings.NewReader(""))
+	interp2 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if err := interp2.LoadImage(imgPath); err != nil {
 		t.Fatalf("LoadImage: %v", err)
 	}
@@ -3671,7 +3717,7 @@ func TestActorUnknownMessage(t *testing.T) {
 
 func TestRunTestsSetUpFailure(t *testing.T) {
 	var buf bytes.Buffer
-	interp := New(&buf, strings.NewReader(""))
+	interp := newTestInterpreter(t, &buf, strings.NewReader(""))
 	interp.Eval(`
 		class BadSetUp : TestCase {
 			func setUp {
@@ -3694,7 +3740,7 @@ func TestRunTestsSetUpFailure(t *testing.T) {
 
 func TestRunTestsUnexpectedError(t *testing.T) {
 	var buf bytes.Buffer
-	interp := New(&buf, strings.NewReader(""))
+	interp := newTestInterpreter(t, &buf, strings.NewReader(""))
 	interp.Eval(`
 		class ErrorTest : TestCase {
 			func testBadAccess {
@@ -3711,7 +3757,7 @@ func TestRunTestsUnexpectedError(t *testing.T) {
 
 func TestRunTestsNoTestCaseSubclasses(t *testing.T) {
 	var buf bytes.Buffer
-	interp := New(&buf, strings.NewReader(""))
+	interp := newTestInterpreter(t, &buf, strings.NewReader(""))
 	failures := interp.RunTests(false)
 	if failures != 0 {
 		t.Error("expected 0 failures when no tests exist")
@@ -3723,7 +3769,7 @@ func TestRunTestsNoTestCaseSubclasses(t *testing.T) {
 
 func TestRunTestsTearDownAlwaysRuns(t *testing.T) {
 	var buf bytes.Buffer
-	interp := New(&buf, strings.NewReader(""))
+	interp := newTestInterpreter(t, &buf, strings.NewReader(""))
 	interp.Eval(`
 		var tearDownRan = false
 		class TearDownTest : TestCase {
@@ -3744,7 +3790,7 @@ func TestRunTestsTearDownAlwaysRuns(t *testing.T) {
 
 func TestRunTestsMultipleClasses(t *testing.T) {
 	var buf bytes.Buffer
-	interp := New(&buf, strings.NewReader(""))
+	interp := newTestInterpreter(t, &buf, strings.NewReader(""))
 	interp.Eval(`
 		class AlphaTest : TestCase {
 			func testA { self.assertTrue(true) }
@@ -3768,7 +3814,7 @@ func TestRunTestsMultipleClasses(t *testing.T) {
 
 func TestRunTestsSetUpFailureVerbose(t *testing.T) {
 	var buf bytes.Buffer
-	interp := New(&buf, strings.NewReader(""))
+	interp := newTestInterpreter(t, &buf, strings.NewReader(""))
 	interp.Eval(`
 		class VerboseSetUpFail : TestCase {
 			func setUp {
@@ -3791,7 +3837,7 @@ func TestRunTestsSetUpFailureVerbose(t *testing.T) {
 
 func TestRunTestsUnexpectedErrorVerbose(t *testing.T) {
 	var buf bytes.Buffer
-	interp := New(&buf, strings.NewReader(""))
+	interp := newTestInterpreter(t, &buf, strings.NewReader(""))
 	interp.Eval(`
 		class VerboseErrorTest : TestCase {
 			func testBoom {
@@ -3811,7 +3857,7 @@ func TestRunTestsUnexpectedErrorVerbose(t *testing.T) {
 
 func TestRunTestsFailureVerbose(t *testing.T) {
 	var buf bytes.Buffer
-	interp := New(&buf, strings.NewReader(""))
+	interp := newTestInterpreter(t, &buf, strings.NewReader(""))
 	interp.Eval(`
 		class VerboseFailTest : TestCase {
 			func testBadAssert {

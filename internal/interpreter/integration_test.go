@@ -53,7 +53,7 @@ func runFile(t *testing.T, filename string) *Interpreter {
 		t.Fatalf("parser error in %s: %v", filename, err)
 	}
 
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if err := interp.Run(prog); err != nil {
 		t.Fatalf("runtime error in %s: %v", filename, err)
 	}
@@ -252,7 +252,7 @@ func TestRunPrintDemoNt(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	interp := New(&buf, strings.NewReader(""))
+	interp := newTestInterpreter(t, &buf, strings.NewReader(""))
 	if err := interp.Run(prog); err != nil {
 		t.Fatalf("runtime error: %v", err)
 	}
@@ -358,7 +358,7 @@ func TestRunRequireNt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parser error: %v", err)
 	}
-	interp := New(io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	interp.SetBaseDir(filepath.Dir(path))
 	if err := interp.Run(prog); err != nil {
 		t.Fatalf("runtime error: %v", err)

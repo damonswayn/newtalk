@@ -19,23 +19,37 @@ const maxCallDepth = 256
 
 // Interpreter walks the AST and evaluates the program.
 type Interpreter struct {
-	globals   *runtime.Env
-	output    io.Writer
-	callStack []CallFrame
-	fileStack []string
-	loaded    map[string]bool
-	mu        sync.Mutex
+	globals      *runtime.Env
+	output       io.Writer
+	callStack    []CallFrame
+	fileStack    []string
+	requireStack []string
+	loader       *requireLoader
+	mu           sync.Mutex
 }
 
 // New creates a new Interpreter with built-in functions registered.
-func New(w io.Writer, r io.Reader) *Interpreter {
-	env := runtime.NewEnv(nil)
-	runtime.RegisterBuiltins(env, w, r)
-	interp := &Interpreter{globals: env, output: w, loaded: make(map[string]bool)}
-	if err := interp.loadStdlib(); err != nil {
-		panic(fmt.Sprintf("failed to load stdlib: %v", err))
+func New(w io.Writer, r io.Reader) (*Interpreter, error) {
+	return newWithStdlibSource(w, r, stdlibSource)
+}
+
+// MustNew creates a new Interpreter and panics if initialization fails.
+func MustNew(w io.Writer, r io.Reader) *Interpreter {
+	interp, err := New(w, r)
+	if err != nil {
+		panic(fmt.Sprintf("failed to create interpreter: %v", err))
 	}
 	return interp
+}
+
+func newInterpreter(w io.Writer, r io.Reader) *Interpreter {
+	env := runtime.NewEnv(nil)
+	runtime.RegisterBuiltins(env, w, r)
+	return &Interpreter{
+		globals: env,
+		output:  w,
+		loader:  newRequireLoader(),
+	}
 }
 
 // SetBaseDir sets the base directory used for resolving require paths.
@@ -106,8 +120,17 @@ func (interp *Interpreter) clone() *Interpreter {
 		output:    interp.output,
 		callStack: nil,
 		fileStack: append([]string{}, interp.fileStack...),
-		loaded:    interp.loaded,
+		loader:    interp.loader,
 	}
+}
+
+func (interp *Interpreter) isRequiring(path string) bool {
+	for i := len(interp.requireStack) - 1; i >= 0; i-- {
+		if interp.requireStack[i] == path {
+			return true
+		}
+	}
+	return false
 }
 
 // runtimeError creates a RuntimeError at the given position with a stack

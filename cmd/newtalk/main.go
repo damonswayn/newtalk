@@ -70,7 +70,11 @@ func main() {
 		os.Exit(1)
 	}
 
-	interp := interpreter.New(os.Stdout, os.Stdin)
+	interp, err := interpreter.New(os.Stdout, os.Stdin)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error initializing interpreter: %v\n", err)
+		os.Exit(1)
+	}
 	interp.SetBaseDir(filepath.Dir(absPath))
 	if err := interp.Run(prog); err != nil {
 		fmt.Fprintf(os.Stderr, "runtime error: %v\n", err)

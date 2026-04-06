@@ -14,15 +14,25 @@ import (
 // ---------------------------------------------------------------------------
 
 func TestStdlibLoadsWithoutPanic(t *testing.T) {
-	// New() panics if stdlib fails to load. If we get here, it loaded fine.
-	interp := New(io.Discard, strings.NewReader(""))
+	// If we get here, stdlib initialization succeeded.
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	if interp == nil {
 		t.Fatal("New returned nil")
 	}
 }
 
+func TestNewReturnsStdlibLoadError(t *testing.T) {
+	interp, err := newWithStdlibSource(io.Discard, strings.NewReader(""), "let x = (")
+	if err == nil {
+		t.Fatal("expected stdlib load error, got nil")
+	}
+	if interp != nil {
+		t.Fatal("expected nil interpreter on stdlib load error")
+	}
+}
+
 func TestStdlibArrayMethodsRegistered(t *testing.T) {
-	New(io.Discard, strings.NewReader(""))
+	newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	expected := []string{"map", "filter", "reduce", "first", "last", "isEmpty",
 		"flatMap", "contains", "indexOf", "toArray", "reverse", "zip", "iterator"}
 	for _, sel := range expected {
@@ -33,7 +43,7 @@ func TestStdlibArrayMethodsRegistered(t *testing.T) {
 }
 
 func TestStdlibIntegerMethodsRegistered(t *testing.T) {
-	New(io.Discard, strings.NewReader(""))
+	newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	expected := []string{"abs", "min", "max"}
 	for _, sel := range expected {
 		if _, ok := runtime.IntegerClass.Lookup(sel); !ok {
@@ -43,7 +53,7 @@ func TestStdlibIntegerMethodsRegistered(t *testing.T) {
 }
 
 func TestStdlibFloatMethodsRegistered(t *testing.T) {
-	New(io.Discard, strings.NewReader(""))
+	newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	expected := []string{"abs", "min", "max"}
 	for _, sel := range expected {
 		if _, ok := runtime.FloatClass.Lookup(sel); !ok {
