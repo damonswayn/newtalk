@@ -20,6 +20,7 @@ const maxCallDepth = 256
 // Interpreter walks the AST and evaluates the program.
 type Interpreter struct {
 	globals      *runtime.Env
+	builtins     *runtime.Builtins
 	output       io.Writer
 	callStack    []CallFrame
 	fileStack    []string
@@ -44,11 +45,12 @@ func MustNew(w io.Writer, r io.Reader) *Interpreter {
 
 func newInterpreter(w io.Writer, r io.Reader) *Interpreter {
 	env := runtime.NewEnv(nil)
-	runtime.RegisterBuiltins(env, w, r)
+	builtins := runtime.RegisterBuiltins(env, w, r)
 	return &Interpreter{
-		globals: env,
-		output:  w,
-		loader:  newRequireLoader(),
+		globals:  env,
+		builtins: builtins,
+		output:   w,
+		loader:   newRequireLoader(),
 	}
 }
 
@@ -117,6 +119,7 @@ func (interp *Interpreter) snapshotStackLocked() []CallFrame {
 func (interp *Interpreter) clone() *Interpreter {
 	return &Interpreter{
 		globals:   interp.globals,
+		builtins:  interp.builtins,
 		output:    interp.output,
 		callStack: nil,
 		fileStack: append([]string{}, interp.fileStack...),

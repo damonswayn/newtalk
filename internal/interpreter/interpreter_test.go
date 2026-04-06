@@ -1704,6 +1704,50 @@ func TestEvalPersistsState(t *testing.T) {
 	assertInt(t, result, 50)
 }
 
+func TestBuiltinClassReopenDoesNotLeakAcrossInterpreters(t *testing.T) {
+	interp1 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	if _, err := interp1.Eval(`
+		class Integer {
+			func double { return self * 2 }
+		}
+	`); err != nil {
+		t.Fatalf("reopen Integer in interp1: %v", err)
+	}
+
+	result, err := interp1.Eval("21.double")
+	if err != nil {
+		t.Fatalf("eval interp1 double: %v", err)
+	}
+	assertInt(t, result, 42)
+
+	interp2 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	if _, err := interp2.Eval("21.double"); err == nil {
+		t.Fatal("expected interp2 to reject Integer.double from interp1")
+	}
+}
+
+func TestBuiltinClassReopenSurvivesNewInterpreterCreation(t *testing.T) {
+	interp1 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	if _, err := interp1.Eval(`
+		class Integer {
+			func double { return self * 2 }
+		}
+	`); err != nil {
+		t.Fatalf("reopen Integer in interp1: %v", err)
+	}
+
+	interp2 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	if _, err := interp2.Eval("let noop = 1"); err != nil {
+		t.Fatalf("interp2 smoke eval: %v", err)
+	}
+
+	result, err := interp1.Eval("21.double")
+	if err != nil {
+		t.Fatalf("eval interp1 double after interp2 creation: %v", err)
+	}
+	assertInt(t, result, 42)
+}
+
 // ---------------------------------------------------------------------------
 // Spawn / Await
 // ---------------------------------------------------------------------------

@@ -30,17 +30,22 @@ func (it *NtArrayIterator) Send(sel string, args []Object) (Object, error) {
 }
 
 func (it *NtArrayIterator) Class() *NtClass { return nil }
-func (it *NtArrayIterator) String() string   { return "<ArrayIterator>" }
+func (it *NtArrayIterator) String() string  { return "<ArrayIterator>" }
 
 // NtRangeIterator iterates over an integer range [current, end).
 type NtRangeIterator struct {
-	current int64
-	end     int64
+	current  int64
+	end      int64
+	builtins *Builtins
 }
 
 // NewRangeIterator creates an iterator over the half-open integer range [start, end).
 func NewRangeIterator(start, end int64) *NtRangeIterator {
-	return &NtRangeIterator{current: start, end: end}
+	return NewRangeIteratorWithBuiltins(start, end, DefaultBuiltins())
+}
+
+func NewRangeIteratorWithBuiltins(start, end int64, builtins *Builtins) *NtRangeIterator {
+	return &NtRangeIterator{current: start, end: end, builtins: normalizeBuiltins(builtins)}
 }
 
 func (it *NtRangeIterator) Send(sel string, args []Object) (Object, error) {
@@ -49,7 +54,7 @@ func (it *NtRangeIterator) Send(sel string, args []Object) (Object, error) {
 		if it.current >= it.end {
 			return NtNilValue, nil
 		}
-		val := NewInteger(it.current)
+		val := it.builtins.NewInteger(it.current)
 		it.current++
 		return val, nil
 	case "toString":
@@ -60,4 +65,4 @@ func (it *NtRangeIterator) Send(sel string, args []Object) (Object, error) {
 }
 
 func (it *NtRangeIterator) Class() *NtClass { return nil }
-func (it *NtRangeIterator) String() string   { return "<RangeIterator>" }
+func (it *NtRangeIterator) String() string  { return "<RangeIterator>" }

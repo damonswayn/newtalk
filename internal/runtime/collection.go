@@ -13,17 +13,16 @@ import (
 // NtArray represents an ordered, mutable collection of Objects.
 type NtArray struct {
 	Elements []Object
+	builtins *Builtins
 }
 
 // NewArray creates a new NtArray with the given elements.
 func NewArray(elements []Object) *NtArray {
-	if elements == nil {
-		elements = []Object{}
-	}
-	return &NtArray{Elements: elements}
+	return DefaultBuiltins().NewArray(elements)
 }
 
 func (a *NtArray) Send(sel string, args []Object) (Object, error) {
+	builtins := BuiltinsFor(a)
 	switch sel {
 	case "at":
 		if len(args) != 1 {
@@ -39,7 +38,7 @@ func (a *NtArray) Send(sel string, args []Object) (Object, error) {
 		return a.Elements[idx.Value], nil
 
 	case "length":
-		return NewInteger(int64(len(a.Elements))), nil
+		return builtins.NewInteger(int64(len(a.Elements))), nil
 
 	case "push":
 		if len(args) != 1 {
@@ -108,10 +107,10 @@ func (a *NtArray) Send(sel string, args []Object) (Object, error) {
 		if sortErr != nil {
 			return nil, sortErr
 		}
-		return NewArray(sorted), nil
+		return builtins.NewArray(sorted), nil
 
 	case "toString":
-		return NewString(a.String()), nil
+		return builtins.NewString(a.String()), nil
 
 	case "atPut":
 		if len(args) != 2 {
@@ -131,8 +130,8 @@ func (a *NtArray) Send(sel string, args []Object) (Object, error) {
 		return NewArrayIterator(a.Elements), nil
 
 	default:
-		if ArrayClass != nil {
-			if m, ok := ArrayClass.Lookup(sel); ok {
+		if class := a.Class(); class != nil {
+			if m, ok := class.Lookup(sel); ok {
 				return m.Fn(a, args)
 			}
 		}
@@ -140,7 +139,7 @@ func (a *NtArray) Send(sel string, args []Object) (Object, error) {
 	}
 }
 
-func (a *NtArray) Class() *NtClass { return ArrayClass }
+func (a *NtArray) Class() *NtClass { return BuiltinsFor(a).ArrayClass }
 
 func (a *NtArray) String() string {
 	if len(a.Elements) == 0 {
@@ -165,18 +164,17 @@ type NtDictEntry struct {
 
 // NtDict represents an ordered dictionary of key-value pairs.
 type NtDict struct {
-	Entries []NtDictEntry
+	Entries  []NtDictEntry
+	builtins *Builtins
 }
 
 // NewDict creates a new NtDict with the given entries.
 func NewDict(entries []NtDictEntry) *NtDict {
-	if entries == nil {
-		entries = []NtDictEntry{}
-	}
-	return &NtDict{Entries: entries}
+	return DefaultBuiltins().NewDict(entries)
 }
 
 func (d *NtDict) Send(sel string, args []Object) (Object, error) {
+	builtins := BuiltinsFor(d)
 	switch sel {
 	case "at":
 		if len(args) != 1 {
@@ -199,21 +197,21 @@ func (d *NtDict) Send(sel string, args []Object) (Object, error) {
 		return NtNilValue, nil
 
 	case "length":
-		return NewInteger(int64(len(d.Entries))), nil
+		return builtins.NewInteger(int64(len(d.Entries))), nil
 
 	case "keys":
 		keys := make([]Object, len(d.Entries))
 		for i, e := range d.Entries {
 			keys[i] = e.Key
 		}
-		return NewArray(keys), nil
+		return builtins.NewArray(keys), nil
 
 	case "values":
 		values := make([]Object, len(d.Entries))
 		for i, e := range d.Entries {
 			values[i] = e.Value
 		}
-		return NewArray(values), nil
+		return builtins.NewArray(values), nil
 
 	case "containsKey":
 		if len(args) != 1 {
@@ -257,7 +255,7 @@ func (d *NtDict) Send(sel string, args []Object) (Object, error) {
 				merged = append(merged, oe)
 			}
 		}
-		return NewDict(merged), nil
+		return builtins.NewDict(merged), nil
 
 	case "remove":
 		if len(args) != 1 {
@@ -274,7 +272,7 @@ func (d *NtDict) Send(sel string, args []Object) (Object, error) {
 			}
 			result = append(result, e)
 		}
-		return NewDict(result), nil
+		return builtins.NewDict(result), nil
 
 	case "atPut":
 		if len(args) != 2 {
@@ -297,7 +295,7 @@ func (d *NtDict) Send(sel string, args []Object) (Object, error) {
 	case "iterator":
 		entries := make([]Object, len(d.Entries))
 		for i, e := range d.Entries {
-			entries[i] = NewArray([]Object{e.Key, e.Value})
+			entries[i] = builtins.NewArray([]Object{e.Key, e.Value})
 		}
 		return NewArrayIterator(entries), nil
 
@@ -314,7 +312,7 @@ func (d *NtDict) Send(sel string, args []Object) (Object, error) {
 		return NtNilValue, nil
 
 	case "toString":
-		return NewString(d.String()), nil
+		return builtins.NewString(d.String()), nil
 
 	default:
 		return nil, fmt.Errorf("NtDict does not understand %q", sel)
@@ -340,16 +338,18 @@ func (d *NtDict) String() string {
 
 // NtRange represents an exclusive range of integers [Start, End).
 type NtRange struct {
-	Start int64
-	End   int64
+	Start    int64
+	End      int64
+	builtins *Builtins
 }
 
 // NewRange creates a new NtRange from start (inclusive) to end (exclusive).
 func NewRange(start, end int64) *NtRange {
-	return &NtRange{Start: start, End: end}
+	return DefaultBuiltins().NewRange(start, end)
 }
 
 func (r *NtRange) Send(sel string, args []Object) (Object, error) {
+	builtins := BuiltinsFor(r)
 	switch sel {
 	case "each":
 		if len(args) != 1 {
@@ -360,7 +360,7 @@ func (r *NtRange) Send(sel string, args []Object) (Object, error) {
 			return nil, fmt.Errorf("NtRange \"each\" expects *NtBlock argument, got %T", args[0])
 		}
 		for i := r.Start; i < r.End; i++ {
-			_, err := blk.Send("call", []Object{NewInteger(i)})
+			_, err := blk.Send("call", []Object{builtins.NewInteger(i)})
 			if err != nil {
 				return nil, err
 			}
@@ -372,20 +372,20 @@ func (r *NtRange) Send(sel string, args []Object) (Object, error) {
 		if length < 0 {
 			length = 0
 		}
-		return NewInteger(length), nil
+		return builtins.NewInteger(length), nil
 
 	case "toString":
-		return NewString(r.String()), nil
+		return builtins.NewString(r.String()), nil
 
 	case "iterator":
-		return NewRangeIterator(r.Start, r.End), nil
+		return NewRangeIteratorWithBuiltins(r.Start, r.End, builtins), nil
 
 	default:
 		return nil, fmt.Errorf("NtRange does not understand %q", sel)
 	}
 }
 
-func (r *NtRange) Class() *NtClass { return RangeClass }
+func (r *NtRange) Class() *NtClass { return BuiltinsFor(r).RangeClass }
 
 func (r *NtRange) String() string {
 	return fmt.Sprintf("%d..%d", r.Start, r.End)

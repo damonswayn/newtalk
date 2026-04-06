@@ -32,34 +32,53 @@ func TestNewReturnsStdlibLoadError(t *testing.T) {
 }
 
 func TestStdlibArrayMethodsRegistered(t *testing.T) {
-	newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	arrayClass := builtinClass(t, interp, "Array")
 	expected := []string{"map", "filter", "reduce", "first", "last", "isEmpty",
 		"flatMap", "contains", "indexOf", "toArray", "reverse", "zip", "iterator"}
 	for _, sel := range expected {
-		if _, ok := runtime.ArrayClass.Lookup(sel); !ok {
-			t.Errorf("ArrayClass missing method %q", sel)
+		if _, ok := arrayClass.Lookup(sel); !ok {
+			t.Errorf("Array class missing method %q", sel)
 		}
 	}
 }
 
 func TestStdlibIntegerMethodsRegistered(t *testing.T) {
-	newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	integerClass := builtinClass(t, interp, "Integer")
 	expected := []string{"abs", "min", "max"}
 	for _, sel := range expected {
-		if _, ok := runtime.IntegerClass.Lookup(sel); !ok {
-			t.Errorf("IntegerClass missing stdlib method %q", sel)
+		if _, ok := integerClass.Lookup(sel); !ok {
+			t.Errorf("Integer class missing stdlib method %q", sel)
 		}
 	}
 }
 
 func TestStdlibFloatMethodsRegistered(t *testing.T) {
-	newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	floatClass := builtinClass(t, interp, "Float")
 	expected := []string{"abs", "min", "max"}
 	for _, sel := range expected {
-		if _, ok := runtime.FloatClass.Lookup(sel); !ok {
-			t.Errorf("FloatClass missing stdlib method %q", sel)
+		if _, ok := floatClass.Lookup(sel); !ok {
+			t.Errorf("Float class missing stdlib method %q", sel)
 		}
 	}
+}
+
+func builtinClass(t *testing.T, interp *Interpreter, name string) *runtime.NtClass {
+	t.Helper()
+
+	obj, err := interp.Globals().Get(name)
+	if err != nil {
+		t.Fatalf("missing builtin class %q: %v", name, err)
+	}
+
+	cls, ok := obj.(*runtime.NtClass)
+	if !ok {
+		t.Fatalf("%s is %T, want *runtime.NtClass", name, obj)
+	}
+
+	return cls
 }
 
 // ---------------------------------------------------------------------------

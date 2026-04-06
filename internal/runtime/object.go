@@ -23,21 +23,14 @@ var (
 	RangeClass   *NtClass
 )
 
-// InitBuiltinClasses creates the class objects for built-in types.
-func InitBuiltinClasses() {
-	IntegerClass = NewClass("Integer", nil, nil)
-	FloatClass = NewClass("Float", nil, nil)
-	ArrayClass = NewClass("Array", nil, nil)
-	RangeClass = NewClass("Range", nil, nil)
-}
-
 // ---------------------------------------------------------------------------
 // NtInteger
 // ---------------------------------------------------------------------------
 
 // NtInteger represents an integer value in the Newtalk runtime.
 type NtInteger struct {
-	Value int64
+	Value    int64
+	builtins *Builtins
 }
 
 func (n *NtInteger) Send(sel string, args []Object) (Object, error) {
@@ -80,17 +73,17 @@ func (n *NtInteger) Send(sel string, args []Object) (Object, error) {
 		return n.compare(sel, other)
 
 	case "sqrt":
-		return NewFloat(math.Sqrt(float64(n.Value))), nil
+		return BuiltinsFor(n).NewFloat(math.Sqrt(float64(n.Value))), nil
 
 	case "toString":
-		return NewString(n.String()), nil
+		return BuiltinsFor(n).NewString(n.String()), nil
 
 	case "toFloat":
-		return NewFloat(float64(n.Value)), nil
+		return BuiltinsFor(n).NewFloat(float64(n.Value)), nil
 
 	default:
-		if IntegerClass != nil {
-			if m, ok := IntegerClass.Lookup(sel); ok {
+		if class := n.Class(); class != nil {
+			if m, ok := class.Lookup(sel); ok {
 				return m.Fn(n, args)
 			}
 		}
@@ -99,23 +92,24 @@ func (n *NtInteger) Send(sel string, args []Object) (Object, error) {
 }
 
 func (n *NtInteger) arithmetic(sel string, other *NtInteger) (Object, error) {
+	builtins := BuiltinsFor(n)
 	switch sel {
 	case "+":
-		return NewInteger(n.Value + other.Value), nil
+		return builtins.NewInteger(n.Value + other.Value), nil
 	case "-":
-		return NewInteger(n.Value - other.Value), nil
+		return builtins.NewInteger(n.Value - other.Value), nil
 	case "*":
-		return NewInteger(n.Value * other.Value), nil
+		return builtins.NewInteger(n.Value * other.Value), nil
 	case "/":
 		if other.Value == 0 {
 			return nil, fmt.Errorf("NtInteger division by zero")
 		}
-		return NewInteger(n.Value / other.Value), nil
+		return builtins.NewInteger(n.Value / other.Value), nil
 	case "%":
 		if other.Value == 0 {
 			return nil, fmt.Errorf("NtInteger modulo by zero")
 		}
-		return NewInteger(n.Value % other.Value), nil
+		return builtins.NewInteger(n.Value % other.Value), nil
 	default:
 		return nil, fmt.Errorf("NtInteger does not understand %q", sel)
 	}
@@ -136,7 +130,7 @@ func (n *NtInteger) compare(sel string, other *NtInteger) (Object, error) {
 	}
 }
 
-func (n *NtInteger) Class() *NtClass { return IntegerClass }
+func (n *NtInteger) Class() *NtClass { return BuiltinsFor(n).IntegerClass }
 
 func (n *NtInteger) String() string {
 	return fmt.Sprintf("%d", n.Value)
@@ -144,7 +138,7 @@ func (n *NtInteger) String() string {
 
 // NewInteger creates a new NtInteger with the given value.
 func NewInteger(v int64) *NtInteger {
-	return &NtInteger{Value: v}
+	return DefaultBuiltins().NewInteger(v)
 }
 
 // ---------------------------------------------------------------------------
@@ -153,7 +147,8 @@ func NewInteger(v int64) *NtInteger {
 
 // NtFloat represents a floating-point value in the Newtalk runtime.
 type NtFloat struct {
-	Value float64
+	Value    float64
+	builtins *Builtins
 }
 
 func (n *NtFloat) Send(sel string, args []Object) (Object, error) {
@@ -195,17 +190,17 @@ func (n *NtFloat) Send(sel string, args []Object) (Object, error) {
 		return n.compare(sel, other)
 
 	case "sqrt":
-		return NewFloat(math.Sqrt(n.Value)), nil
+		return BuiltinsFor(n).NewFloat(math.Sqrt(n.Value)), nil
 
 	case "toString":
-		return NewString(n.String()), nil
+		return BuiltinsFor(n).NewString(n.String()), nil
 
 	case "toInteger":
-		return NewInteger(int64(n.Value)), nil
+		return BuiltinsFor(n).NewInteger(int64(n.Value)), nil
 
 	default:
-		if FloatClass != nil {
-			if m, ok := FloatClass.Lookup(sel); ok {
+		if class := n.Class(); class != nil {
+			if m, ok := class.Lookup(sel); ok {
 				return m.Fn(n, args)
 			}
 		}
@@ -214,18 +209,19 @@ func (n *NtFloat) Send(sel string, args []Object) (Object, error) {
 }
 
 func (n *NtFloat) arithmetic(sel string, other *NtFloat) (Object, error) {
+	builtins := BuiltinsFor(n)
 	switch sel {
 	case "+":
-		return NewFloat(n.Value + other.Value), nil
+		return builtins.NewFloat(n.Value + other.Value), nil
 	case "-":
-		return NewFloat(n.Value - other.Value), nil
+		return builtins.NewFloat(n.Value - other.Value), nil
 	case "*":
-		return NewFloat(n.Value * other.Value), nil
+		return builtins.NewFloat(n.Value * other.Value), nil
 	case "/":
 		if other.Value == 0 {
 			return nil, fmt.Errorf("NtFloat division by zero")
 		}
-		return NewFloat(n.Value / other.Value), nil
+		return builtins.NewFloat(n.Value / other.Value), nil
 	default:
 		return nil, fmt.Errorf("NtFloat does not understand %q", sel)
 	}
@@ -246,7 +242,7 @@ func (n *NtFloat) compare(sel string, other *NtFloat) (Object, error) {
 	}
 }
 
-func (n *NtFloat) Class() *NtClass { return FloatClass }
+func (n *NtFloat) Class() *NtClass { return BuiltinsFor(n).FloatClass }
 
 func (n *NtFloat) String() string {
 	return fmt.Sprintf("%g", n.Value)
@@ -254,7 +250,7 @@ func (n *NtFloat) String() string {
 
 // NewFloat creates a new NtFloat with the given value.
 func NewFloat(v float64) *NtFloat {
-	return &NtFloat{Value: v}
+	return DefaultBuiltins().NewFloat(v)
 }
 
 // ---------------------------------------------------------------------------
@@ -263,19 +259,21 @@ func NewFloat(v float64) *NtFloat {
 
 // NtString represents a string value in the Newtalk runtime.
 type NtString struct {
-	Value string
+	Value    string
+	builtins *Builtins
 }
 
 func (n *NtString) Send(sel string, args []Object) (Object, error) {
+	builtins := BuiltinsFor(n)
 	switch sel {
 	case "++":
 		if len(args) != 1 {
 			return nil, fmt.Errorf("NtString \"++\" expects exactly 1 argument, got %d", len(args))
 		}
-		return NewString(n.Value + args[0].String()), nil
+		return builtins.NewString(n.Value + args[0].String()), nil
 
 	case "length":
-		return NewInteger(int64(utf8.RuneCountInString(n.Value))), nil
+		return builtins.NewInteger(int64(utf8.RuneCountInString(n.Value))), nil
 
 	case "==", "!=":
 		if len(args) != 1 {
@@ -314,9 +312,9 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		parts := strings.Split(n.Value, sep.Value)
 		elements := make([]Object, len(parts))
 		for i, p := range parts {
-			elements[i] = NewString(p)
+			elements[i] = builtins.NewString(p)
 		}
-		return NewArray(elements), nil
+		return builtins.NewArray(elements), nil
 
 	case "contains":
 		if len(args) != 1 {
@@ -329,13 +327,13 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		return NewBool(strings.Contains(n.Value, substr.Value)), nil
 
 	case "trim":
-		return NewString(strings.TrimSpace(n.Value)), nil
+		return builtins.NewString(strings.TrimSpace(n.Value)), nil
 
 	case "toUpper":
-		return NewString(strings.ToUpper(n.Value)), nil
+		return builtins.NewString(strings.ToUpper(n.Value)), nil
 
 	case "toLower":
-		return NewString(strings.ToLower(n.Value)), nil
+		return builtins.NewString(strings.ToLower(n.Value)), nil
 
 	case "substring":
 		if len(args) != 2 {
@@ -355,7 +353,7 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		if start < 0 || end < start || end > int64(len(runes)) {
 			return nil, fmt.Errorf("NtString \"substring\" index out of bounds: start=%d end=%d length=%d", start, end, len(runes))
 		}
-		return NewString(string(runes[start:end])), nil
+		return builtins.NewString(string(runes[start:end])), nil
 
 	case "matchesRegex":
 		if len(args) != 1 {
@@ -387,7 +385,7 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		if match == "" {
 			return NtNilValue, nil
 		}
-		return NewString(match), nil
+		return builtins.NewString(match), nil
 
 	case "findAllRegex":
 		if len(args) != 1 {
@@ -404,9 +402,9 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		matches := re.FindAllString(n.Value, -1)
 		elements := make([]Object, len(matches))
 		for i, m := range matches {
-			elements[i] = NewString(m)
+			elements[i] = builtins.NewString(m)
 		}
-		return NewArray(elements), nil
+		return builtins.NewArray(elements), nil
 
 	case "replaceRegex":
 		if len(args) != 2 {
@@ -424,7 +422,7 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		if err != nil {
 			return nil, fmt.Errorf("NtString \"replaceRegex\" invalid pattern: %v", err)
 		}
-		return NewString(re.ReplaceAllString(n.Value, replacement.Value)), nil
+		return builtins.NewString(re.ReplaceAllString(n.Value, replacement.Value)), nil
 
 	case "startsWith":
 		if len(args) != 1 {
@@ -458,7 +456,7 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		if !ok {
 			return nil, fmt.Errorf("NtString \"replace\" expects string argument, got %T", args[1])
 		}
-		return NewString(strings.ReplaceAll(n.Value, old.Value, newStr.Value)), nil
+		return builtins.NewString(strings.ReplaceAll(n.Value, old.Value, newStr.Value)), nil
 
 	case "repeat":
 		if len(args) != 1 {
@@ -468,7 +466,7 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		if !ok {
 			return nil, fmt.Errorf("NtString \"repeat\" expects integer argument, got %T", args[0])
 		}
-		return NewString(strings.Repeat(n.Value, int(count.Value))), nil
+		return builtins.NewString(strings.Repeat(n.Value, int(count.Value))), nil
 
 	case "padLeft":
 		if len(args) != 2 {
@@ -486,7 +484,7 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		for utf8.RuneCountInString(s) < int(width.Value) {
 			s = pad.Value + s
 		}
-		return NewString(s), nil
+		return builtins.NewString(s), nil
 
 	case "padRight":
 		if len(args) != 2 {
@@ -504,7 +502,7 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		for utf8.RuneCountInString(s) < int(width.Value) {
 			s = s + pad.Value
 		}
-		return NewString(s), nil
+		return builtins.NewString(s), nil
 
 	case "toString":
 		return n, nil
@@ -514,14 +512,14 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		if err != nil {
 			return NtNilValue, nil
 		}
-		return NewInteger(val), nil
+		return builtins.NewInteger(val), nil
 
 	case "toFloat":
 		val, err := strconv.ParseFloat(strings.TrimSpace(n.Value), 64)
 		if err != nil {
 			return NtNilValue, nil
 		}
-		return NewFloat(val), nil
+		return builtins.NewFloat(val), nil
 
 	default:
 		return nil, fmt.Errorf("NtString does not understand %q", sel)
@@ -536,7 +534,7 @@ func (n *NtString) String() string {
 
 // NewString creates a new NtString with the given value.
 func NewString(v string) *NtString {
-	return &NtString{Value: v}
+	return DefaultBuiltins().NewString(v)
 }
 
 // ---------------------------------------------------------------------------

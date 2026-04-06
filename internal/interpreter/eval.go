@@ -12,13 +12,13 @@ import (
 func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Object, error) {
 	switch node := expr.(type) {
 	case *parser.IntLit:
-		return runtime.NewInteger(node.Value), nil
+		return interp.builtins.NewInteger(node.Value), nil
 
 	case *parser.FloatLit:
-		return runtime.NewFloat(node.Value), nil
+		return interp.builtins.NewFloat(node.Value), nil
 
 	case *parser.StringLit:
-		return runtime.NewString(node.Value), nil
+		return interp.builtins.NewString(node.Value), nil
 
 	case *parser.InterpolatedString:
 		var sb strings.Builder
@@ -40,7 +40,7 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 				sb.WriteString(val.String())
 			}
 		}
-		return runtime.NewString(sb.String()), nil
+		return interp.builtins.NewString(sb.String()), nil
 
 	case *parser.BoolLit:
 		return runtime.NewBool(node.Value), nil
@@ -91,7 +91,7 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 				Message: fmt.Sprintf("range end must be an integer, got %T", endObj),
 			}
 		}
-		return runtime.NewRange(startInt.Value, endInt.Value), nil
+		return interp.builtins.NewRange(startInt.Value, endInt.Value), nil
 
 	case *parser.BinaryExpr:
 		left, err := interp.eval(node.Left, env)
@@ -144,9 +144,9 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 		case "-":
 			switch v := operand.(type) {
 			case *runtime.NtInteger:
-				return runtime.NewInteger(-v.Value), nil
+				return runtime.BuiltinsFor(v).NewInteger(-v.Value), nil
 			case *runtime.NtFloat:
-				return runtime.NewFloat(-v.Value), nil
+				return runtime.BuiltinsFor(v).NewFloat(-v.Value), nil
 			default:
 				return nil, &RuntimeError{
 					Pos:     node.Pos(),
@@ -169,7 +169,7 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 			}
 			elements[i] = val
 		}
-		return runtime.NewArray(elements), nil
+		return interp.builtins.NewArray(elements), nil
 
 	case *parser.DictLit:
 		entries := make([]runtime.NtDictEntry, len(node.Entries))
@@ -184,7 +184,7 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 			}
 			entries[i] = runtime.NtDictEntry{Key: key, Value: val}
 		}
-		return runtime.NewDict(entries), nil
+		return interp.builtins.NewDict(entries), nil
 
 	case *parser.BlockLit:
 		return interp.evalBlock(node, env), nil

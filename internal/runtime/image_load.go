@@ -25,6 +25,7 @@ type Deserializer struct {
 	methodRebuilder MethodRebuilder
 	blockRebuilder  BlockRebuilder
 	globals         *Env
+	builtins        *Builtins
 }
 
 // NewDeserializer creates a Deserializer. mr and br may be nil when the
@@ -37,6 +38,7 @@ func NewDeserializer(mr MethodRebuilder, br BlockRebuilder, globals *Env) *Deser
 		methodRebuilder: mr,
 		blockRebuilder:  br,
 		globals:         globals,
+		builtins:        BuiltinsFromEnv(globals),
 	}
 }
 
@@ -76,21 +78,21 @@ func (d *Deserializer) DeserializeObject(data interface{}) (Object, error) {
 		if err != nil {
 			return nil, fmt.Errorf("deserialize integer: %w", err)
 		}
-		return NewInteger(v), nil
+		return d.builtins.NewInteger(v), nil
 
 	case "float":
 		v, ok := m["value"].(float64)
 		if !ok {
 			return nil, fmt.Errorf("deserialize float: value is %T, want float64", m["value"])
 		}
-		return NewFloat(v), nil
+		return d.builtins.NewFloat(v), nil
 
 	case "string":
 		v, ok := m["value"].(string)
 		if !ok {
 			return nil, fmt.Errorf("deserialize string: value is %T, want string", m["value"])
 		}
-		return NewString(v), nil
+		return d.builtins.NewString(v), nil
 
 	case "bool":
 		v, ok := m["value"].(bool)
@@ -124,7 +126,7 @@ func (d *Deserializer) DeserializeObject(data interface{}) (Object, error) {
 		if err != nil {
 			return nil, fmt.Errorf("deserialize range end: %w", err)
 		}
-		return NewRange(start, end), nil
+		return d.builtins.NewRange(start, end), nil
 
 	case "class":
 		return d.deserializeClass(m)
@@ -170,7 +172,7 @@ func (d *Deserializer) deserializeArray(m map[string]interface{}) (Object, error
 	}
 
 	// Register early with empty elements to handle circular references.
-	arr := NewArray(make([]Object, len(elemRaw)))
+	arr := d.builtins.NewArray(make([]Object, len(elemRaw)))
 	d.refs[id] = arr
 
 	for i, raw := range elemRaw {
@@ -195,7 +197,7 @@ func (d *Deserializer) deserializeDict(m map[string]interface{}) (Object, error)
 	}
 
 	// Register early with empty entries to handle circular references.
-	dict := NewDict(make([]NtDictEntry, len(entriesRaw)))
+	dict := d.builtins.NewDict(make([]NtDictEntry, len(entriesRaw)))
 	d.refs[id] = dict
 
 	for i, raw := range entriesRaw {

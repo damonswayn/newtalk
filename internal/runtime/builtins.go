@@ -17,14 +17,14 @@ import (
 
 // RegisterBuiltins defines the built-in functions (print, println) in the given
 // environment, writing their output to w.
-func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
-	InitBuiltinClasses()
-	env.Define("Integer", IntegerClass, false)
-	env.Define("Float", FloatClass, false)
-	env.Define("Array", ArrayClass, false)
-	env.Define("Range", RangeClass, false)
+func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) *Builtins {
+	builtins := NewBuiltins()
+	env.Define("Integer", builtins.IntegerClass, false)
+	env.Define("Float", builtins.FloatClass, false)
+	env.Define("Array", builtins.ArrayClass, false)
+	env.Define("Range", builtins.RangeClass, false)
 
-	ArrayClass.Define("iterator", &NtMethod{
+	builtins.ArrayClass.Define("iterator", &NtMethod{
 		Name: "iterator",
 		Fn: func(self Object, args []Object) (Object, error) {
 			arr := self.(*NtArray)
@@ -32,11 +32,11 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 		},
 	})
 
-	RangeClass.Define("iterator", &NtMethod{
+	builtins.RangeClass.Define("iterator", &NtMethod{
 		Name: "iterator",
 		Fn: func(self Object, args []Object) (Object, error) {
 			r := self.(*NtRange)
-			return NewRangeIterator(r.Start, r.End), nil
+			return NewRangeIteratorWithBuiltins(r.Start, r.End, BuiltinsFor(r)), nil
 		},
 	})
 
@@ -65,8 +65,8 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 	}), false)
 
 	mathMod := NewModule("Math")
-	mathMod.Define("pi", NewFloat(3.141592653589793))
-	mathMod.Define("e", NewFloat(2.718281828459045))
+	mathMod.Define("pi", builtins.NewFloat(3.141592653589793))
+	mathMod.Define("e", builtins.NewFloat(2.718281828459045))
 	mathMod.Define("floor", NewBuiltinFunc("Math.floor", func(args []Object) (Object, error) {
 		if len(args) != 1 {
 			return nil, fmt.Errorf("Math.floor expects 1 argument, got %d", len(args))
@@ -75,7 +75,7 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 		if !ok {
 			return nil, fmt.Errorf("Math.floor expects NtFloat, got %T", args[0])
 		}
-		return NewInteger(int64(gomath.Floor(f.Value))), nil
+		return builtins.NewInteger(int64(gomath.Floor(f.Value))), nil
 	}))
 	mathMod.Define("ceil", NewBuiltinFunc("Math.ceil", func(args []Object) (Object, error) {
 		if len(args) != 1 {
@@ -85,7 +85,7 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 		if !ok {
 			return nil, fmt.Errorf("Math.ceil expects NtFloat, got %T", args[0])
 		}
-		return NewInteger(int64(gomath.Ceil(f.Value))), nil
+		return builtins.NewInteger(int64(gomath.Ceil(f.Value))), nil
 	}))
 	mathMod.Define("round", NewBuiltinFunc("Math.round", func(args []Object) (Object, error) {
 		if len(args) != 1 {
@@ -95,10 +95,10 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 		if !ok {
 			return nil, fmt.Errorf("Math.round expects NtFloat, got %T", args[0])
 		}
-		return NewInteger(int64(gomath.Round(f.Value))), nil
+		return builtins.NewInteger(int64(gomath.Round(f.Value))), nil
 	}))
 	mathMod.Define("random", NewBuiltinFunc("Math.random", func(args []Object) (Object, error) {
-		return NewFloat(rand.Float64()), nil
+		return builtins.NewFloat(rand.Float64()), nil
 	}))
 	mathMod.Define("abs", NewBuiltinFunc("Math.abs", func(args []Object) (Object, error) {
 		if len(args) != 1 {
@@ -107,11 +107,11 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 		switch v := args[0].(type) {
 		case *NtInteger:
 			if v.Value < 0 {
-				return NewInteger(-v.Value), nil
+				return builtins.NewInteger(-v.Value), nil
 			}
 			return v, nil
 		case *NtFloat:
-			return NewFloat(gomath.Abs(v.Value)), nil
+			return builtins.NewFloat(gomath.Abs(v.Value)), nil
 		default:
 			return nil, fmt.Errorf("Math.abs expects a number, got %T", args[0])
 		}
@@ -135,7 +135,7 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 			if !ok {
 				return nil, fmt.Errorf("Math.min: both arguments must be the same type")
 			}
-			return NewFloat(gomath.Min(a.Value, b.Value)), nil
+			return builtins.NewFloat(gomath.Min(a.Value, b.Value)), nil
 		default:
 			return nil, fmt.Errorf("Math.min expects numbers")
 		}
@@ -159,7 +159,7 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 			if !ok {
 				return nil, fmt.Errorf("Math.max: both arguments must be the same type")
 			}
-			return NewFloat(gomath.Max(a.Value, b.Value)), nil
+			return builtins.NewFloat(gomath.Max(a.Value, b.Value)), nil
 		default:
 			return nil, fmt.Errorf("Math.max expects numbers")
 		}
@@ -185,7 +185,7 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 		default:
 			return nil, fmt.Errorf("Math.pow expects numbers")
 		}
-		return NewFloat(gomath.Pow(base, exp)), nil
+		return builtins.NewFloat(gomath.Pow(base, exp)), nil
 	}))
 	env.Define("Math", mathMod, false)
 
@@ -196,7 +196,7 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 	scanner := bufio.NewScanner(r)
 	env.Define("readLine", NewBuiltinFunc("readLine", func(args []Object) (Object, error) {
 		if scanner.Scan() {
-			return NewString(scanner.Text()), nil
+			return builtins.NewString(scanner.Text()), nil
 		}
 		return NtNilValue, nil
 	}), false)
@@ -215,7 +215,7 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 
 	// clock returns current time as seconds since Unix epoch
 	env.Define("clock", NewBuiltinFunc("clock", func(args []Object) (Object, error) {
-		return NewFloat(float64(time.Now().UnixNano()) / 1e9), nil
+		return builtins.NewFloat(float64(time.Now().UnixNano()) / 1e9), nil
 	}), false)
 
 	// -----------------------------------------------------------------------
@@ -235,7 +235,7 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 		if err := json.Unmarshal([]byte(s.Value), &raw); err != nil {
 			return nil, fmt.Errorf("JSON.parse: %v", err)
 		}
-		return jsonToNewtalk(raw)
+		return jsonToNewtalkWithBuiltins(raw, builtins)
 	}))
 
 	jsonMod.Define("stringify", NewBuiltinFunc("JSON.stringify", func(args []Object) (Object, error) {
@@ -247,7 +247,7 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 		if err != nil {
 			return nil, fmt.Errorf("JSON.stringify: %v", err)
 		}
-		return NewString(string(data)), nil
+		return builtins.NewString(string(data)), nil
 	}))
 
 	env.Define("JSON", jsonMod, false)
@@ -274,9 +274,9 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 		if err != nil {
 			return nil, fmt.Errorf("HTTP.get: reading body: %v", err)
 		}
-		return NewDict([]NtDictEntry{
-			{Key: NewString("status"), Value: NewInteger(int64(resp.StatusCode))},
-			{Key: NewString("body"), Value: NewString(string(body))},
+		return builtins.NewDict([]NtDictEntry{
+			{Key: builtins.NewString("status"), Value: builtins.NewInteger(int64(resp.StatusCode))},
+			{Key: builtins.NewString("body"), Value: builtins.NewString(string(body))},
 		}), nil
 	}))
 
@@ -308,9 +308,9 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 		if err != nil {
 			return nil, fmt.Errorf("HTTP.post: reading body: %v", err)
 		}
-		return NewDict([]NtDictEntry{
-			{Key: NewString("status"), Value: NewInteger(int64(resp.StatusCode))},
-			{Key: NewString("body"), Value: NewString(string(respBody))},
+		return builtins.NewDict([]NtDictEntry{
+			{Key: builtins.NewString("status"), Value: builtins.NewInteger(int64(resp.StatusCode))},
+			{Key: builtins.NewString("body"), Value: builtins.NewString(string(respBody))},
 		}), nil
 	}))
 
@@ -333,7 +333,7 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 		if !exists {
 			return NtNilValue, nil
 		}
-		return NewString(val), nil
+		return builtins.NewString(val), nil
 	}))
 
 	envMod.Define("set", NewBuiltinFunc("Env.set", func(args []Object) (Object, error) {
@@ -359,10 +359,10 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 		for _, kv := range os.Environ() {
 			parts := strings.SplitN(kv, "=", 2)
 			if len(parts) == 2 {
-				entries = append(entries, NtDictEntry{Key: NewString(parts[0]), Value: NewString(parts[1])})
+				entries = append(entries, NtDictEntry{Key: builtins.NewString(parts[0]), Value: builtins.NewString(parts[1])})
 			}
 		}
-		return NewDict(entries), nil
+		return builtins.NewDict(entries), nil
 	}))
 
 	env.Define("Env", envMod, false)
@@ -393,10 +393,10 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 				return nil, fmt.Errorf("Process.exec: %v", err)
 			}
 		}
-		return NewDict([]NtDictEntry{
-			{Key: NewString("stdout"), Value: NewString(stdout.String())},
-			{Key: NewString("stderr"), Value: NewString(stderr.String())},
-			{Key: NewString("exitCode"), Value: NewInteger(int64(exitCode))},
+		return builtins.NewDict([]NtDictEntry{
+			{Key: builtins.NewString("stdout"), Value: builtins.NewString(stdout.String())},
+			{Key: builtins.NewString("stderr"), Value: builtins.NewString(stderr.String())},
+			{Key: builtins.NewString("exitCode"), Value: builtins.NewInteger(int64(exitCode))},
 		}), nil
 	}))
 
@@ -404,12 +404,14 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 		osArgs := os.Args
 		elems := make([]Object, len(osArgs))
 		for i, a := range osArgs {
-			elems[i] = NewString(a)
+			elems[i] = builtins.NewString(a)
 		}
-		return NewArray(elems), nil
+		return builtins.NewArray(elems), nil
 	}))
 
 	env.Define("Process", processMod, false)
+
+	return builtins
 }
 
 // ---------------------------------------------------------------------------
@@ -417,6 +419,11 @@ func RegisterBuiltins(env *Env, w io.Writer, r io.Reader) {
 // ---------------------------------------------------------------------------
 
 func jsonToNewtalk(val interface{}) (Object, error) {
+	return jsonToNewtalkWithBuiltins(val, DefaultBuiltins())
+}
+
+func jsonToNewtalkWithBuiltins(val interface{}, builtins *Builtins) (Object, error) {
+	builtins = normalizeBuiltins(builtins)
 	switch v := val.(type) {
 	case nil:
 		return NtNilValue, nil
@@ -424,33 +431,33 @@ func jsonToNewtalk(val interface{}) (Object, error) {
 		return NewBool(v), nil
 	case float64:
 		if v == float64(int64(v)) {
-			return NewInteger(int64(v)), nil
+			return builtins.NewInteger(int64(v)), nil
 		}
-		return NewFloat(v), nil
+		return builtins.NewFloat(v), nil
 	case string:
-		return NewString(v), nil
+		return builtins.NewString(v), nil
 	case []interface{}:
 		elems := make([]Object, len(v))
 		for i, item := range v {
-			obj, err := jsonToNewtalk(item)
+			obj, err := jsonToNewtalkWithBuiltins(item, builtins)
 			if err != nil {
 				return nil, err
 			}
 			elems[i] = obj
 		}
-		return NewArray(elems), nil
+		return builtins.NewArray(elems), nil
 	case map[string]interface{}:
 		entries := make([]NtDictEntry, 0, len(v))
 		for key, item := range v {
-			obj, err := jsonToNewtalk(item)
+			obj, err := jsonToNewtalkWithBuiltins(item, builtins)
 			if err != nil {
 				return nil, err
 			}
-			entries = append(entries, NtDictEntry{Key: NewString(key), Value: obj})
+			entries = append(entries, NtDictEntry{Key: builtins.NewString(key), Value: obj})
 		}
-		return NewDict(entries), nil
+		return builtins.NewDict(entries), nil
 	default:
-		return NewString(fmt.Sprintf("%v", v)), nil
+		return builtins.NewString(fmt.Sprintf("%v", v)), nil
 	}
 }
 
