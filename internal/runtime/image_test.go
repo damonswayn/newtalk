@@ -5,138 +5,120 @@ import (
 	"testing"
 )
 
+func requireImageValue[T any](t *testing.T, value imageValue) T {
+	t.Helper()
+
+	typed, ok := any(value).(T)
+	if !ok {
+		var zero T
+		t.Fatalf("got %T, want %T", value, zero)
+	}
+
+	return typed
+}
+
 func TestSerializePrimitives(t *testing.T) {
 	ser := NewSerializer()
 
 	tests := []struct {
-		name     string
-		obj      Object
-		wantType string
-		check    func(t *testing.T, m map[string]interface{})
+		name  string
+		obj   Object
+		check func(t *testing.T, value imageValue)
 	}{
 		{
-			name:     "integer",
-			obj:      NewInteger(42),
-			wantType: "integer",
-			check: func(t *testing.T, m map[string]interface{}) {
-				// json.Marshal turns int64 into float64 after round-trip,
-				// but the raw map should have int64 directly.
-				val, ok := m["value"]
-				if !ok {
-					t.Fatal("missing 'value' key")
+			name: "integer",
+			obj:  NewInteger(42),
+			check: func(t *testing.T, value imageValue) {
+				intValue := requireImageValue[imageInteger](t, value)
+				if intValue.Type != "integer" {
+					t.Fatalf("type = %q, want %q", intValue.Type, "integer")
 				}
-				if v, ok := val.(int64); ok {
-					if v != 42 {
-						t.Errorf("value = %d, want 42", v)
-					}
-				} else if v, ok := val.(float64); ok {
-					if v != 42.0 {
-						t.Errorf("value = %f, want 42", v)
-					}
-				} else {
-					t.Errorf("unexpected value type %T", val)
+				if intValue.Value != 42 {
+					t.Errorf("value = %d, want 42", intValue.Value)
 				}
 			},
 		},
 		{
-			name:     "float",
-			obj:      NewFloat(3.14),
-			wantType: "float",
-			check: func(t *testing.T, m map[string]interface{}) {
-				val, ok := m["value"].(float64)
-				if !ok {
-					t.Fatalf("value is %T, want float64", m["value"])
+			name: "float",
+			obj:  NewFloat(3.14),
+			check: func(t *testing.T, value imageValue) {
+				floatValue := requireImageValue[imageFloat](t, value)
+				if floatValue.Type != "float" {
+					t.Fatalf("type = %q, want %q", floatValue.Type, "float")
 				}
-				if val != 3.14 {
-					t.Errorf("value = %f, want 3.14", val)
-				}
-			},
-		},
-		{
-			name:     "string",
-			obj:      NewString("hello"),
-			wantType: "string",
-			check: func(t *testing.T, m map[string]interface{}) {
-				val, ok := m["value"].(string)
-				if !ok {
-					t.Fatalf("value is %T, want string", m["value"])
-				}
-				if val != "hello" {
-					t.Errorf("value = %q, want %q", val, "hello")
+				if floatValue.Value != 3.14 {
+					t.Errorf("value = %f, want 3.14", floatValue.Value)
 				}
 			},
 		},
 		{
-			name:     "bool true",
-			obj:      NtTrue,
-			wantType: "bool",
-			check: func(t *testing.T, m map[string]interface{}) {
-				val, ok := m["value"].(bool)
-				if !ok {
-					t.Fatalf("value is %T, want bool", m["value"])
+			name: "string",
+			obj:  NewString("hello"),
+			check: func(t *testing.T, value imageValue) {
+				stringValue := requireImageValue[imageString](t, value)
+				if stringValue.Type != "string" {
+					t.Fatalf("type = %q, want %q", stringValue.Type, "string")
 				}
-				if !val {
+				if stringValue.Value != "hello" {
+					t.Errorf("value = %q, want %q", stringValue.Value, "hello")
+				}
+			},
+		},
+		{
+			name: "bool true",
+			obj:  NtTrue,
+			check: func(t *testing.T, value imageValue) {
+				boolValue := requireImageValue[imageBool](t, value)
+				if boolValue.Type != "bool" {
+					t.Fatalf("type = %q, want %q", boolValue.Type, "bool")
+				}
+				if !boolValue.Value {
 					t.Error("value = false, want true")
 				}
 			},
 		},
 		{
-			name:     "bool false",
-			obj:      NtFalse,
-			wantType: "bool",
-			check: func(t *testing.T, m map[string]interface{}) {
-				val, ok := m["value"].(bool)
-				if !ok {
-					t.Fatalf("value is %T, want bool", m["value"])
+			name: "bool false",
+			obj:  NtFalse,
+			check: func(t *testing.T, value imageValue) {
+				boolValue := requireImageValue[imageBool](t, value)
+				if boolValue.Type != "bool" {
+					t.Fatalf("type = %q, want %q", boolValue.Type, "bool")
 				}
-				if val {
+				if boolValue.Value {
 					t.Error("value = true, want false")
 				}
 			},
 		},
 		{
-			name:     "nil",
-			obj:      NtNilValue,
-			wantType: "nil",
-			check:    func(t *testing.T, m map[string]interface{}) {},
+			name:  "nil",
+			obj:   NtNilValue,
+			check: func(t *testing.T, value imageValue) { requireImageValue[imageNil](t, value) },
 		},
 		{
-			name:     "symbol",
-			obj:      NewSymbol("ok"),
-			wantType: "symbol",
-			check: func(t *testing.T, m map[string]interface{}) {
-				val, ok := m["name"].(string)
-				if !ok {
-					t.Fatalf("name is %T, want string", m["name"])
+			name: "symbol",
+			obj:  NewSymbol("ok"),
+			check: func(t *testing.T, value imageValue) {
+				symbolValue := requireImageValue[imageSymbol](t, value)
+				if symbolValue.Type != "symbol" {
+					t.Fatalf("type = %q, want %q", symbolValue.Type, "symbol")
 				}
-				if val != "ok" {
-					t.Errorf("name = %q, want %q", val, "ok")
+				if symbolValue.Name != "ok" {
+					t.Errorf("name = %q, want %q", symbolValue.Name, "ok")
 				}
 			},
 		},
 		{
-			name:     "nil Object interface",
-			obj:      nil,
-			wantType: "nil",
-			check:    func(t *testing.T, m map[string]interface{}) {},
+			name:  "nil Object interface",
+			obj:   nil,
+			check: func(t *testing.T, value imageValue) { requireImageValue[imageNil](t, value) },
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			result := ser.Serialize(tt.obj)
-			m, ok := result.(map[string]interface{})
-			if !ok {
-				t.Fatalf("Serialize returned %T, want map[string]interface{}", result)
-			}
-			gotType, ok := m["type"].(string)
-			if !ok {
-				t.Fatalf("type is %T, want string", m["type"])
-			}
-			if gotType != tt.wantType {
-				t.Errorf("type = %q, want %q", gotType, tt.wantType)
-			}
-			tt.check(t, m)
+			tt.check(t, result)
 		})
 	}
 }
@@ -144,18 +126,15 @@ func TestSerializePrimitives(t *testing.T) {
 func TestSerializeRange(t *testing.T) {
 	ser := NewSerializer()
 	result := ser.Serialize(NewRange(1, 10))
-	m, ok := result.(map[string]interface{})
-	if !ok {
-		t.Fatalf("Serialize returned %T, want map[string]interface{}", result)
+	rangeValue := requireImageValue[imageRange](t, result)
+	if rangeValue.Type != "range" {
+		t.Errorf("type = %v, want 'range'", rangeValue.Type)
 	}
-	if m["type"] != "range" {
-		t.Errorf("type = %v, want 'range'", m["type"])
+	if rangeValue.Start != 1 {
+		t.Errorf("start = %v, want 1", rangeValue.Start)
 	}
-	if m["start"] != int64(1) {
-		t.Errorf("start = %v, want 1", m["start"])
-	}
-	if m["end"] != int64(10) {
-		t.Errorf("end = %v, want 10", m["end"])
+	if rangeValue.End != 10 {
+		t.Errorf("end = %v, want 10", rangeValue.End)
 	}
 }
 
@@ -163,15 +142,12 @@ func TestSerializeBuiltin(t *testing.T) {
 	ser := NewSerializer()
 	fn := NewBuiltinFunc("print", func(args []Object) (Object, error) { return NtNilValue, nil })
 	result := ser.Serialize(fn)
-	m, ok := result.(map[string]interface{})
-	if !ok {
-		t.Fatalf("Serialize returned %T, want map[string]interface{}", result)
+	builtinValue := requireImageValue[imageBuiltin](t, result)
+	if builtinValue.Type != "builtin" {
+		t.Errorf("type = %v, want 'builtin'", builtinValue.Type)
 	}
-	if m["type"] != "builtin" {
-		t.Errorf("type = %v, want 'builtin'", m["type"])
-	}
-	if m["name"] != "print" {
-		t.Errorf("name = %v, want 'print'", m["name"])
+	if builtinValue.Name != "print" {
+		t.Errorf("name = %v, want 'print'", builtinValue.Name)
 	}
 }
 
@@ -179,29 +155,19 @@ func TestSerializeArray(t *testing.T) {
 	ser := NewSerializer()
 	arr := NewArray([]Object{NewInteger(1), NewInteger(2)})
 	result := ser.Serialize(arr)
-	m, ok := result.(map[string]interface{})
-	if !ok {
-		t.Fatalf("Serialize returned %T, want map[string]interface{}", result)
+	arrayValue := requireImageValue[imageArray](t, result)
+	if arrayValue.Type != "array" {
+		t.Errorf("type = %v, want 'array'", arrayValue.Type)
 	}
-	if m["type"] != "array" {
-		t.Errorf("type = %v, want 'array'", m["type"])
+	if arrayValue.ID == 0 {
+		t.Error("missing non-zero id on array")
 	}
-	if _, ok := m["id"]; !ok {
-		t.Error("missing 'id' key on array")
+	if len(arrayValue.Elements) != 2 {
+		t.Fatalf("len(elements) = %d, want 2", len(arrayValue.Elements))
 	}
-	elements, ok := m["elements"].([]interface{})
-	if !ok {
-		t.Fatalf("elements is %T, want []interface{}", m["elements"])
-	}
-	if len(elements) != 2 {
-		t.Fatalf("len(elements) = %d, want 2", len(elements))
-	}
-	el0, ok := elements[0].(map[string]interface{})
-	if !ok {
-		t.Fatalf("elements[0] is %T, want map[string]interface{}", elements[0])
-	}
-	if el0["type"] != "integer" {
-		t.Errorf("elements[0].type = %v, want 'integer'", el0["type"])
+	el0 := requireImageValue[imageInteger](t, arrayValue.Elements[0])
+	if el0.Type != "integer" {
+		t.Errorf("elements[0].type = %v, want 'integer'", el0.Type)
 	}
 }
 
@@ -212,19 +178,12 @@ func TestSerializeDict(t *testing.T) {
 		{Key: NewSymbol("y"), Value: NewInteger(20)},
 	})
 	result := ser.Serialize(d)
-	m, ok := result.(map[string]interface{})
-	if !ok {
-		t.Fatalf("Serialize returned %T, want map[string]interface{}", result)
+	dictValue := requireImageValue[imageDict](t, result)
+	if dictValue.Type != "dict" {
+		t.Errorf("type = %v, want 'dict'", dictValue.Type)
 	}
-	if m["type"] != "dict" {
-		t.Errorf("type = %v, want 'dict'", m["type"])
-	}
-	entries, ok := m["entries"].([]interface{})
-	if !ok {
-		t.Fatalf("entries is %T, want []interface{}", m["entries"])
-	}
-	if len(entries) != 2 {
-		t.Fatalf("len(entries) = %d, want 2", len(entries))
+	if len(dictValue.Entries) != 2 {
+		t.Fatalf("len(entries) = %d, want 2", len(dictValue.Entries))
 	}
 }
 
@@ -241,40 +200,25 @@ func TestSerializeClass(t *testing.T) {
 	child.Define("fetch", &NtMethod{Name: "fetch", Source: "func fetch() { }"})
 
 	result := ser.Serialize(child)
-	m, ok := result.(map[string]interface{})
-	if !ok {
-		t.Fatalf("Serialize returned %T, want map[string]interface{}", result)
+	classValue := requireImageValue[imageClass](t, result)
+	if classValue.Type != "class" {
+		t.Errorf("type = %v, want 'class'", classValue.Type)
 	}
-	if m["type"] != "class" {
-		t.Errorf("type = %v, want 'class'", m["type"])
+	if classValue.Name != "Dog" {
+		t.Errorf("name = %v, want 'Dog'", classValue.Name)
 	}
-	if m["name"] != "Dog" {
-		t.Errorf("name = %v, want 'Dog'", m["name"])
+	if classValue.Superclass == nil || *classValue.Superclass != "Animal" {
+		t.Errorf("superclass = %v, want 'Animal'", classValue.Superclass)
 	}
-	if m["superclass"] != "Animal" {
-		t.Errorf("superclass = %v, want 'Animal'", m["superclass"])
-	}
-	traits, ok := m["traits"].([]interface{})
-	if !ok {
-		t.Fatalf("traits is %T, want []interface{}", m["traits"])
-	}
-	if len(traits) != 1 || traits[0] != "Runnable" {
-		t.Errorf("traits = %v, want [Runnable]", traits)
+	if len(classValue.Traits) != 1 || classValue.Traits[0] != "Runnable" {
+		t.Errorf("traits = %v, want [Runnable]", classValue.Traits)
 	}
 
-	methods, ok := m["methods"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("methods is %T, want map[string]interface{}", m["methods"])
-	}
-	if _, ok := methods["fetch"]; !ok {
+	if _, ok := classValue.Methods["fetch"]; !ok {
 		t.Error("missing 'fetch' in methods")
 	}
 
-	classMethods, ok := m["classMethods"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("classMethods is %T, want map[string]interface{}", m["classMethods"])
-	}
-	if _, ok := classMethods["breed"]; !ok {
+	if _, ok := classValue.ClassMethods["breed"]; !ok {
 		t.Error("missing 'breed' in classMethods")
 	}
 }
@@ -283,9 +227,9 @@ func TestSerializeClassNoSuper(t *testing.T) {
 	ser := NewSerializer()
 	c := NewClass("Standalone", nil, nil)
 	result := ser.Serialize(c)
-	m := result.(map[string]interface{})
-	if m["superclass"] != nil {
-		t.Errorf("superclass = %v, want nil", m["superclass"])
+	classValue := requireImageValue[imageClass](t, result)
+	if classValue.Superclass != nil {
+		t.Errorf("superclass = %v, want nil", *classValue.Superclass)
 	}
 }
 
@@ -299,22 +243,15 @@ func TestSerializeTrait(t *testing.T) {
 		},
 	}
 	result := ser.Serialize(trait)
-	m, ok := result.(map[string]interface{})
-	if !ok {
-		t.Fatalf("Serialize returned %T, want map[string]interface{}", result)
+	traitValue := requireImageValue[imageTrait](t, result)
+	if traitValue.Type != "trait" {
+		t.Errorf("type = %v, want 'trait'", traitValue.Type)
 	}
-	if m["type"] != "trait" {
-		t.Errorf("type = %v, want 'trait'", m["type"])
+	if traitValue.Name != "Printable" {
+		t.Errorf("name = %v, want 'Printable'", traitValue.Name)
 	}
-	if m["name"] != "Printable" {
-		t.Errorf("name = %v, want 'Printable'", m["name"])
-	}
-	required, ok := m["requiredMethods"].([]interface{})
-	if !ok {
-		t.Fatalf("requiredMethods is %T, want []interface{}", m["requiredMethods"])
-	}
-	if len(required) != 1 || required[0] != "toString" {
-		t.Errorf("requiredMethods = %v, want [toString]", required)
+	if len(traitValue.RequiredMethods) != 1 || traitValue.RequiredMethods[0] != "toString" {
+		t.Errorf("requiredMethods = %v, want [toString]", traitValue.RequiredMethods)
 	}
 }
 
@@ -325,22 +262,15 @@ func TestSerializeModule(t *testing.T) {
 	mod.Define("version", NewInteger(1))
 
 	result := ser.Serialize(mod)
-	m, ok := result.(map[string]interface{})
-	if !ok {
-		t.Fatalf("Serialize returned %T, want map[string]interface{}", result)
+	moduleValue := requireImageValue[imageModule](t, result)
+	if moduleValue.Type != "module" {
+		t.Errorf("type = %v, want 'module'", moduleValue.Type)
 	}
-	if m["type"] != "module" {
-		t.Errorf("type = %v, want 'module'", m["type"])
+	if moduleValue.Name != "Config" {
+		t.Errorf("name = %v, want 'Config'", moduleValue.Name)
 	}
-	if m["name"] != "Config" {
-		t.Errorf("name = %v, want 'Config'", m["name"])
-	}
-	members, ok := m["members"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("members is %T, want map[string]interface{}", m["members"])
-	}
-	if len(members) != 2 {
-		t.Errorf("len(members) = %d, want 2", len(members))
+	if len(moduleValue.Members) != 2 {
+		t.Errorf("len(members) = %d, want 2", len(moduleValue.Members))
 	}
 }
 
@@ -352,22 +282,15 @@ func TestSerializeInstance(t *testing.T) {
 	inst.Fields["y"] = NewInteger(20)
 
 	result := ser.Serialize(inst)
-	m, ok := result.(map[string]interface{})
-	if !ok {
-		t.Fatalf("Serialize returned %T, want map[string]interface{}", result)
+	instanceValue := requireImageValue[imageInstance](t, result)
+	if instanceValue.Type != "instance" {
+		t.Errorf("type = %v, want 'instance'", instanceValue.Type)
 	}
-	if m["type"] != "instance" {
-		t.Errorf("type = %v, want 'instance'", m["type"])
+	if instanceValue.Class != "Point" {
+		t.Errorf("class = %v, want 'Point'", instanceValue.Class)
 	}
-	if m["class"] != "Point" {
-		t.Errorf("class = %v, want 'Point'", m["class"])
-	}
-	fields, ok := m["fields"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("fields is %T, want map[string]interface{}", m["fields"])
-	}
-	if len(fields) != 2 {
-		t.Errorf("len(fields) = %d, want 2", len(fields))
+	if len(instanceValue.Fields) != 2 {
+		t.Errorf("len(fields) = %d, want 2", len(instanceValue.Fields))
 	}
 }
 
@@ -382,21 +305,14 @@ func TestSerializeBlock(t *testing.T) {
 	}
 
 	result := ser.Serialize(blk)
-	m, ok := result.(map[string]interface{})
-	if !ok {
-		t.Fatalf("Serialize returned %T, want map[string]interface{}", result)
+	blockValue := requireImageValue[imageBlock](t, result)
+	if blockValue.Type != "block" {
+		t.Errorf("type = %v, want 'block'", blockValue.Type)
 	}
-	if m["type"] != "block" {
-		t.Errorf("type = %v, want 'block'", m["type"])
+	if blockValue.Source != "{ |x| x + captured }" {
+		t.Errorf("source = %v, want '{ |x| x + captured }'", blockValue.Source)
 	}
-	if m["source"] != "{ |x| x + captured }" {
-		t.Errorf("source = %v, want '{ |x| x + captured }'", m["source"])
-	}
-	captures, ok := m["captures"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("captures is %T, want map[string]interface{}", m["captures"])
-	}
-	if _, ok := captures["captured"]; !ok {
+	if _, ok := blockValue.Captures["captured"]; !ok {
 		t.Error("missing 'captured' in captures")
 	}
 }
@@ -410,33 +326,11 @@ func TestSerializeCircularReference(t *testing.T) {
 	inst.Fields["self"] = inst
 
 	result := ser.Serialize(inst)
-	m, ok := result.(map[string]interface{})
-	if !ok {
-		t.Fatalf("Serialize returned %T, want map[string]interface{}", result)
-	}
-	if m["type"] != "instance" {
-		t.Errorf("type = %v, want 'instance'", m["type"])
-	}
+	instanceValue := requireImageValue[imageInstance](t, result)
+	selfRef := requireImageValue[imageRef](t, instanceValue.Fields["self"])
 
-	fields, ok := m["fields"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("fields is %T, want map[string]interface{}", m["fields"])
-	}
-
-	selfRef, ok := fields["self"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("fields[self] is %T, want map[string]interface{}", fields["self"])
-	}
-
-	refID, ok := selfRef["ref"]
-	if !ok {
-		t.Fatal("circular reference should produce a 'ref' key")
-	}
-
-	// The ref ID should match the instance's own ID.
-	instID := m["id"]
-	if refID != instID {
-		t.Errorf("ref = %v, want %v (same as instance id)", refID, instID)
+	if selfRef.Ref != instanceValue.ID {
+		t.Errorf("ref = %v, want %v (same as instance id)", selfRef.Ref, instanceValue.ID)
 	}
 }
 
@@ -448,25 +342,14 @@ func TestSerializeCircularArray(t *testing.T) {
 	arr.Elements = append(arr.Elements, arr)
 
 	result := ser.Serialize(arr)
-	m, ok := result.(map[string]interface{})
-	if !ok {
-		t.Fatalf("Serialize returned %T, want map[string]interface{}", result)
+	arrayValue := requireImageValue[imageArray](t, result)
+	if len(arrayValue.Elements) != 2 {
+		t.Fatalf("len(elements) = %d, want 2", len(arrayValue.Elements))
 	}
 
-	elements, ok := m["elements"].([]interface{})
-	if !ok {
-		t.Fatalf("elements is %T, want []interface{}", m["elements"])
-	}
-	if len(elements) != 2 {
-		t.Fatalf("len(elements) = %d, want 2", len(elements))
-	}
-
-	selfRef, ok := elements[1].(map[string]interface{})
-	if !ok {
-		t.Fatalf("elements[1] is %T, want map[string]interface{}", elements[1])
-	}
-	if _, ok := selfRef["ref"]; !ok {
-		t.Error("circular array element should produce a 'ref' key")
+	selfRef := requireImageValue[imageRef](t, arrayValue.Elements[1])
+	if selfRef.Ref != arrayValue.ID {
+		t.Errorf("ref = %d, want %d", selfRef.Ref, arrayValue.ID)
 	}
 }
 
@@ -478,25 +361,19 @@ func TestSerializeFutureResolved(t *testing.T) {
 	f.Await()
 
 	result := ser.Serialize(f)
-	m, ok := result.(map[string]interface{})
-	if !ok {
-		t.Fatalf("Serialize returned %T, want map[string]interface{}", result)
+	futureValue := requireImageValue[imageFuture](t, result)
+	if futureValue.Type != "future" {
+		t.Errorf("type = %v, want 'future'", futureValue.Type)
 	}
-	if m["type"] != "future" {
-		t.Errorf("type = %v, want 'future'", m["type"])
+	if futureValue.Resolved != true {
+		t.Errorf("resolved = %v, want true", futureValue.Resolved)
 	}
-	if m["resolved"] != true {
-		t.Errorf("resolved = %v, want true", m["resolved"])
+	intValue := requireImageValue[imageInteger](t, futureValue.Value)
+	if intValue.Type != "integer" {
+		t.Errorf("value.type = %v, want 'integer'", intValue.Type)
 	}
-	valMap, ok := m["value"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("value is %T, want map[string]interface{}", m["value"])
-	}
-	if valMap["type"] != "integer" {
-		t.Errorf("value.type = %v, want 'integer'", valMap["type"])
-	}
-	if m["error"] != nil {
-		t.Errorf("error = %v, want nil", m["error"])
+	if futureValue.Error != nil {
+		t.Errorf("error = %v, want nil", *futureValue.Error)
 	}
 }
 
@@ -505,21 +382,18 @@ func TestSerializeFuturePending(t *testing.T) {
 	f := NewFuture()
 
 	result := ser.Serialize(f)
-	m, ok := result.(map[string]interface{})
-	if !ok {
-		t.Fatalf("Serialize returned %T, want map[string]interface{}", result)
+	futureValue := requireImageValue[imageFuture](t, result)
+	if futureValue.Type != "future" {
+		t.Errorf("type = %v, want 'future'", futureValue.Type)
 	}
-	if m["type"] != "future" {
-		t.Errorf("type = %v, want 'future'", m["type"])
+	if futureValue.Resolved != false {
+		t.Errorf("resolved = %v, want false", futureValue.Resolved)
 	}
-	if m["resolved"] != false {
-		t.Errorf("resolved = %v, want false", m["resolved"])
+	if futureValue.Value != nil {
+		t.Errorf("value = %v, want nil", futureValue.Value)
 	}
-	if m["value"] != nil {
-		t.Errorf("value = %v, want nil", m["value"])
-	}
-	if m["error"] != nil {
-		t.Errorf("error = %v, want nil", m["error"])
+	if futureValue.Error != nil {
+		t.Errorf("error = %v, want nil", *futureValue.Error)
 	}
 }
 
@@ -533,21 +407,14 @@ func TestSerializeActorRef(t *testing.T) {
 	defer ref.Stop()
 
 	result := ser.Serialize(ref)
-	m, ok := result.(map[string]interface{})
-	if !ok {
-		t.Fatalf("Serialize returned %T, want map[string]interface{}", result)
+	actorValue := requireImageValue[imageActor](t, result)
+	if actorValue.Type != "actorInstance" {
+		t.Errorf("type = %v, want 'actorInstance'", actorValue.Type)
 	}
-	if m["type"] != "actorInstance" {
-		t.Errorf("type = %v, want 'actorInstance'", m["type"])
+	if actorValue.Name != "Counter" {
+		t.Errorf("name = %v, want 'Counter'", actorValue.Name)
 	}
-	if m["name"] != "Counter" {
-		t.Errorf("name = %v, want 'Counter'", m["name"])
-	}
-	state, ok := m["state"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("state is %T, want map[string]interface{}", m["state"])
-	}
-	if _, ok := state["count"]; !ok {
+	if _, ok := actorValue.State["count"]; !ok {
 		t.Error("missing 'count' in actor state")
 	}
 }
@@ -565,50 +432,35 @@ func TestSerializeGlobalsJSON(t *testing.T) {
 		t.Fatalf("SerializeGlobals failed: %v", err)
 	}
 
-	var doc map[string]interface{}
+	var doc rawImageDocument
 	if err := json.Unmarshal(data, &doc); err != nil {
 		t.Fatalf("JSON unmarshal failed: %v", err)
 	}
 
-	version, ok := doc["version"].(float64) // JSON numbers decode as float64
-	if !ok {
-		t.Fatalf("version is %T, want float64", doc["version"])
-	}
-	if version != 1 {
-		t.Errorf("version = %v, want 1", version)
-	}
-
-	globals, ok := doc["globals"].([]interface{})
-	if !ok {
-		t.Fatalf("globals is %T, want []interface{}", doc["globals"])
+	if doc.Version != 1 {
+		t.Errorf("version = %v, want 1", doc.Version)
 	}
 
 	// "print" should be excluded because it's a builtin.
-	if len(globals) != 2 {
-		t.Fatalf("len(globals) = %d, want 2", len(globals))
+	if len(doc.Globals) != 2 {
+		t.Fatalf("len(globals) = %d, want 2", len(doc.Globals))
 	}
 
 	// Globals are sorted by name, so "name" comes before "x".
-	g0, ok := globals[0].(map[string]interface{})
-	if !ok {
-		t.Fatalf("globals[0] is %T, want map[string]interface{}", globals[0])
+	g0 := doc.Globals[0]
+	if g0.Name != "name" {
+		t.Errorf("globals[0].name = %v, want 'name'", g0.Name)
 	}
-	if g0["name"] != "name" {
-		t.Errorf("globals[0].name = %v, want 'name'", g0["name"])
-	}
-	if g0["mutable"] != true {
-		t.Errorf("globals[0].mutable = %v, want true", g0["mutable"])
+	if g0.Mutable != true {
+		t.Errorf("globals[0].mutable = %v, want true", g0.Mutable)
 	}
 
-	g1, ok := globals[1].(map[string]interface{})
-	if !ok {
-		t.Fatalf("globals[1] is %T, want map[string]interface{}", globals[1])
+	g1 := doc.Globals[1]
+	if g1.Name != "x" {
+		t.Errorf("globals[1].name = %v, want 'x'", g1.Name)
 	}
-	if g1["name"] != "x" {
-		t.Errorf("globals[1].name = %v, want 'x'", g1["name"])
-	}
-	if g1["mutable"] != false {
-		t.Errorf("globals[1].mutable = %v, want false", g1["mutable"])
+	if g1.Mutable != false {
+		t.Errorf("globals[1].mutable = %v, want false", g1.Mutable)
 	}
 }
 
@@ -619,17 +471,13 @@ func TestSerializeGlobalsEmptyEnv(t *testing.T) {
 		t.Fatalf("SerializeGlobals failed: %v", err)
 	}
 
-	var doc map[string]interface{}
+	var doc rawImageDocument
 	if err := json.Unmarshal(data, &doc); err != nil {
 		t.Fatalf("JSON unmarshal failed: %v", err)
 	}
 
-	globals, ok := doc["globals"].([]interface{})
-	if !ok {
-		t.Fatalf("globals is %T, want []interface{}", doc["globals"])
-	}
-	if len(globals) != 0 {
-		t.Errorf("len(globals) = %d, want 0", len(globals))
+	if len(doc.Globals) != 0 {
+		t.Errorf("len(globals) = %d, want 0", len(doc.Globals))
 	}
 }
 
@@ -639,15 +487,12 @@ func TestSerializeUnknownType(t *testing.T) {
 	// NtArrayIterator is not explicitly handled, so it falls to the unknown case.
 	iter := NewArrayIterator([]Object{NewInteger(1)})
 	result := ser.Serialize(iter)
-	m, ok := result.(map[string]interface{})
-	if !ok {
-		t.Fatalf("Serialize returned %T, want map[string]interface{}", result)
+	unknownValue := requireImageValue[imageUnknown](t, result)
+	if unknownValue.Type != "unknown" {
+		t.Errorf("type = %v, want 'unknown'", unknownValue.Type)
 	}
-	if m["type"] != "unknown" {
-		t.Errorf("type = %v, want 'unknown'", m["type"])
-	}
-	if _, ok := m["string"]; !ok {
-		t.Error("missing 'string' key for unknown type")
+	if unknownValue.String == "" {
+		t.Error("missing string for unknown type")
 	}
 }
 
@@ -660,11 +505,11 @@ func TestSerializeIDsAreUnique(t *testing.T) {
 	r1 := ser.Serialize(arr1)
 	r2 := ser.Serialize(arr2)
 
-	m1 := r1.(map[string]interface{})
-	m2 := r2.(map[string]interface{})
+	m1 := requireImageValue[imageArray](t, r1)
+	m2 := requireImageValue[imageArray](t, r2)
 
-	if m1["id"] == m2["id"] {
-		t.Errorf("two different arrays got the same id: %v", m1["id"])
+	if m1.ID == m2.ID {
+		t.Errorf("two different arrays got the same id: %v", m1.ID)
 	}
 }
 
@@ -905,7 +750,7 @@ func TestDeserializeBuiltinFromGlobals(t *testing.T) {
 	printFn := NewBuiltinFunc("print", func(args []Object) (Object, error) { return NtNilValue, nil })
 	env.Define("print", printFn, false)
 
-	data := map[string]interface{}{"type": "builtin", "name": "print"}
+	data := imageBuiltin{Type: "builtin", Name: "print"}
 	d := NewDeserializer(nil, nil, env)
 	result, err := d.DeserializeObject(data)
 	if err != nil {
@@ -918,7 +763,7 @@ func TestDeserializeBuiltinFromGlobals(t *testing.T) {
 
 func TestDeserializeBuiltinMissing(t *testing.T) {
 	// When the builtin is not in globals, a stub is returned.
-	data := map[string]interface{}{"type": "builtin", "name": "noSuchFn"}
+	data := imageBuiltin{Type: "builtin", Name: "noSuchFn"}
 	d := NewDeserializer(nil, nil, NewEnv(nil))
 	result, err := d.DeserializeObject(data)
 	if err != nil {
@@ -957,13 +802,7 @@ func TestDeserializeFutureResolved(t *testing.T) {
 
 func TestDeserializeFuturePending(t *testing.T) {
 	// A pending future serializes as resolved=false with nil value.
-	data := map[string]interface{}{
-		"type":     "future",
-		"id":       1,
-		"resolved": false,
-		"value":    nil,
-		"error":    nil,
-	}
+	data := imageFuture{Type: "future", ID: 1, Resolved: false}
 	d := NewDeserializer(nil, nil, NewEnv(nil))
 	result, err := d.DeserializeObject(data)
 	if err != nil {
@@ -1030,7 +869,7 @@ func TestDeserializeNilData(t *testing.T) {
 }
 
 func TestDeserializeUnknownType(t *testing.T) {
-	data := map[string]interface{}{"type": "bogus"}
+	data := imageUnknown{Type: "bogus", String: "bogus"}
 	d := NewDeserializer(nil, nil, NewEnv(nil))
 	_, err := d.DeserializeObject(data)
 	if err == nil {
@@ -1043,7 +882,7 @@ func TestDeserializeRef(t *testing.T) {
 	expected := NewInteger(42)
 	d.refs[7] = expected
 
-	data := map[string]interface{}{"ref": 7}
+	data := imageRef{Ref: 7}
 	result, err := d.DeserializeObject(data)
 	if err != nil {
 		t.Fatal(err)
@@ -1055,7 +894,7 @@ func TestDeserializeRef(t *testing.T) {
 
 func TestDeserializeRefUnknownID(t *testing.T) {
 	d := NewDeserializer(nil, nil, NewEnv(nil))
-	data := map[string]interface{}{"ref": 999}
+	data := imageRef{Ref: 999}
 	_, err := d.DeserializeObject(data)
 	if err == nil {
 		t.Fatal("expected error for unknown ref id")
@@ -1257,25 +1096,16 @@ func TestSerializeSameObjectTwice(t *testing.T) {
 
 	// First serialization: full form with id.
 	r1 := ser.Serialize(arr)
-	m1, ok := r1.(map[string]interface{})
-	if !ok {
-		t.Fatalf("first Serialize returned %T, want map[string]interface{}", r1)
+	m1 := requireImageValue[imageArray](t, r1)
+	if m1.Type != "array" {
+		t.Errorf("first type = %v, want 'array'", m1.Type)
 	}
-	if m1["type"] != "array" {
-		t.Errorf("first type = %v, want 'array'", m1["type"])
-	}
-	firstID := m1["id"]
+	firstID := m1.ID
 
 	// Second serialization of the same object: should be a ref.
 	r2 := ser.Serialize(arr)
-	m2, ok := r2.(map[string]interface{})
-	if !ok {
-		t.Fatalf("second Serialize returned %T, want map[string]interface{}", r2)
-	}
-	refID, ok := m2["ref"]
-	if !ok {
-		t.Fatal("second serialization should produce a 'ref' key")
-	}
+	m2 := requireImageValue[imageRef](t, r2)
+	refID := m2.Ref
 	if refID != firstID {
 		t.Errorf("ref = %v, want %v", refID, firstID)
 	}

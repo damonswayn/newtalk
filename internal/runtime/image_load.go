@@ -42,140 +42,66 @@ func NewDeserializer(mr MethodRebuilder, br BlockRebuilder, globals *Env) *Deser
 	}
 }
 
-// DeserializeObject converts a JSON-compatible Go value (typically produced by
-// Serializer.Serialize) back into a runtime Object.
-func (d *Deserializer) DeserializeObject(data interface{}) (Object, error) {
+// DeserializeObject converts a typed image value back into a runtime Object.
+func (d *Deserializer) DeserializeObject(data imageValue) (Object, error) {
 	if data == nil {
 		return NtNilValue, nil
 	}
 
-	m, ok := data.(map[string]interface{})
-	if !ok {
-		return nil, fmt.Errorf("deserialize: expected map, got %T", data)
-	}
-
-	// Back-reference.
-	if refRaw, ok := m["ref"]; ok {
-		id, err := toInt(refRaw)
-		if err != nil {
-			return nil, fmt.Errorf("deserialize ref: %w", err)
-		}
-		obj, ok := d.refs[id]
+	switch value := data.(type) {
+	case imageRef:
+		obj, ok := d.refs[value.Ref]
 		if !ok {
-			return nil, fmt.Errorf("deserialize: unknown ref id %d", id)
+			return nil, fmt.Errorf("deserialize: unknown ref id %d", value.Ref)
 		}
 		return obj, nil
-	}
-
-	typeStr, ok := m["type"].(string)
-	if !ok {
-		return nil, fmt.Errorf("deserialize: missing or non-string 'type' field")
-	}
-
-	switch typeStr {
-	case "integer":
-		v, err := toInt64(m["value"])
-		if err != nil {
-			return nil, fmt.Errorf("deserialize integer: %w", err)
-		}
-		return d.builtins.NewInteger(v), nil
-
-	case "float":
-		v, ok := m["value"].(float64)
-		if !ok {
-			return nil, fmt.Errorf("deserialize float: value is %T, want float64", m["value"])
-		}
-		return d.builtins.NewFloat(v), nil
-
-	case "string":
-		v, ok := m["value"].(string)
-		if !ok {
-			return nil, fmt.Errorf("deserialize string: value is %T, want string", m["value"])
-		}
-		return d.builtins.NewString(v), nil
-
-	case "bool":
-		v, ok := m["value"].(bool)
-		if !ok {
-			return nil, fmt.Errorf("deserialize bool: value is %T, want bool", m["value"])
-		}
-		return NewBool(v), nil
-
-	case "nil":
+	case imageInteger:
+		return d.builtins.NewInteger(value.Value), nil
+	case imageFloat:
+		return d.builtins.NewFloat(value.Value), nil
+	case imageString:
+		return d.builtins.NewString(value.Value), nil
+	case imageBool:
+		return NewBool(value.Value), nil
+	case imageNil:
 		return NtNilValue, nil
-
-	case "symbol":
-		name, ok := m["name"].(string)
-		if !ok {
-			return nil, fmt.Errorf("deserialize symbol: name is %T, want string", m["name"])
-		}
-		return NewSymbol(name), nil
-
-	case "array":
-		return d.deserializeArray(m)
-
-	case "dict":
-		return d.deserializeDict(m)
-
-	case "range":
-		start, err := toInt64(m["start"])
-		if err != nil {
-			return nil, fmt.Errorf("deserialize range start: %w", err)
-		}
-		end, err := toInt64(m["end"])
-		if err != nil {
-			return nil, fmt.Errorf("deserialize range end: %w", err)
-		}
-		return d.builtins.NewRange(start, end), nil
-
-	case "class":
-		return d.deserializeClass(m)
-
-	case "trait":
-		return d.deserializeTrait(m)
-
-	case "module":
-		return d.deserializeModule(m)
-
-	case "instance":
-		return d.deserializeInstance(m)
-
-	case "block":
-		return d.deserializeBlock(m)
-
-	case "builtin":
-		return d.deserializeBuiltin(m)
-
-	case "future":
-		return d.deserializeFuture(m)
-
-	case "actorInstance":
-		return d.deserializeActorInstance(m)
-
-	case "filestream":
-		return d.deserializeFileStream(m)
-
+	case imageSymbol:
+		return NewSymbol(value.Name), nil
+	case imageArray:
+		return d.deserializeArray(value)
+	case imageDict:
+		return d.deserializeDict(value)
+	case imageRange:
+		return d.builtins.NewRange(value.Start, value.End), nil
+	case imageClass:
+		return d.deserializeClass(value)
+	case imageTrait:
+		return d.deserializeTrait(value)
+	case imageModule:
+		return d.deserializeModule(value)
+	case imageInstance:
+		return d.deserializeInstance(value)
+	case imageBlock:
+		return d.deserializeBlock(value)
+	case imageBuiltin:
+		return d.deserializeBuiltin(value)
+	case imageFuture:
+		return d.deserializeFuture(value)
+	case imageActor:
+		return d.deserializeActorInstance(value)
+	case imageFileStream:
+		return d.deserializeFileStream(value)
 	default:
-		return nil, fmt.Errorf("deserialize: unknown type %q", typeStr)
+		return nil, fmt.Errorf("deserialize: unknown value %T", data)
 	}
 }
 
-func (d *Deserializer) deserializeArray(m map[string]interface{}) (Object, error) {
-	id, err := toInt(m["id"])
-	if err != nil {
-		return nil, fmt.Errorf("deserialize array id: %w", err)
-	}
-
-	elemRaw, ok := m["elements"].([]interface{})
-	if !ok {
-		return nil, fmt.Errorf("deserialize array: elements is %T, want []interface{}", m["elements"])
-	}
-
+func (d *Deserializer) deserializeArray(value imageArray) (Object, error) {
 	// Register early with empty elements to handle circular references.
-	arr := d.builtins.NewArray(make([]Object, len(elemRaw)))
-	d.refs[id] = arr
+	arr := d.builtins.NewArray(make([]Object, len(value.Elements)))
+	d.refs[value.ID] = arr
 
-	for i, raw := range elemRaw {
+	for i, raw := range value.Elements {
 		obj, err := d.DeserializeObject(raw)
 		if err != nil {
 			return nil, fmt.Errorf("deserialize array element %d: %w", i, err)
@@ -185,31 +111,17 @@ func (d *Deserializer) deserializeArray(m map[string]interface{}) (Object, error
 	return arr, nil
 }
 
-func (d *Deserializer) deserializeDict(m map[string]interface{}) (Object, error) {
-	id, err := toInt(m["id"])
-	if err != nil {
-		return nil, fmt.Errorf("deserialize dict id: %w", err)
-	}
-
-	entriesRaw, ok := m["entries"].([]interface{})
-	if !ok {
-		return nil, fmt.Errorf("deserialize dict: entries is %T, want []interface{}", m["entries"])
-	}
-
+func (d *Deserializer) deserializeDict(value imageDict) (Object, error) {
 	// Register early with empty entries to handle circular references.
-	dict := d.builtins.NewDict(make([]NtDictEntry, len(entriesRaw)))
-	d.refs[id] = dict
+	dict := d.builtins.NewDict(make([]NtDictEntry, len(value.Entries)))
+	d.refs[value.ID] = dict
 
-	for i, raw := range entriesRaw {
-		entryMap, ok := raw.(map[string]interface{})
-		if !ok {
-			return nil, fmt.Errorf("deserialize dict entry %d: expected map, got %T", i, raw)
-		}
-		key, err := d.DeserializeObject(entryMap["key"])
+	for i, raw := range value.Entries {
+		key, err := d.DeserializeObject(raw.Key)
 		if err != nil {
 			return nil, fmt.Errorf("deserialize dict entry %d key: %w", i, err)
 		}
-		val, err := d.DeserializeObject(entryMap["value"])
+		val, err := d.DeserializeObject(raw.Value)
 		if err != nil {
 			return nil, fmt.Errorf("deserialize dict entry %d value: %w", i, err)
 		}
@@ -218,22 +130,12 @@ func (d *Deserializer) deserializeDict(m map[string]interface{}) (Object, error)
 	return dict, nil
 }
 
-func (d *Deserializer) deserializeClass(m map[string]interface{}) (Object, error) {
-	id, err := toInt(m["id"])
-	if err != nil {
-		return nil, fmt.Errorf("deserialize class id: %w", err)
-	}
-
-	name, ok := m["name"].(string)
-	if !ok {
-		return nil, fmt.Errorf("deserialize class: name is %T, want string", m["name"])
-	}
-
+func (d *Deserializer) deserializeClass(value imageClass) (Object, error) {
 	// Resolve superclass by name from globals if present.
 	var super *NtClass
-	if superName, ok := m["superclass"].(string); ok && superName != "" {
+	if value.Superclass != nil && *value.Superclass != "" {
 		if d.globals != nil {
-			superObj, err := d.globals.Get(superName)
+			superObj, err := d.globals.Get(*value.Superclass)
 			if err == nil {
 				if sc, ok := superObj.(*NtClass); ok {
 					super = sc
@@ -248,15 +150,15 @@ func (d *Deserializer) deserializeClass(m map[string]interface{}) (Object, error
 	if super != nil {
 		superMeta = super.MetaClass
 	}
-	meta := NewClass(name+" metaclass", superMeta, nil)
-	if classMethodsRaw, ok := m["classMethods"].(map[string]interface{}); ok && len(classMethodsRaw) > 0 {
-		if err := d.rebuildMethodTable(meta.Methods, classMethodsRaw); err != nil {
-			return nil, fmt.Errorf("deserialize class %s classMethods: %w", name, err)
+	meta := NewClass(value.Name+" metaclass", superMeta, nil)
+	if len(value.ClassMethods) > 0 {
+		if err := d.rebuildMethodTable(meta.Methods, value.ClassMethods); err != nil {
+			return nil, fmt.Errorf("deserialize class %s classMethods: %w", value.Name, err)
 		}
 	}
 
-	cls := NewClass(name, super, meta)
-	d.refs[id] = cls
+	cls := NewClass(value.Name, super, meta)
+	d.refs[value.ID] = cls
 
 	// Ensure the metaclass always has a working alloc method. The original
 	// alloc is a pure Go closure with no Source, so it deserializes as a
@@ -270,35 +172,21 @@ func (d *Deserializer) deserializeClass(m map[string]interface{}) (Object, error
 	})
 
 	// Traits.
-	if traitsRaw, ok := m["traits"].([]interface{}); ok {
-		traits := make([]string, len(traitsRaw))
-		for i, t := range traitsRaw {
-			s, ok := t.(string)
-			if !ok {
-				return nil, fmt.Errorf("deserialize class %s trait %d: expected string, got %T", name, i, t)
-			}
-			traits[i] = s
-		}
-		cls.Traits = traits
-	}
+	cls.Traits = append([]string(nil), value.Traits...)
 
 	// Instance methods.
-	if methodsRaw, ok := m["methods"].(map[string]interface{}); ok {
-		if err := d.rebuildMethodTable(cls.Methods, methodsRaw); err != nil {
-			return nil, fmt.Errorf("deserialize class %s methods: %w", name, err)
+	if len(value.Methods) > 0 {
+		if err := d.rebuildMethodTable(cls.Methods, value.Methods); err != nil {
+			return nil, fmt.Errorf("deserialize class %s methods: %w", value.Name, err)
 		}
 	}
 
 	return cls, nil
 }
 
-func (d *Deserializer) rebuildMethodTable(target map[string]*NtMethod, raw map[string]interface{}) error {
-	for selector, mRaw := range raw {
-		mMap, ok := mRaw.(map[string]interface{})
-		if !ok {
-			return fmt.Errorf("method %q: expected map, got %T", selector, mRaw)
-		}
-		source, _ := mMap["source"].(string)
+func (d *Deserializer) rebuildMethodTable(target map[string]*NtMethod, raw map[string]imageMethod) error {
+	for selector, methodValue := range raw {
+		source := methodValue.Source
 		if d.methodRebuilder != nil && source != "" {
 			method, err := d.methodRebuilder(source, d.globals)
 			if err != nil {
@@ -313,88 +201,46 @@ func (d *Deserializer) rebuildMethodTable(target map[string]*NtMethod, raw map[s
 	return nil
 }
 
-func (d *Deserializer) deserializeTrait(m map[string]interface{}) (Object, error) {
-	id, err := toInt(m["id"])
-	if err != nil {
-		return nil, fmt.Errorf("deserialize trait id: %w", err)
-	}
-
-	name, ok := m["name"].(string)
-	if !ok {
-		return nil, fmt.Errorf("deserialize trait: name is %T, want string", m["name"])
-	}
-
+func (d *Deserializer) deserializeTrait(value imageTrait) (Object, error) {
 	trait := &NtTrait{
-		Name:            name,
+		Name:            value.Name,
 		ProvidedMethods: make(map[string]*NtMethod),
 	}
-	d.refs[id] = trait
+	d.refs[value.ID] = trait
 
 	// Required methods.
-	if reqRaw, ok := m["requiredMethods"].([]interface{}); ok {
-		required := make([]string, len(reqRaw))
-		for i, r := range reqRaw {
-			s, ok := r.(string)
-			if !ok {
-				return nil, fmt.Errorf("deserialize trait %s requiredMethod %d: expected string, got %T", name, i, r)
-			}
-			required[i] = s
-		}
-		trait.RequiredMethods = required
-	}
+	trait.RequiredMethods = append([]string(nil), value.RequiredMethods...)
 
 	// Provided methods.
-	if providedRaw, ok := m["providedMethods"].(map[string]interface{}); ok {
-		if err := d.rebuildMethodTable(trait.ProvidedMethods, providedRaw); err != nil {
-			return nil, fmt.Errorf("deserialize trait %s providedMethods: %w", name, err)
+	if len(value.ProvidedMethods) > 0 {
+		if err := d.rebuildMethodTable(trait.ProvidedMethods, value.ProvidedMethods); err != nil {
+			return nil, fmt.Errorf("deserialize trait %s providedMethods: %w", value.Name, err)
 		}
 	}
 
 	return trait, nil
 }
 
-func (d *Deserializer) deserializeModule(m map[string]interface{}) (Object, error) {
-	id, err := toInt(m["id"])
-	if err != nil {
-		return nil, fmt.Errorf("deserialize module id: %w", err)
-	}
+func (d *Deserializer) deserializeModule(value imageModule) (Object, error) {
+	mod := NewModule(value.Name)
+	d.refs[value.ID] = mod
 
-	name, ok := m["name"].(string)
-	if !ok {
-		return nil, fmt.Errorf("deserialize module: name is %T, want string", m["name"])
-	}
-
-	mod := NewModule(name)
-	d.refs[id] = mod
-
-	if membersRaw, ok := m["members"].(map[string]interface{}); ok {
-		for k, v := range membersRaw {
-			obj, err := d.DeserializeObject(v)
-			if err != nil {
-				return nil, fmt.Errorf("deserialize module %s member %q: %w", name, k, err)
-			}
-			mod.Define(k, obj)
+	for k, member := range value.Members {
+		obj, err := d.DeserializeObject(member)
+		if err != nil {
+			return nil, fmt.Errorf("deserialize module %s member %q: %w", value.Name, k, err)
 		}
+		mod.Define(k, obj)
 	}
 
 	return mod, nil
 }
 
-func (d *Deserializer) deserializeInstance(m map[string]interface{}) (Object, error) {
-	id, err := toInt(m["id"])
-	if err != nil {
-		return nil, fmt.Errorf("deserialize instance id: %w", err)
-	}
-
-	className, ok := m["class"].(string)
-	if !ok {
-		return nil, fmt.Errorf("deserialize instance: class is %T, want string", m["class"])
-	}
-
+func (d *Deserializer) deserializeInstance(value imageInstance) (Object, error) {
 	// Look up the class from globals.
 	var cls *NtClass
 	if d.globals != nil {
-		clsObj, err := d.globals.Get(className)
+		clsObj, err := d.globals.Get(value.Class)
 		if err == nil {
 			if c, ok := clsObj.(*NtClass); ok {
 				cls = c
@@ -403,50 +249,39 @@ func (d *Deserializer) deserializeInstance(m map[string]interface{}) (Object, er
 	}
 	if cls == nil {
 		// Fall back to a minimal stub class so the instance is still usable.
-		cls = NewClass(className, nil, nil)
+		cls = NewClass(value.Class, nil, nil)
 	}
 
 	inst := NewInstance(cls)
-	d.refs[id] = inst
+	d.refs[value.ID] = inst
 
-	if fieldsRaw, ok := m["fields"].(map[string]interface{}); ok {
-		for k, v := range fieldsRaw {
-			obj, err := d.DeserializeObject(v)
-			if err != nil {
-				return nil, fmt.Errorf("deserialize instance %s field %q: %w", className, k, err)
-			}
-			inst.Fields[k] = obj
+	for k, field := range value.Fields {
+		obj, err := d.DeserializeObject(field)
+		if err != nil {
+			return nil, fmt.Errorf("deserialize instance %s field %q: %w", value.Class, k, err)
 		}
+		inst.Fields[k] = obj
 	}
 
 	return inst, nil
 }
 
-func (d *Deserializer) deserializeBlock(m map[string]interface{}) (Object, error) {
-	id, err := toInt(m["id"])
-	if err != nil {
-		return nil, fmt.Errorf("deserialize block id: %w", err)
-	}
-
-	source, _ := m["source"].(string)
-
+func (d *Deserializer) deserializeBlock(value imageBlock) (Object, error) {
 	captures := make(map[string]Object)
-	if capturesRaw, ok := m["captures"].(map[string]interface{}); ok {
-		for k, v := range capturesRaw {
-			obj, err := d.DeserializeObject(v)
-			if err != nil {
-				return nil, fmt.Errorf("deserialize block capture %q: %w", k, err)
-			}
-			captures[k] = obj
+	for k, capture := range value.Captures {
+		obj, err := d.DeserializeObject(capture)
+		if err != nil {
+			return nil, fmt.Errorf("deserialize block capture %q: %w", k, err)
 		}
+		captures[k] = obj
 	}
 
-	if d.blockRebuilder != nil && source != "" {
-		blk, err := d.blockRebuilder(source, captures)
+	if d.blockRebuilder != nil && value.Source != "" {
+		blk, err := d.blockRebuilder(value.Source, captures)
 		if err != nil {
 			return nil, fmt.Errorf("deserialize block rebuild: %w", err)
 		}
-		d.refs[id] = blk
+		d.refs[value.ID] = blk
 		return blk, nil
 	}
 
@@ -457,54 +292,44 @@ func (d *Deserializer) deserializeBlock(m map[string]interface{}) (Object, error
 		closureEnv.Define(k, v, true)
 	}
 	blk := &NtBlock{
-		Source:  source,
+		Source:  value.Source,
 		Closure: closureEnv,
 	}
-	d.refs[id] = blk
+	d.refs[value.ID] = blk
 	return blk, nil
 }
 
-func (d *Deserializer) deserializeBuiltin(m map[string]interface{}) (Object, error) {
-	name, ok := m["name"].(string)
-	if !ok {
-		return nil, fmt.Errorf("deserialize builtin: name is %T, want string", m["name"])
-	}
-
+func (d *Deserializer) deserializeBuiltin(value imageBuiltin) (Object, error) {
 	// Try to find the builtin by name in globals.
 	if d.globals != nil {
-		obj, err := d.globals.Get(name)
+		obj, err := d.globals.Get(value.Name)
 		if err == nil {
 			return obj, nil
 		}
 	}
 
 	// Return a stub that records the name but has no implementation.
-	return NewBuiltinFunc(name, func(args []Object) (Object, error) {
-		return nil, fmt.Errorf("builtin %q was not restored (missing from globals)", name)
+	return NewBuiltinFunc(value.Name, func(args []Object) (Object, error) {
+		return nil, fmt.Errorf("builtin %q was not restored (missing from globals)", value.Name)
 	}), nil
 }
 
-func (d *Deserializer) deserializeFuture(m map[string]interface{}) (Object, error) {
-	id, err := toInt(m["id"])
-	if err != nil {
-		return nil, fmt.Errorf("deserialize future id: %w", err)
-	}
-
+func (d *Deserializer) deserializeFuture(value imageFuture) (Object, error) {
 	f := NewFuture()
-	d.refs[id] = f
+	d.refs[value.ID] = f
 
-	resolved, _ := m["resolved"].(bool)
-	if resolved {
+	if value.Resolved {
 		var val Object
-		if m["value"] != nil {
-			val, err = d.DeserializeObject(m["value"])
+		var err error
+		if value.Value != nil {
+			val, err = d.DeserializeObject(value.Value)
 			if err != nil {
 				return nil, fmt.Errorf("deserialize future value: %w", err)
 			}
 		}
 		var futureErr error
-		if errStr, ok := m["error"].(string); ok && errStr != "" {
-			futureErr = fmt.Errorf("%s", errStr)
+		if value.Error != nil && *value.Error != "" {
+			futureErr = fmt.Errorf("%s", *value.Error)
 		}
 		f.Resolve(val, futureErr)
 		// Force the future to read the result so IsResolved returns true.
@@ -514,64 +339,48 @@ func (d *Deserializer) deserializeFuture(m map[string]interface{}) (Object, erro
 	return f, nil
 }
 
-func (d *Deserializer) deserializeActorInstance(m map[string]interface{}) (Object, error) {
-	id, err := toInt(m["id"])
-	if err != nil {
-		return nil, fmt.Errorf("deserialize actorInstance id: %w", err)
-	}
-
-	name, ok := m["name"].(string)
-	if !ok {
-		return nil, fmt.Errorf("deserialize actorInstance: name is %T, want string", m["name"])
-	}
-
+func (d *Deserializer) deserializeActorInstance(value imageActor) (Object, error) {
 	// Create a dead actor ref (no methods, no loop). The interpreter must
 	// re-wire it if actual dispatch is needed.
 	ref := &NtActorRef{
-		name:    name,
+		name:    value.Name,
 		mailbox: make(chan ActorMessage, 256),
 		methods: make(map[string]func(self Object, args []Object) (Object, error)),
 		deadCh:  make(chan struct{}),
 	}
 	atomic.StoreInt32(&ref.dead, 1)
 	close(ref.deadCh)
-	d.refs[id] = ref
+	d.refs[value.ID] = ref
 
 	actorEnv := NewEnv(nil)
-	if stateRaw, ok := m["state"].(map[string]interface{}); ok {
-		for k, v := range stateRaw {
-			obj, err := d.DeserializeObject(v)
-			if err != nil {
-				return nil, fmt.Errorf("deserialize actorInstance %s state %q: %w", name, k, err)
-			}
-			actorEnv.Define(k, obj, true)
+	for k, state := range value.State {
+		obj, err := d.DeserializeObject(state)
+		if err != nil {
+			return nil, fmt.Errorf("deserialize actorInstance %s state %q: %w", value.Name, k, err)
 		}
+		actorEnv.Define(k, obj, true)
 	}
 	ref.Env = actorEnv
 
 	return ref, nil
 }
 
-func (d *Deserializer) deserializeFileStream(m map[string]interface{}) (Object, error) {
-	path, _ := m["path"].(string)
-	mode, _ := m["mode"].(string)
-	offset, _ := toInt64OrZero(m["offset"])
-
-	if path == "" {
+func (d *Deserializer) deserializeFileStream(value imageFileStream) (Object, error) {
+	if value.Path == "" {
 		fmt.Fprintf(os.Stderr, "warning: cannot restore filestream with empty path\n")
 		return NtNilValue, nil
 	}
 
-	switch mode {
+	switch value.Mode {
 	case "read":
-		f, err := os.Open(path)
+		f, err := os.Open(value.Path)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "warning: cannot reopen filestream %q for reading: %v\n", path, err)
+			fmt.Fprintf(os.Stderr, "warning: cannot reopen filestream %q for reading: %v\n", value.Path, err)
 			return NtNilValue, nil
 		}
-		if offset > 0 {
-			if _, err := f.Seek(offset, io.SeekStart); err != nil {
-				fmt.Fprintf(os.Stderr, "warning: cannot seek filestream %q to offset %d: %v\n", path, offset, err)
+		if value.Offset > 0 {
+			if _, err := f.Seek(value.Offset, io.SeekStart); err != nil {
+				fmt.Fprintf(os.Stderr, "warning: cannot seek filestream %q to offset %d: %v\n", value.Path, value.Offset, err)
 			}
 		}
 		return &NtFileStream{
@@ -580,9 +389,9 @@ func (d *Deserializer) deserializeFileStream(m map[string]interface{}) (Object, 
 		}, nil
 
 	case "write":
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0644)
+		f, err := os.OpenFile(value.Path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0644)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "warning: cannot reopen filestream %q for writing: %v\n", path, err)
+			fmt.Fprintf(os.Stderr, "warning: cannot reopen filestream %q for writing: %v\n", value.Path, err)
 			return NtNilValue, nil
 		}
 		return &NtFileStream{
@@ -591,7 +400,7 @@ func (d *Deserializer) deserializeFileStream(m map[string]interface{}) (Object, 
 		}, nil
 
 	default:
-		fmt.Fprintf(os.Stderr, "warning: unknown filestream mode %q for %q\n", mode, path)
+		fmt.Fprintf(os.Stderr, "warning: unknown filestream mode %q for %q\n", value.Mode, value.Path)
 		return NtNilValue, nil
 	}
 }
@@ -600,115 +409,58 @@ func (d *Deserializer) deserializeFileStream(m map[string]interface{}) (Object, 
 // env with the restored bindings. It processes classes and traits first
 // (pass 1) so they are available when instances reference them (pass 2).
 func DeserializeGlobals(jsonData []byte, env *Env, mr MethodRebuilder, br BlockRebuilder) error {
-	var doc map[string]interface{}
+	var doc rawImageDocument
 	if err := json.Unmarshal(jsonData, &doc); err != nil {
 		return fmt.Errorf("deserialize globals: JSON parse error: %w", err)
 	}
-
-	version, ok := doc["version"].(float64)
-	if !ok {
-		return fmt.Errorf("deserialize globals: missing or non-numeric 'version'")
-	}
-	if int(version) != 1 {
-		return fmt.Errorf("deserialize globals: unsupported version %v", version)
-	}
-
-	globalsRaw, ok := doc["globals"].([]interface{})
-	if !ok {
-		return fmt.Errorf("deserialize globals: 'globals' is %T, want []interface{}", doc["globals"])
+	if doc.Version != 1 {
+		return fmt.Errorf("deserialize globals: unsupported version %v", doc.Version)
 	}
 
 	d := NewDeserializer(mr, br, env)
 
-	// Pass 1: classes and traits.
-	classTraitTypes := map[string]bool{"class": true, "trait": true}
-	for _, g := range globalsRaw {
-		entry, ok := g.(map[string]interface{})
-		if !ok {
-			return fmt.Errorf("deserialize globals: entry is %T, want map", g)
-		}
-		valRaw := entry["value"]
-		valMap, ok := valRaw.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		typeStr, _ := valMap["type"].(string)
-		if !classTraitTypes[typeStr] {
-			continue
-		}
+	type decodedBinding struct {
+		name    string
+		mutable bool
+		value   imageValue
+	}
 
-		name, _ := entry["name"].(string)
-		mutable, _ := entry["mutable"].(bool)
-
-		obj, err := d.DeserializeObject(valRaw)
+	bindings := make([]decodedBinding, 0, len(doc.Globals))
+	for _, entry := range doc.Globals {
+		value, err := decodeImageValueJSON(entry.Value)
 		if err != nil {
-			return fmt.Errorf("deserialize globals pass 1 %q: %w", name, err)
+			return fmt.Errorf("deserialize globals %q: %w", entry.Name, err)
 		}
-		env.Define(name, obj, mutable)
+		bindings = append(bindings, decodedBinding{name: entry.Name, mutable: entry.Mutable, value: value})
+	}
+
+	// Pass 1: classes and traits.
+	for _, binding := range bindings {
+		switch binding.value.(type) {
+		case imageClass, imageTrait:
+		default:
+			continue
+		}
+
+		obj, err := d.DeserializeObject(binding.value)
+		if err != nil {
+			return fmt.Errorf("deserialize globals pass 1 %q: %w", binding.name, err)
+		}
+		env.Define(binding.name, obj, binding.mutable)
 	}
 
 	// Pass 2: everything else.
-	for _, g := range globalsRaw {
-		entry, ok := g.(map[string]interface{})
-		if !ok {
-			return fmt.Errorf("deserialize globals: entry is %T, want map", g)
-		}
-		valRaw := entry["value"]
-		valMap, ok := valRaw.(map[string]interface{})
-		if !ok {
+	for _, binding := range bindings {
+		switch binding.value.(type) {
+		case imageClass, imageTrait:
 			continue
 		}
-		typeStr, _ := valMap["type"].(string)
-		if classTraitTypes[typeStr] {
-			continue
-		}
-
-		name, _ := entry["name"].(string)
-		mutable, _ := entry["mutable"].(bool)
-
-		obj, err := d.DeserializeObject(valRaw)
+		obj, err := d.DeserializeObject(binding.value)
 		if err != nil {
-			return fmt.Errorf("deserialize globals pass 2 %q: %w", name, err)
+			return fmt.Errorf("deserialize globals pass 2 %q: %w", binding.name, err)
 		}
-		env.Define(name, obj, mutable)
+		env.Define(binding.name, obj, binding.mutable)
 	}
 
 	return nil
-}
-
-// toInt converts a JSON number (float64) or int to a plain int.
-func toInt(v interface{}) (int, error) {
-	switch n := v.(type) {
-	case float64:
-		return int(n), nil
-	case int:
-		return n, nil
-	case int64:
-		return int(n), nil
-	default:
-		return 0, fmt.Errorf("expected number, got %T", v)
-	}
-}
-
-// toInt64 converts a JSON number (float64) or int to int64.
-func toInt64(v interface{}) (int64, error) {
-	switch n := v.(type) {
-	case float64:
-		return int64(n), nil
-	case int:
-		return int64(n), nil
-	case int64:
-		return n, nil
-	default:
-		return 0, fmt.Errorf("expected number, got %T", v)
-	}
-}
-
-// toInt64OrZero converts a number to int64, returning 0 on failure.
-func toInt64OrZero(v interface{}) (int64, bool) {
-	n, err := toInt64(v)
-	if err != nil {
-		return 0, false
-	}
-	return n, true
 }

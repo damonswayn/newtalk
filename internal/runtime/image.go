@@ -34,31 +34,31 @@ func (s *Serializer) assignID(ptr interface{}) (int, bool) {
 	return id, false
 }
 
-// Serialize converts a single Object into a map[string]interface{} that can be
-// marshalled to JSON. Circular references are represented as {"ref": N}.
-func (s *Serializer) Serialize(obj Object) interface{} {
+// Serialize converts a single Object into a typed image value that can be
+// marshalled to JSON. Circular references are represented as imageRef values.
+func (s *Serializer) Serialize(obj Object) imageValue {
 	if obj == nil {
-		return map[string]interface{}{"type": "nil"}
+		return imageNil{Type: "nil"}
 	}
 
 	switch v := obj.(type) {
 	case *NtInteger:
-		return map[string]interface{}{"type": "integer", "value": v.Value}
+		return imageInteger{Type: "integer", Value: v.Value}
 
 	case *NtFloat:
-		return map[string]interface{}{"type": "float", "value": v.Value}
+		return imageFloat{Type: "float", Value: v.Value}
 
 	case *NtString:
-		return map[string]interface{}{"type": "string", "value": v.Value}
+		return imageString{Type: "string", Value: v.Value}
 
 	case *NtBool:
-		return map[string]interface{}{"type": "bool", "value": v.Value}
+		return imageBool{Type: "bool", Value: v.Value}
 
 	case *NtNil:
-		return map[string]interface{}{"type": "nil"}
+		return imageNil{Type: "nil"}
 
 	case *NtSymbol:
-		return map[string]interface{}{"type": "symbol", "name": v.Name}
+		return imageSymbol{Type: "symbol", Name: v.Name}
 
 	case *NtArray:
 		return s.serializeArray(v)
@@ -67,7 +67,7 @@ func (s *Serializer) Serialize(obj Object) interface{} {
 		return s.serializeDict(v)
 
 	case *NtRange:
-		return map[string]interface{}{"type": "range", "start": v.Start, "end": v.End}
+		return imageRange{Type: "range", Start: v.Start, End: v.End}
 
 	case *NtClass:
 		return s.serializeClass(v)
@@ -85,7 +85,7 @@ func (s *Serializer) Serialize(obj Object) interface{} {
 		return s.serializeBlock(v)
 
 	case *NtBuiltinFunc:
-		return map[string]interface{}{"type": "builtin", "name": v.Name}
+		return imageBuiltin{Type: "builtin", Name: v.Name}
 
 	case *NtFuture:
 		return s.serializeFuture(v)
@@ -97,83 +97,69 @@ func (s *Serializer) Serialize(obj Object) interface{} {
 		return s.serializeFileStream(v)
 
 	default:
-		return map[string]interface{}{"type": "unknown", "string": obj.String()}
+		return imageUnknown{Type: "unknown", String: obj.String()}
 	}
 }
 
-func (s *Serializer) serializeArray(a *NtArray) interface{} {
+func (s *Serializer) serializeArray(a *NtArray) imageValue {
 	id, seen := s.assignID(a)
 	if seen {
-		return map[string]interface{}{"ref": id}
+		return imageRef{Ref: id}
 	}
-	elements := make([]interface{}, len(a.Elements))
+	elements := make([]imageValue, len(a.Elements))
 	for i, el := range a.Elements {
 		elements[i] = s.Serialize(el)
 	}
-	return map[string]interface{}{
-		"type":     "array",
-		"id":       id,
-		"elements": elements,
-	}
+	return imageArray{Type: "array", ID: id, Elements: elements}
 }
 
-func (s *Serializer) serializeDict(d *NtDict) interface{} {
+func (s *Serializer) serializeDict(d *NtDict) imageValue {
 	id, seen := s.assignID(d)
 	if seen {
-		return map[string]interface{}{"ref": id}
+		return imageRef{Ref: id}
 	}
-	entries := make([]interface{}, len(d.Entries))
+	entries := make([]imageDictEntry, len(d.Entries))
 	for i, entry := range d.Entries {
-		entries[i] = map[string]interface{}{
-			"key":   s.Serialize(entry.Key),
-			"value": s.Serialize(entry.Value),
-		}
+		entries[i] = imageDictEntry{Key: s.Serialize(entry.Key), Value: s.Serialize(entry.Value)}
 	}
-	return map[string]interface{}{
-		"type":    "dict",
-		"id":      id,
-		"entries": entries,
-	}
+	return imageDict{Type: "dict", ID: id, Entries: entries}
 }
 
-func (s *Serializer) serializeClass(c *NtClass) interface{} {
+func (s *Serializer) serializeClass(c *NtClass) imageValue {
 	id, seen := s.assignID(c)
 	if seen {
-		return map[string]interface{}{"ref": id}
+		return imageRef{Ref: id}
 	}
 
-	var superName interface{}
+	var superName *string
 	if c.Superclass != nil {
-		superName = c.Superclass.Name
+		superName = &c.Superclass.Name
 	}
 
 	methods := s.serializeMethodTable(c.Methods)
 
-	var classMethods map[string]interface{}
+	var classMethods map[string]imageMethod
 	if c.MetaClass != nil {
 		classMethods = s.serializeMethodTable(c.MetaClass.Methods)
 	} else {
-		classMethods = map[string]interface{}{}
+		classMethods = map[string]imageMethod{}
 	}
 
-	traits := make([]interface{}, len(c.Traits))
-	for i, t := range c.Traits {
-		traits[i] = t
-	}
+	traits := append([]string(nil), c.Traits...)
 
-	return map[string]interface{}{
-		"type":         "class",
-		"id":           id,
-		"name":         c.Name,
-		"superclass":   superName,
-		"traits":       traits,
-		"methods":      methods,
-		"classMethods": classMethods,
+	return imageClass{
+		Type:         "class",
+		ID:           id,
+		Name:         c.Name,
+		Superclass:   superName,
+		Traits:       traits,
+		Methods:      methods,
+		ClassMethods: classMethods,
 	}
 }
 
-func (s *Serializer) serializeMethodTable(methods map[string]*NtMethod) map[string]interface{} {
-	result := make(map[string]interface{}, len(methods))
+func (s *Serializer) serializeMethodTable(methods map[string]*NtMethod) map[string]imageMethod {
+	result := make(map[string]imageMethod, len(methods))
 	// Sort keys for deterministic output.
 	keys := make([]string, 0, len(methods))
 	for k := range methods {
@@ -182,40 +168,35 @@ func (s *Serializer) serializeMethodTable(methods map[string]*NtMethod) map[stri
 	sort.Strings(keys)
 	for _, k := range keys {
 		m := methods[k]
-		result[k] = map[string]interface{}{"source": m.Source}
+		result[k] = imageMethod{Source: m.Source}
 	}
 	return result
 }
 
-func (s *Serializer) serializeTrait(t *NtTrait) interface{} {
+func (s *Serializer) serializeTrait(t *NtTrait) imageValue {
 	id, seen := s.assignID(t)
 	if seen {
-		return map[string]interface{}{"ref": id}
-	}
-
-	required := make([]interface{}, len(t.RequiredMethods))
-	for i, r := range t.RequiredMethods {
-		required[i] = r
+		return imageRef{Ref: id}
 	}
 
 	provided := s.serializeMethodTable(t.ProvidedMethods)
 
-	return map[string]interface{}{
-		"type":            "trait",
-		"id":              id,
-		"name":            t.Name,
-		"requiredMethods": required,
-		"providedMethods": provided,
+	return imageTrait{
+		Type:            "trait",
+		ID:              id,
+		Name:            t.Name,
+		RequiredMethods: append([]string(nil), t.RequiredMethods...),
+		ProvidedMethods: provided,
 	}
 }
 
-func (s *Serializer) serializeModule(m *NtModule) interface{} {
+func (s *Serializer) serializeModule(m *NtModule) imageValue {
 	id, seen := s.assignID(m)
 	if seen {
-		return map[string]interface{}{"ref": id}
+		return imageRef{Ref: id}
 	}
 
-	members := make(map[string]interface{}, len(m.Members))
+	members := make(map[string]imageValue, len(m.Members))
 	// Sort keys for deterministic output.
 	keys := make([]string, 0, len(m.Members))
 	for k := range m.Members {
@@ -226,21 +207,16 @@ func (s *Serializer) serializeModule(m *NtModule) interface{} {
 		members[k] = s.Serialize(m.Members[k])
 	}
 
-	return map[string]interface{}{
-		"type":    "module",
-		"id":      id,
-		"name":    m.Name,
-		"members": members,
-	}
+	return imageModule{Type: "module", ID: id, Name: m.Name, Members: members}
 }
 
-func (s *Serializer) serializeInstance(inst *NtInstance) interface{} {
+func (s *Serializer) serializeInstance(inst *NtInstance) imageValue {
 	id, seen := s.assignID(inst)
 	if seen {
-		return map[string]interface{}{"ref": id}
+		return imageRef{Ref: id}
 	}
 
-	fields := make(map[string]interface{}, len(inst.Fields))
+	fields := make(map[string]imageValue, len(inst.Fields))
 	// Sort keys for deterministic output.
 	keys := make([]string, 0, len(inst.Fields))
 	for k := range inst.Fields {
@@ -251,21 +227,16 @@ func (s *Serializer) serializeInstance(inst *NtInstance) interface{} {
 		fields[k] = s.Serialize(inst.Fields[k])
 	}
 
-	return map[string]interface{}{
-		"type":   "instance",
-		"id":     id,
-		"class":  inst.Cls.Name,
-		"fields": fields,
-	}
+	return imageInstance{Type: "instance", ID: id, Class: inst.Cls.Name, Fields: fields}
 }
 
-func (s *Serializer) serializeBlock(b *NtBlock) interface{} {
+func (s *Serializer) serializeBlock(b *NtBlock) imageValue {
 	id, seen := s.assignID(b)
 	if seen {
-		return map[string]interface{}{"ref": id}
+		return imageRef{Ref: id}
 	}
 
-	captures := map[string]interface{}{}
+	captures := map[string]imageValue{}
 	if b.Closure != nil {
 		bindings := b.Closure.ExportBindings()
 		// Sort by name for deterministic output.
@@ -277,49 +248,39 @@ func (s *Serializer) serializeBlock(b *NtBlock) interface{} {
 		}
 	}
 
-	return map[string]interface{}{
-		"type":     "block",
-		"id":       id,
-		"source":   b.Source,
-		"captures": captures,
-	}
+	return imageBlock{Type: "block", ID: id, Source: b.Source, Captures: captures}
 }
 
-func (s *Serializer) serializeFuture(f *NtFuture) interface{} {
+func (s *Serializer) serializeFuture(f *NtFuture) imageValue {
 	id, seen := s.assignID(f)
 	if seen {
-		return map[string]interface{}{"ref": id}
+		return imageRef{Ref: id}
 	}
 
 	resolved := f.IsResolved()
-	result := map[string]interface{}{
-		"type":     "future",
-		"id":       id,
-		"resolved": resolved,
-		"value":    nil,
-		"error":    nil,
-	}
+	result := imageFuture{Type: "future", ID: id, Resolved: resolved}
 
 	if resolved {
 		val := f.Value()
 		if val != nil {
-			result["value"] = s.Serialize(val)
+			result.Value = s.Serialize(val)
 		}
 		if f.Err() != nil {
-			result["error"] = f.Err().Error()
+			errStr := f.Err().Error()
+			result.Error = &errStr
 		}
 	}
 
 	return result
 }
 
-func (s *Serializer) serializeActorRef(ref *NtActorRef) interface{} {
+func (s *Serializer) serializeActorRef(ref *NtActorRef) imageValue {
 	id, seen := s.assignID(ref)
 	if seen {
-		return map[string]interface{}{"ref": id}
+		return imageRef{Ref: id}
 	}
 
-	state := map[string]interface{}{}
+	state := map[string]imageValue{}
 	if ref.Env != nil {
 		bindings := ref.Env.ExportBindings()
 		sort.Slice(bindings, func(i, j int) bool {
@@ -330,21 +291,11 @@ func (s *Serializer) serializeActorRef(ref *NtActorRef) interface{} {
 		}
 	}
 
-	return map[string]interface{}{
-		"type":  "actorInstance",
-		"id":    id,
-		"name":  ref.Name(),
-		"state": state,
-	}
+	return imageActor{Type: "actorInstance", ID: id, Name: ref.Name(), State: state}
 }
 
-func (s *Serializer) serializeFileStream(fs *NtFileStream) interface{} {
-	return map[string]interface{}{
-		"type":   "filestream",
-		"path":   fs.Path(),
-		"mode":   fs.Mode(),
-		"offset": fs.Offset(),
-	}
+func (s *Serializer) serializeFileStream(fs *NtFileStream) imageValue {
+	return imageFileStream{Type: "filestream", Path: fs.Path(), Mode: fs.Mode(), Offset: fs.Offset()}
 }
 
 // SerializeGlobals walks the given environment, skips names in builtinNames,
@@ -361,23 +312,16 @@ func SerializeGlobals(env *Env, builtinNames map[string]bool) ([]byte, error) {
 		return bindings[i].Name < bindings[j].Name
 	})
 
-	globals := make([]interface{}, 0, len(bindings))
+	globals := make([]imageBinding, 0, len(bindings))
 	for _, eb := range bindings {
 		if builtinNames[eb.Name] {
 			continue
 		}
-		entry := map[string]interface{}{
-			"name":    eb.Name,
-			"mutable": eb.Mutable,
-			"value":   ser.Serialize(eb.Value),
-		}
+		entry := imageBinding{Name: eb.Name, Mutable: eb.Mutable, Value: ser.Serialize(eb.Value)}
 		globals = append(globals, entry)
 	}
 
-	doc := map[string]interface{}{
-		"version": 1,
-		"globals": globals,
-	}
+	doc := imageDocument{Version: 1, Globals: globals}
 
 	return json.MarshalIndent(doc, "", "  ")
 }
