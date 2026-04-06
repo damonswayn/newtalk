@@ -26,11 +26,11 @@ func (a *NtArray) Send(sel string, args []Object) (Object, error) {
 	switch sel {
 	case "at":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtArray \"at\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtArray", "at", args, 1)
 		}
-		idx, ok := args[0].(*NtInteger)
-		if !ok {
-			return nil, fmt.Errorf("NtArray \"at\" expects *NtInteger index, got %T", args[0])
+		idx, err := expectTypedArg[*NtInteger]("NtArray", "at", args, 0, "*NtInteger index")
+		if err != nil {
+			return nil, err
 		}
 		if idx.Value < 0 || idx.Value >= int64(len(a.Elements)) {
 			return nil, fmt.Errorf("NtArray index %d out of bounds (length %d)", idx.Value, len(a.Elements))
@@ -42,18 +42,18 @@ func (a *NtArray) Send(sel string, args []Object) (Object, error) {
 
 	case "push":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtArray \"push\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtArray", "push", args, 1)
 		}
 		a.Elements = append(a.Elements, args[0])
 		return a, nil
 
 	case "each":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtArray \"each\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtArray", "each", args, 1)
 		}
-		blk, ok := args[0].(*NtBlock)
-		if !ok {
-			return nil, fmt.Errorf("NtArray \"each\" expects *NtBlock argument, got %T", args[0])
+		blk, err := expectTypedArg[*NtBlock]("NtArray", "each", args, 0, "*NtBlock argument")
+		if err != nil {
+			return nil, err
 		}
 		for _, el := range a.Elements {
 			_, err := blk.Send("call", []Object{el})
@@ -102,7 +102,7 @@ func (a *NtArray) Send(sel string, args []Object) (Object, error) {
 				return b.Value
 			})
 		} else {
-			return nil, fmt.Errorf("NtArray \"sort\" expects 0 or 1 arguments, got %d", len(args))
+			return nil, expectArityMessage("NtArray", "sort", args, "0 or 1 arguments")
 		}
 		if sortErr != nil {
 			return nil, sortErr
@@ -114,11 +114,11 @@ func (a *NtArray) Send(sel string, args []Object) (Object, error) {
 
 	case "atPut":
 		if len(args) != 2 {
-			return nil, fmt.Errorf("NtArray \"atPut\" expects exactly 2 arguments, got %d", len(args))
+			return nil, expectExactArity("NtArray", "atPut", args, 2)
 		}
-		idx, ok := args[0].(*NtInteger)
-		if !ok {
-			return nil, fmt.Errorf("NtArray \"atPut\" expects *NtInteger index, got %T", args[0])
+		idx, err := expectTypedArg[*NtInteger]("NtArray", "atPut", args, 0, "*NtInteger index")
+		if err != nil {
+			return nil, err
 		}
 		if idx.Value < 0 || idx.Value >= int64(len(a.Elements)) {
 			return nil, fmt.Errorf("NtArray index %d out of bounds (length %d)", idx.Value, len(a.Elements))
@@ -178,7 +178,7 @@ func (d *NtDict) Send(sel string, args []Object) (Object, error) {
 	switch sel {
 	case "at":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtDict \"at\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtDict", "at", args, 1)
 		}
 		key := args[0]
 		for _, entry := range d.Entries {
@@ -215,7 +215,7 @@ func (d *NtDict) Send(sel string, args []Object) (Object, error) {
 
 	case "containsKey":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtDict \"containsKey\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtDict", "containsKey", args, 1)
 		}
 		for _, entry := range d.Entries {
 			eqResult, err := args[0].Send("==", []Object{entry.Key})
@@ -230,11 +230,11 @@ func (d *NtDict) Send(sel string, args []Object) (Object, error) {
 
 	case "merge":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtDict \"merge\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtDict", "merge", args, 1)
 		}
-		other, ok := args[0].(*NtDict)
-		if !ok {
-			return nil, fmt.Errorf("NtDict \"merge\" expects *NtDict argument, got %T", args[0])
+		other, err := expectTypedArg[*NtDict]("NtDict", "merge", args, 0, "*NtDict argument")
+		if err != nil {
+			return nil, err
 		}
 		merged := make([]NtDictEntry, len(d.Entries))
 		copy(merged, d.Entries)
@@ -259,7 +259,7 @@ func (d *NtDict) Send(sel string, args []Object) (Object, error) {
 
 	case "remove":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtDict \"remove\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtDict", "remove", args, 1)
 		}
 		var result []NtDictEntry
 		for _, e := range d.Entries {
@@ -276,7 +276,7 @@ func (d *NtDict) Send(sel string, args []Object) (Object, error) {
 
 	case "atPut":
 		if len(args) != 2 {
-			return nil, fmt.Errorf("NtDict \"atPut\" expects exactly 2 arguments, got %d", len(args))
+			return nil, expectExactArity("NtDict", "atPut", args, 2)
 		}
 		key := args[0]
 		for i, entry := range d.Entries {
@@ -301,7 +301,7 @@ func (d *NtDict) Send(sel string, args []Object) (Object, error) {
 
 	case "each":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtDict \"each\" expects 1 argument, got %d", len(args))
+			return nil, expectArityMessage("NtDict", "each", args, "1 argument")
 		}
 		for _, e := range d.Entries {
 			_, err := args[0].Send("call", []Object{e.Key, e.Value})
@@ -353,11 +353,11 @@ func (r *NtRange) Send(sel string, args []Object) (Object, error) {
 	switch sel {
 	case "each":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtRange \"each\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtRange", "each", args, 1)
 		}
-		blk, ok := args[0].(*NtBlock)
-		if !ok {
-			return nil, fmt.Errorf("NtRange \"each\" expects *NtBlock argument, got %T", args[0])
+		blk, err := expectTypedArg[*NtBlock]("NtRange", "each", args, 0, "*NtBlock argument")
+		if err != nil {
+			return nil, err
 		}
 		for i := r.Start; i < r.End; i++ {
 			_, err := blk.Send("call", []Object{builtins.NewInteger(i)})

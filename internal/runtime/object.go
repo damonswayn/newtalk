@@ -37,17 +37,17 @@ func (n *NtInteger) Send(sel string, args []Object) (Object, error) {
 	switch sel {
 	case "+", "-", "*", "/", "%":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtInteger %q expects exactly 1 argument, got %d", sel, len(args))
+			return nil, expectExactArity("NtInteger", sel, args, 1)
 		}
-		other, ok := args[0].(*NtInteger)
-		if !ok {
-			return nil, fmt.Errorf("NtInteger %q expects *NtInteger argument, got %T", sel, args[0])
+		other, err := expectTypedArg[*NtInteger]("NtInteger", sel, args, 0, "*NtInteger argument")
+		if err != nil {
+			return nil, err
 		}
 		return n.arithmetic(sel, other)
 
 	case "==", "!=":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtInteger %q expects exactly 1 argument, got %d", sel, len(args))
+			return nil, expectExactArity("NtInteger", sel, args, 1)
 		}
 		other, ok := args[0].(*NtInteger)
 		if !ok {
@@ -64,11 +64,11 @@ func (n *NtInteger) Send(sel string, args []Object) (Object, error) {
 
 	case "<", ">", "<=", ">=":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtInteger %q expects exactly 1 argument, got %d", sel, len(args))
+			return nil, expectExactArity("NtInteger", sel, args, 1)
 		}
-		other, ok := args[0].(*NtInteger)
-		if !ok {
-			return nil, fmt.Errorf("NtInteger %q expects *NtInteger argument, got %T", sel, args[0])
+		other, err := expectTypedArg[*NtInteger]("NtInteger", sel, args, 0, "*NtInteger argument")
+		if err != nil {
+			return nil, err
 		}
 		return n.compare(sel, other)
 
@@ -155,17 +155,17 @@ func (n *NtFloat) Send(sel string, args []Object) (Object, error) {
 	switch sel {
 	case "+", "-", "*", "/":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtFloat %q expects exactly 1 argument, got %d", sel, len(args))
+			return nil, expectExactArity("NtFloat", sel, args, 1)
 		}
-		other, ok := args[0].(*NtFloat)
-		if !ok {
-			return nil, fmt.Errorf("NtFloat %q expects *NtFloat argument, got %T", sel, args[0])
+		other, err := expectTypedArg[*NtFloat]("NtFloat", sel, args, 0, "*NtFloat argument")
+		if err != nil {
+			return nil, err
 		}
 		return n.arithmetic(sel, other)
 
 	case "==", "!=":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtFloat %q expects exactly 1 argument, got %d", sel, len(args))
+			return nil, expectExactArity("NtFloat", sel, args, 1)
 		}
 		other, ok := args[0].(*NtFloat)
 		if !ok {
@@ -181,11 +181,11 @@ func (n *NtFloat) Send(sel string, args []Object) (Object, error) {
 
 	case "<", ">", "<=", ">=":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtFloat %q expects exactly 1 argument, got %d", sel, len(args))
+			return nil, expectExactArity("NtFloat", sel, args, 1)
 		}
-		other, ok := args[0].(*NtFloat)
-		if !ok {
-			return nil, fmt.Errorf("NtFloat %q expects *NtFloat argument, got %T", sel, args[0])
+		other, err := expectTypedArg[*NtFloat]("NtFloat", sel, args, 0, "*NtFloat argument")
+		if err != nil {
+			return nil, err
 		}
 		return n.compare(sel, other)
 
@@ -268,7 +268,7 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 	switch sel {
 	case "++":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtString \"++\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtString", "++", args, 1)
 		}
 		return builtins.NewString(n.Value + args[0].String()), nil
 
@@ -277,7 +277,7 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 
 	case "==", "!=":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtString %q expects exactly 1 argument, got %d", sel, len(args))
+			return nil, expectExactArity("NtString", sel, args, 1)
 		}
 		other, ok := args[0].(*NtString)
 		if !ok {
@@ -293,21 +293,21 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 
 	case "<":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtString \"<\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtString", "<", args, 1)
 		}
-		other, ok := args[0].(*NtString)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"<\" expects *NtString argument, got %T", args[0])
+		other, err := expectTypedArg[*NtString]("NtString", "<", args, 0, "*NtString argument")
+		if err != nil {
+			return nil, err
 		}
 		return NewBool(n.Value < other.Value), nil
 
 	case "split":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtString \"split\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtString", "split", args, 1)
 		}
-		sep, ok := args[0].(*NtString)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"split\" expects *NtString separator, got %T", args[0])
+		sep, err := expectTypedArg[*NtString]("NtString", "split", args, 0, "*NtString separator")
+		if err != nil {
+			return nil, err
 		}
 		parts := strings.Split(n.Value, sep.Value)
 		elements := make([]Object, len(parts))
@@ -318,11 +318,11 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 
 	case "contains":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtString \"contains\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtString", "contains", args, 1)
 		}
-		substr, ok := args[0].(*NtString)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"contains\" expects *NtString argument, got %T", args[0])
+		substr, err := expectTypedArg[*NtString]("NtString", "contains", args, 0, "*NtString argument")
+		if err != nil {
+			return nil, err
 		}
 		return NewBool(strings.Contains(n.Value, substr.Value)), nil
 
@@ -337,15 +337,15 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 
 	case "substring":
 		if len(args) != 2 {
-			return nil, fmt.Errorf("NtString \"substring\" expects exactly 2 arguments, got %d", len(args))
+			return nil, expectExactArity("NtString", "substring", args, 2)
 		}
-		startArg, ok := args[0].(*NtInteger)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"substring\" expects *NtInteger start, got %T", args[0])
+		startArg, err := expectTypedArg[*NtInteger]("NtString", "substring", args, 0, "*NtInteger start")
+		if err != nil {
+			return nil, err
 		}
-		endArg, ok := args[1].(*NtInteger)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"substring\" expects *NtInteger end, got %T", args[1])
+		endArg, err := expectTypedArg[*NtInteger]("NtString", "substring", args, 1, "*NtInteger end")
+		if err != nil {
+			return nil, err
 		}
 		runes := []rune(n.Value)
 		start := startArg.Value
@@ -357,11 +357,11 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 
 	case "matchesRegex":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtString \"matchesRegex\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtString", "matchesRegex", args, 1)
 		}
-		pattern, ok := args[0].(*NtString)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"matchesRegex\" expects *NtString pattern, got %T", args[0])
+		pattern, err := expectTypedArg[*NtString]("NtString", "matchesRegex", args, 0, "*NtString pattern")
+		if err != nil {
+			return nil, err
 		}
 		re, err := regexp.Compile(pattern.Value)
 		if err != nil {
@@ -371,11 +371,11 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 
 	case "findRegex":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtString \"findRegex\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtString", "findRegex", args, 1)
 		}
-		pattern, ok := args[0].(*NtString)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"findRegex\" expects *NtString pattern, got %T", args[0])
+		pattern, err := expectTypedArg[*NtString]("NtString", "findRegex", args, 0, "*NtString pattern")
+		if err != nil {
+			return nil, err
 		}
 		re, err := regexp.Compile(pattern.Value)
 		if err != nil {
@@ -389,11 +389,11 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 
 	case "findAllRegex":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtString \"findAllRegex\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtString", "findAllRegex", args, 1)
 		}
-		pattern, ok := args[0].(*NtString)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"findAllRegex\" expects *NtString pattern, got %T", args[0])
+		pattern, err := expectTypedArg[*NtString]("NtString", "findAllRegex", args, 0, "*NtString pattern")
+		if err != nil {
+			return nil, err
 		}
 		re, err := regexp.Compile(pattern.Value)
 		if err != nil {
@@ -408,15 +408,15 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 
 	case "replaceRegex":
 		if len(args) != 2 {
-			return nil, fmt.Errorf("NtString \"replaceRegex\" expects exactly 2 arguments, got %d", len(args))
+			return nil, expectExactArity("NtString", "replaceRegex", args, 2)
 		}
-		pattern, ok := args[0].(*NtString)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"replaceRegex\" expects *NtString pattern, got %T", args[0])
+		pattern, err := expectTypedArg[*NtString]("NtString", "replaceRegex", args, 0, "*NtString pattern")
+		if err != nil {
+			return nil, err
 		}
-		replacement, ok := args[1].(*NtString)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"replaceRegex\" expects *NtString replacement, got %T", args[1])
+		replacement, err := expectTypedArg[*NtString]("NtString", "replaceRegex", args, 1, "*NtString replacement")
+		if err != nil {
+			return nil, err
 		}
 		re, err := regexp.Compile(pattern.Value)
 		if err != nil {
@@ -426,59 +426,59 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 
 	case "startsWith":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtString \"startsWith\" expects 1 argument, got %d", len(args))
+			return nil, expectArityMessage("NtString", "startsWith", args, "1 argument")
 		}
-		prefix, ok := args[0].(*NtString)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"startsWith\" expects string argument, got %T", args[0])
+		prefix, err := expectTypedArg[*NtString]("NtString", "startsWith", args, 0, "string argument")
+		if err != nil {
+			return nil, err
 		}
 		return NewBool(strings.HasPrefix(n.Value, prefix.Value)), nil
 
 	case "endsWith":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtString \"endsWith\" expects 1 argument, got %d", len(args))
+			return nil, expectArityMessage("NtString", "endsWith", args, "1 argument")
 		}
-		suffix, ok := args[0].(*NtString)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"endsWith\" expects string argument, got %T", args[0])
+		suffix, err := expectTypedArg[*NtString]("NtString", "endsWith", args, 0, "string argument")
+		if err != nil {
+			return nil, err
 		}
 		return NewBool(strings.HasSuffix(n.Value, suffix.Value)), nil
 
 	case "replace":
 		if len(args) != 2 {
-			return nil, fmt.Errorf("NtString \"replace\" expects 2 arguments, got %d", len(args))
+			return nil, expectArityMessage("NtString", "replace", args, "2 arguments")
 		}
-		old, ok := args[0].(*NtString)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"replace\" expects string argument, got %T", args[0])
+		old, err := expectTypedArg[*NtString]("NtString", "replace", args, 0, "string argument")
+		if err != nil {
+			return nil, err
 		}
-		newStr, ok := args[1].(*NtString)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"replace\" expects string argument, got %T", args[1])
+		newStr, err := expectTypedArg[*NtString]("NtString", "replace", args, 1, "string argument")
+		if err != nil {
+			return nil, err
 		}
 		return builtins.NewString(strings.ReplaceAll(n.Value, old.Value, newStr.Value)), nil
 
 	case "repeat":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtString \"repeat\" expects 1 argument, got %d", len(args))
+			return nil, expectArityMessage("NtString", "repeat", args, "1 argument")
 		}
-		count, ok := args[0].(*NtInteger)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"repeat\" expects integer argument, got %T", args[0])
+		count, err := expectTypedArg[*NtInteger]("NtString", "repeat", args, 0, "integer argument")
+		if err != nil {
+			return nil, err
 		}
 		return builtins.NewString(strings.Repeat(n.Value, int(count.Value))), nil
 
 	case "padLeft":
 		if len(args) != 2 {
-			return nil, fmt.Errorf("NtString \"padLeft\" expects 2 arguments, got %d", len(args))
+			return nil, expectArityMessage("NtString", "padLeft", args, "2 arguments")
 		}
-		width, ok := args[0].(*NtInteger)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"padLeft\" expects integer width, got %T", args[0])
+		width, err := expectTypedArg[*NtInteger]("NtString", "padLeft", args, 0, "integer width")
+		if err != nil {
+			return nil, err
 		}
-		pad, ok := args[1].(*NtString)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"padLeft\" expects string pad char, got %T", args[1])
+		pad, err := expectTypedArg[*NtString]("NtString", "padLeft", args, 1, "string pad char")
+		if err != nil {
+			return nil, err
 		}
 		s := n.Value
 		for utf8.RuneCountInString(s) < int(width.Value) {
@@ -488,15 +488,15 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 
 	case "padRight":
 		if len(args) != 2 {
-			return nil, fmt.Errorf("NtString \"padRight\" expects 2 arguments, got %d", len(args))
+			return nil, expectArityMessage("NtString", "padRight", args, "2 arguments")
 		}
-		width, ok := args[0].(*NtInteger)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"padRight\" expects integer width, got %T", args[0])
+		width, err := expectTypedArg[*NtInteger]("NtString", "padRight", args, 0, "integer width")
+		if err != nil {
+			return nil, err
 		}
-		pad, ok := args[1].(*NtString)
-		if !ok {
-			return nil, fmt.Errorf("NtString \"padRight\" expects string pad char, got %T", args[1])
+		pad, err := expectTypedArg[*NtString]("NtString", "padRight", args, 1, "string pad char")
+		if err != nil {
+			return nil, err
 		}
 		s := n.Value
 		for utf8.RuneCountInString(s) < int(width.Value) {
@@ -559,27 +559,27 @@ func (n *NtBool) Send(sel string, args []Object) (Object, error) {
 
 	case "&&":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtBool \"&&\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtBool", "&&", args, 1)
 		}
-		other, ok := args[0].(*NtBool)
-		if !ok {
-			return nil, fmt.Errorf("NtBool \"&&\" expects *NtBool argument, got %T", args[0])
+		other, err := expectTypedArg[*NtBool]("NtBool", "&&", args, 0, "*NtBool argument")
+		if err != nil {
+			return nil, err
 		}
 		return NewBool(n.Value && other.Value), nil
 
 	case "||":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtBool \"||\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtBool", "||", args, 1)
 		}
-		other, ok := args[0].(*NtBool)
-		if !ok {
-			return nil, fmt.Errorf("NtBool \"||\" expects *NtBool argument, got %T", args[0])
+		other, err := expectTypedArg[*NtBool]("NtBool", "||", args, 0, "*NtBool argument")
+		if err != nil {
+			return nil, err
 		}
 		return NewBool(n.Value || other.Value), nil
 
 	case "==", "!=":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtBool %q expects exactly 1 argument, got %d", sel, len(args))
+			return nil, expectExactArity("NtBool", sel, args, 1)
 		}
 		other, ok := args[0].(*NtBool)
 		if !ok {
@@ -632,14 +632,14 @@ func (n *NtNil) Send(sel string, args []Object) (Object, error) {
 	switch sel {
 	case "==":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtNil \"==\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtNil", "==", args, 1)
 		}
 		_, ok := args[0].(*NtNil)
 		return NewBool(ok), nil
 
 	case "!=":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtNil \"!=\" expects exactly 1 argument, got %d", len(args))
+			return nil, expectExactArity("NtNil", "!=", args, 1)
 		}
 		_, ok := args[0].(*NtNil)
 		return NewBool(!ok), nil
@@ -671,7 +671,7 @@ func (n *NtSymbol) Send(sel string, args []Object) (Object, error) {
 	switch sel {
 	case "==", "!=":
 		if len(args) != 1 {
-			return nil, fmt.Errorf("NtSymbol %q expects exactly 1 argument, got %d", sel, len(args))
+			return nil, expectExactArity("NtSymbol", sel, args, 1)
 		}
 		other, ok := args[0].(*NtSymbol)
 		if !ok {

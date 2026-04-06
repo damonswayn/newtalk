@@ -2128,3 +2128,31 @@ func TestFloatGreaterThanAtBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestNtIntegerValidationErrorMessages(t *testing.T) {
+	_, err := NewInteger(1).Send("+", nil)
+	if err == nil {
+		t.Fatal("expected error for + with 0 args")
+	}
+	if err.Error() != `NtInteger "+" expects exactly 1 argument, got 0` {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	_, err = NewInteger(1).Send("+", []Object{NewString("x")})
+	if err == nil {
+		t.Fatal("expected error for + with string arg")
+	}
+	if err.Error() != `NtInteger "+" expects *NtInteger argument, got *runtime.NtString` {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestNtStringValidationErrorMessages(t *testing.T) {
+	_, err := NewString("42").Send("padLeft", []Object{NewString("5"), NewString("0")})
+	if err == nil {
+		t.Fatal("expected error for padLeft with string width")
+	}
+	if err.Error() != `NtString "padLeft" expects integer width, got *runtime.NtString` {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}

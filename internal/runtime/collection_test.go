@@ -1404,3 +1404,27 @@ func TestDictStringNonEmpty(t *testing.T) {
 		t.Errorf("expected \"#{a: 1, b: 2}\", got %q", got)
 	}
 }
+
+func TestNtArrayValidationErrorMessages(t *testing.T) {
+	arr := NewArray([]Object{NewInteger(1)})
+
+	_, err := arr.Send("at", []Object{NewString("0")})
+	if err == nil {
+		t.Fatal("expected error for at with string index")
+	}
+	if err.Error() != `NtArray "at" expects *NtInteger index, got *runtime.NtString` {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestNtDictValidationErrorMessages(t *testing.T) {
+	d := NewDict(nil)
+
+	_, err := d.Send("merge", []Object{NewString("nope")})
+	if err == nil {
+		t.Fatal("expected error for merge with non-dict arg")
+	}
+	if err.Error() != `NtDict "merge" expects *NtDict argument, got *runtime.NtString` {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
