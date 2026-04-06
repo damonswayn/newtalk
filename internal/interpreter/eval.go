@@ -264,28 +264,13 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 // evalBlock creates an NtBlock from a BlockLit AST node, capturing the current env.
 func (interp *Interpreter) evalBlock(node *parser.BlockLit, env *runtime.Env) *runtime.NtBlock {
 	params := node.Params
+	callParams := blockParams(params)
 	body := node.Body
 	blockPos := node.Pos()
 	block := runtime.NewBlock(params, func(args []runtime.Object, closureEnv *runtime.Env) (runtime.Object, error) {
-		if err := interp.pushFrame("<block>", blockPos); err != nil {
-			return nil, err
-		}
-		childEnv := runtime.NewEnv(closureEnv)
-		for i, param := range params {
-			if i < len(args) {
-				childEnv.Define(param, args[i], false)
-			} else {
-				childEnv.Define(param, runtime.NtNilValue, false)
-			}
-		}
-		result, err := interp.execBody(body, childEnv)
-		if err != nil {
-			if re, ok := err.(*RuntimeError); ok && re.Stack == nil {
-				re.Stack = interp.snapshotStack()
-			}
-		}
-		interp.popFrame()
-		return result, err
+		return interp.invokeCallableWithBindings("<block>", blockPos, closureEnv, body, func(childEnv *runtime.Env) error {
+			return interp.bindParams(childEnv, callParams, args)
+		})
 	}, env)
 	block.Source = parser.PrintBlockLit(node)
 	return block

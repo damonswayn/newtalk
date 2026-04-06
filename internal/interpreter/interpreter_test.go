@@ -570,6 +570,28 @@ func TestEvalBlockClosure(t *testing.T) {
 	assertInt(t, evalProgram(t, "let n = 10\nlet add = (x) => x + n\nlet _r = add.call(5)"), 15)
 }
 
+func TestEvalBlockClosurePreservesSelf(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		class Adder {
+			var base
+
+			class func new(base) { return self.alloc().init(base) }
+
+			func init(base) {
+				self.base = base
+				return self
+			}
+
+			func makeAdder(delta) {
+				return (x) => x + self.base + delta
+			}
+		}
+
+		let add = Adder.new(10).makeAdder(5)
+		let _r = add.call(3)
+	`), 18)
+}
+
 func TestEvalBlockReturn(t *testing.T) {
 	assertInt(t, evalProgram(t, "let f = (x) => { if (x > 0) { return x } else { return 0 } }\nlet _r = f.call(5)"), 5)
 }

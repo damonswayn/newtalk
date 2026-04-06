@@ -47,16 +47,29 @@ func (interp *Interpreter) invokeCallable(
 	body []parser.Stmt,
 	args []runtime.Object,
 ) (runtime.Object, error) {
+	return interp.invokeCallableWithBindings(frameName, declPos, definingEnv, body, func(childEnv *runtime.Env) error {
+		childEnv.Define("self", self, false)
+		return interp.bindParams(childEnv, params, args)
+	})
+}
+
+func (interp *Interpreter) invokeCallableWithBindings(
+	frameName string,
+	declPos lexer.Position,
+	definingEnv *runtime.Env,
+	body []parser.Stmt,
+	bind func(*runtime.Env) error,
+) (runtime.Object, error) {
 	if pushErr := interp.pushFrame(frameName, declPos); pushErr != nil {
 		return nil, pushErr
 	}
 	defer interp.popFrame()
 
 	childEnv := runtime.NewEnv(definingEnv)
-	childEnv.Define("self", self, false)
-
-	if err := interp.bindParams(childEnv, params, args); err != nil {
-		return nil, err
+	if bind != nil {
+		if err := bind(childEnv); err != nil {
+			return nil, err
+		}
 	}
 
 	result, err := interp.execBody(body, childEnv)
@@ -85,6 +98,18 @@ func (interp *Interpreter) bindParams(env *runtime.Env, params []parser.Param, a
 		env.Define(param.Name, runtime.NtNilValue, false)
 	}
 	return nil
+}
+
+func blockParams(params []string) []parser.Param {
+	if len(params) == 0 {
+		return nil
+	}
+
+	callParams := make([]parser.Param, 0, len(params))
+	for _, name := range params {
+		callParams = append(callParams, parser.Param{Name: name})
+	}
+	return callParams
 }
 
 func (interp *Interpreter) rebuildMethod(source string, env *runtime.Env) (*runtime.NtMethod, error) {
