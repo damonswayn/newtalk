@@ -1834,6 +1834,18 @@ func TestActorWithInit(t *testing.T) {
 	`), "Hello, World")
 }
 
+func TestActorMethodDefaultParameter(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		actor Counter {
+			func add(n = 5) {
+				return n + 1
+			}
+		}
+		let c = Counter.new()
+		let _r = await c.add()
+	`), 6)
+}
+
 func TestActorIsolation(t *testing.T) {
 	assertInt(t, evalProgram(t, `
 		actor Counter {
@@ -2500,6 +2512,43 @@ func TestSaveAndLoadImageWithClass(t *testing.T) {
 	}
 	if strVal.Value != "Rex says woof" {
 		t.Errorf("speak result: got %q, want %q", strVal.Value, "Rex says woof")
+	}
+}
+
+func TestSaveAndLoadImagePreservesMethodDefaultParameters(t *testing.T) {
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "test.json")
+
+	interp1 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	_, err := interp1.Eval(`
+		class Counter {
+			func add(n = 5) {
+				return n + 1
+			}
+		}
+	`)
+	if err != nil {
+		t.Fatalf("eval class Counter: %v", err)
+	}
+	if err := interp1.SaveImage(imgPath); err != nil {
+		t.Fatalf("SaveImage: %v", err)
+	}
+
+	interp2 := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	if err := interp2.LoadImage(imgPath); err != nil {
+		t.Fatalf("LoadImage: %v", err)
+	}
+
+	result, err := interp2.Eval(`Counter.alloc().add`)
+	if err != nil {
+		t.Fatalf("eval Counter.alloc().add: %v", err)
+	}
+	intVal, ok := result.(*runtime.NtInteger)
+	if !ok {
+		t.Fatalf("add result: got %T, want *NtInteger", result)
+	}
+	if intVal.Value != 6 {
+		t.Errorf("add result: got %d, want 6", intVal.Value)
 	}
 }
 

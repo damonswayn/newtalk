@@ -303,45 +303,7 @@ func (interp *Interpreter) LoadImage(path string) error {
 	}
 
 	methodRebuilder := func(source string, env *runtime.Env) (*runtime.NtMethod, error) {
-		wrapped := "class __reload__ { " + source + " }"
-		tokens, err := lexer.Tokenize(wrapped)
-		if err != nil {
-			return nil, fmt.Errorf("tokenize method source: %w", err)
-		}
-		prog, err := parser.Parse(tokens)
-		if err != nil {
-			return nil, fmt.Errorf("parse method source: %w", err)
-		}
-		if len(prog.Decls) == 0 {
-			return nil, fmt.Errorf("no declarations in method source")
-		}
-		cls, ok := prog.Decls[0].(*parser.ClassDecl)
-		if !ok || len(cls.Methods) == 0 {
-			return nil, fmt.Errorf("could not extract method from source: %q", source)
-		}
-		md := &cls.Methods[0]
-		methodEnv := env
-		if methodEnv == nil {
-			methodEnv = interp.globals
-		}
-		body := md.Body
-		params := md.Params
-		return &runtime.NtMethod{
-			Name:   md.Selector,
-			Source: source,
-			Fn: func(self runtime.Object, args []runtime.Object) (runtime.Object, error) {
-				childEnv := runtime.NewEnv(methodEnv)
-				childEnv.Define("self", self, false)
-				for i, p := range params {
-					if i < len(args) {
-						childEnv.Define(p.Name, args[i], false)
-					} else {
-						childEnv.Define(p.Name, runtime.NtNilValue, false)
-					}
-				}
-				return interp.execBody(body, childEnv)
-			},
-		}, nil
+		return interp.rebuildMethod(source, env)
 	}
 
 	blockRebuilder := func(source string, captures map[string]runtime.Object) (*runtime.NtBlock, error) {

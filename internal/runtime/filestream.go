@@ -3,6 +3,7 @@ package runtime
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 )
 
@@ -86,8 +87,21 @@ type NtFileStream struct {
 func (s *NtFileStream) Send(sel string, args []Object) (Object, error) {
 	switch sel {
 	case "contents":
-		data, err := os.ReadFile(s.file.Name())
-		if err != nil {
+		buf := make([]byte, 4096)
+		var data []byte
+		var offset int64
+		for {
+			n, err := s.file.ReadAt(buf, offset)
+			if n > 0 {
+				data = append(data, buf[:n]...)
+				offset += int64(n)
+			}
+			if err == nil {
+				continue
+			}
+			if err == io.EOF {
+				break
+			}
 			return nil, fmt.Errorf("FileStream.contents: %w", err)
 		}
 		return NewString(string(data)), nil

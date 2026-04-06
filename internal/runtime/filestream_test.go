@@ -58,6 +58,48 @@ func TestFileStreamWriteAndRead(t *testing.T) {
 	}
 }
 
+func TestFileStreamContentsUsesOpenHandle(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "handle.txt")
+	cls := NewFileStreamClass()
+
+	result, err := cls.Send("create", []Object{NewString(path)})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	stream := result.(*NtFileStream)
+
+	if _, err := stream.Send("write", []Object{NewString("still readable")}); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if _, err := stream.Send("close", nil); err != nil {
+		t.Fatalf("close writer: %v", err)
+	}
+
+	result, err = cls.Send("open", []Object{NewString(path)})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	reader := result.(*NtFileStream)
+	defer func() {
+		if _, err := reader.Send("close", nil); err != nil {
+			t.Fatalf("close reader: %v", err)
+		}
+	}()
+
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+
+	contents, err := reader.Send("contents", nil)
+	if err != nil {
+		t.Fatalf("contents: %v", err)
+	}
+	if got := contents.String(); got != "still readable" {
+		t.Fatalf("contents = %q, want %q", got, "still readable")
+	}
+}
+
 func TestFileStreamNextLine(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "lines.txt")

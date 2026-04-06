@@ -1,0 +1,124 @@
+package interpreter
+
+import (
+	"fmt"
+
+	"github.com/damonswayn/newtalk/internal/lexer"
+	"github.com/damonswayn/newtalk/internal/parser"
+	"github.com/damonswayn/newtalk/internal/runtime"
+)
+
+func (interp *Interpreter) newFunction(
+	selector string,
+	definingEnv *runtime.Env,
+	params []parser.Param,
+	body []parser.Stmt,
+	declPos lexer.Position,
+) *runtime.NtBuiltinFunc {
+	return runtime.NewBuiltinFunc(selector, func(args []runtime.Object) (runtime.Object, error) {
+		return interp.invokeCallable(selector, declPos, definingEnv, runtime.NtNilValue, params, body, args)
+	})
+}
+
+func (interp *Interpreter) newMethod(
+	selector string,
+	source string,
+	frameName string,
+	definingEnv *runtime.Env,
+	params []parser.Param,
+	body []parser.Stmt,
+	declPos lexer.Position,
+) *runtime.NtMethod {
+	return &runtime.NtMethod{
+		Name:   selector,
+		Source: source,
+		Fn: func(self runtime.Object, args []runtime.Object) (runtime.Object, error) {
+			return interp.invokeCallable(frameName, declPos, definingEnv, self, params, body, args)
+		},
+	}
+}
+
+func (interp *Interpreter) invokeCallable(
+	frameName string,
+	declPos lexer.Position,
+	definingEnv *runtime.Env,
+	self runtime.Object,
+	params []parser.Param,
+	body []parser.Stmt,
+	args []runtime.Object,
+) (runtime.Object, error) {
+	if pushErr := interp.pushFrame(frameName, declPos); pushErr != nil {
+		return nil, pushErr
+	}
+	defer interp.popFrame()
+
+	childEnv := runtime.NewEnv(definingEnv)
+	childEnv.Define("self", self, false)
+
+	if err := interp.bindParams(childEnv, params, args); err != nil {
+		return nil, err
+	}
+
+	result, err := interp.execBody(body, childEnv)
+	if err != nil {
+		if re, ok := err.(*RuntimeError); ok && re.Stack == nil {
+			re.Stack = interp.snapshotStack()
+		}
+	}
+	return result, err
+}
+
+func (interp *Interpreter) bindParams(env *runtime.Env, params []parser.Param, args []runtime.Object) error {
+	for i, param := range params {
+		if i < len(args) {
+			env.Define(param.Name, args[i], false)
+			continue
+		}
+		if param.Default != nil {
+			defVal, err := interp.eval(param.Default, env)
+			if err != nil {
+				return err
+			}
+			env.Define(param.Name, defVal, false)
+			continue
+		}
+		env.Define(param.Name, runtime.NtNilValue, false)
+	}
+	return nil
+}
+
+func (interp *Interpreter) rebuildMethod(source string, env *runtime.Env) (*runtime.NtMethod, error) {
+	wrapped := "class __reload__ { " + source + " }"
+	tokens, err := lexer.Tokenize(wrapped)
+	if err != nil {
+		return nil, fmt.Errorf("tokenize method source: %w", err)
+	}
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		return nil, fmt.Errorf("parse method source: %w", err)
+	}
+	if len(prog.Decls) == 0 {
+		return nil, fmt.Errorf("no declarations in method source")
+	}
+
+	cls, ok := prog.Decls[0].(*parser.ClassDecl)
+	if !ok || len(cls.Methods) == 0 {
+		return nil, fmt.Errorf("could not extract method from source: %q", source)
+	}
+
+	md := &cls.Methods[0]
+	methodEnv := env
+	if methodEnv == nil {
+		methodEnv = interp.globals
+	}
+
+	return interp.newMethod(
+		md.Selector,
+		source,
+		"__reload__."+md.Selector,
+		methodEnv,
+		md.Params,
+		md.Body,
+		md.Pos(),
+	), nil
+}
