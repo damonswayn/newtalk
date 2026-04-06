@@ -3,3 +3,4 @@
 editors/vscode-newtalk/node_modules/
 editors/vscode-newtalk/out/
 mutation-reports/
+.DS_Store

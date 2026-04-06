@@ -1,5 +1,5 @@
 // Fibonacci using blocks and control flow
-let fib = { |n|
+let fib = (n) => {
     if (n <= 1) {
         return n
     } else {

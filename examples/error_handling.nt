@@ -51,7 +51,7 @@ println("Index of 9: #{data.indexOf(9)}")
 let pairs = [1, 2, 3].zip([10, 20, 30])
 println("Zipped: #{pairs}")
 
-let flat = [[1, 2], [3, 4]].flatMap({ |x| x })
+let flat = [[1, 2], [3, 4]].flatMap((x) => x)
 println("FlatMap: #{flat}")
 
 // Dict methods

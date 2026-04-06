@@ -22,7 +22,7 @@ func fizzbuzz(n) {
 let fb = fizzbuzz(16)
 
 // Blocks as first-class values
-let map = { |arr, fn|
+let map = (arr, fn) => {
     var result = []
     for (item in arr) {
         result = result.push(fn.call(item))
@@ -30,7 +30,7 @@ let map = { |arr, fn|
     return result
 }
 
-let doubled = map.call([1, 2, 3, 4, 5], { |x| x * 2 })
+let doubled = map.call([1, 2, 3, 4, 5], (x) => x * 2)
 
 // Match expression
 func classify(n) {
