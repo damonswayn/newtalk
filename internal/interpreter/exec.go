@@ -15,37 +15,10 @@ import (
 func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 	switch node := decl.(type) {
 	case *parser.LetDecl:
-		if env.IsDefined(node.Name) {
-			return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("variable %q already defined in this scope", node.Name)}
-		}
-		// Recursive block fix: define a placeholder first so the block
-		// can reference itself via the variable name, then overwrite.
-		if _, isBlock := node.Value.(*parser.BlockLit); isBlock {
-			env.Define(node.Name, runtime.NtNilValue, false)
-			val, err := interp.eval(node.Value, env)
-			if err != nil {
-				return err
-			}
-			env.Define(node.Name, val, false) // overwrite placeholder
-			return nil
-		}
-		val, err := interp.eval(node.Value, env)
-		if err != nil {
-			return err
-		}
-		env.Define(node.Name, val, false)
-		return nil
+		return interp.execLetDecl(node, env)
 
 	case *parser.VarDecl:
-		if env.IsDefined(node.Name) {
-			return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("variable %q already defined in this scope", node.Name)}
-		}
-		val, err := interp.eval(node.Value, env)
-		if err != nil {
-			return err
-		}
-		env.Define(node.Name, val, true)
-		return nil
+		return interp.execVarDecl(node, env)
 
 	case *parser.MethodDecl:
 		env.Define(node.Selector, interp.newFunction(node.Selector, env, node.Params, node.Body, node.Pos()), false)
@@ -61,58 +34,13 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 		return interp.execTraitDecl(node, env)
 
 	case *parser.ModuleDecl:
-		mod := runtime.NewModule(node.Name)
-		childEnv := runtime.NewEnv(env)
-		for _, d := range node.Decls {
-			if err := interp.execDecl(d, childEnv); err != nil {
-				return err
-			}
-		}
-		for name, val := range childEnv.AllBindings() {
-			mod.Define(name, val)
-		}
-		env.Define(node.Name, mod, false)
-		return nil
+		return interp.execModuleDecl(node, env)
 
 	case *parser.ImportDecl:
-		segments := strings.Split(node.Path, ".")
-		val, err := env.Get(segments[0])
-		if err != nil {
-			return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("unknown module %q", segments[0])}
-		}
-		if len(segments) == 1 {
-			env.Define(segments[0], val, false)
-			return nil
-		}
-		current := val
-		for _, seg := range segments[1:] {
-			mod, ok := current.(*runtime.NtModule)
-			if !ok {
-				return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("%q is not a module", seg)}
-			}
-			member, found := mod.Get(seg)
-			if !found {
-				return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("module %s has no member %q", mod.Name, seg)}
-			}
-			current = member
-		}
-		env.Define(segments[len(segments)-1], current, false)
-		return nil
+		return interp.execImportDecl(node, env)
 
 	case *parser.ImportFromDecl:
-		// Load the file (same as require)
-		requireNode := &parser.RequireDecl{Path: node.Path, DeclPos: node.DeclPos}
-		if err := interp.execRequireDecl(requireNode); err != nil {
-			return err
-		}
-		// Import each named path (same as regular import)
-		for _, name := range node.Names {
-			importNode := &parser.ImportDecl{Path: name, DeclPos: node.DeclPos}
-			if err := interp.execDecl(importNode, env); err != nil {
-				return err
-			}
-		}
-		return nil
+		return interp.execImportFromDecl(node, env)
 
 	case *parser.RequireDecl:
 		return interp.execRequireDecl(node)
@@ -129,6 +57,106 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 			Message: fmt.Sprintf("not yet implemented: %T", decl),
 		}
 	}
+}
+
+func (interp *Interpreter) execLetDecl(node *parser.LetDecl, env *runtime.Env) error {
+	if env.IsDefined(node.Name) {
+		return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("variable %q already defined in this scope", node.Name)}
+	}
+
+	// Recursive block fix: define a placeholder first so the block
+	// can reference itself via the variable name, then overwrite.
+	if _, isBlock := node.Value.(*parser.BlockLit); isBlock {
+		env.Define(node.Name, runtime.NtNilValue, false)
+		val, err := interp.eval(node.Value, env)
+		if err != nil {
+			return err
+		}
+		env.Define(node.Name, val, false)
+		return nil
+	}
+
+	val, err := interp.eval(node.Value, env)
+	if err != nil {
+		return err
+	}
+	env.Define(node.Name, val, false)
+	return nil
+}
+
+func (interp *Interpreter) execVarDecl(node *parser.VarDecl, env *runtime.Env) error {
+	if env.IsDefined(node.Name) {
+		return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("variable %q already defined in this scope", node.Name)}
+	}
+
+	val, err := interp.eval(node.Value, env)
+	if err != nil {
+		return err
+	}
+	env.Define(node.Name, val, true)
+	return nil
+}
+
+func (interp *Interpreter) execModuleDecl(node *parser.ModuleDecl, env *runtime.Env) error {
+	mod := runtime.NewModule(node.Name)
+	childEnv := runtime.NewEnv(env)
+	for _, decl := range node.Decls {
+		if err := interp.execDecl(decl, childEnv); err != nil {
+			return err
+		}
+	}
+
+	for name, val := range childEnv.AllBindings() {
+		mod.Define(name, val)
+	}
+
+	env.Define(node.Name, mod, false)
+	return nil
+}
+
+func (interp *Interpreter) execImportDecl(node *parser.ImportDecl, env *runtime.Env) error {
+	segments := strings.Split(node.Path, ".")
+	val, err := env.Get(segments[0])
+	if err != nil {
+		return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("unknown module %q", segments[0])}
+	}
+
+	if len(segments) == 1 {
+		env.Define(segments[0], val, false)
+		return nil
+	}
+
+	current := val
+	for _, seg := range segments[1:] {
+		mod, ok := current.(*runtime.NtModule)
+		if !ok {
+			return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("%q is not a module", seg)}
+		}
+		member, found := mod.Get(seg)
+		if !found {
+			return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("module %s has no member %q", mod.Name, seg)}
+		}
+		current = member
+	}
+
+	env.Define(segments[len(segments)-1], current, false)
+	return nil
+}
+
+func (interp *Interpreter) execImportFromDecl(node *parser.ImportFromDecl, env *runtime.Env) error {
+	requireNode := &parser.RequireDecl{Path: node.Path, DeclPos: node.DeclPos}
+	if err := interp.execRequireDecl(requireNode); err != nil {
+		return err
+	}
+
+	for _, name := range node.Names {
+		importNode := &parser.ImportDecl{Path: name, DeclPos: node.DeclPos}
+		if err := interp.execImportDecl(importNode, env); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // execClassDecl evaluates a class declaration: resolves superclass, creates
@@ -175,51 +203,9 @@ func (interp *Interpreter) execClassDecl(node *parser.ClassDecl, env *runtime.En
 		},
 	})
 
-	definingEnv := env
-	for i := range node.Methods {
-		md := &node.Methods[i]
-		ntMethod := interp.newMethod(
-			md.Selector,
-			parser.PrintMethodDecl(md),
-			node.Name+"."+md.Selector,
-			definingEnv,
-			md.Params,
-			md.Body,
-			md.Pos(),
-		)
-
-		if md.IsClassFunc {
-			meta.Define(md.Selector, ntMethod)
-		} else {
-			cls.Define(md.Selector, ntMethod)
-		}
-	}
-
-	// Mix in traits: copy provided methods (don't overwrite class-defined ones),
-	// then verify all required methods are satisfied.
-	for _, traitName := range allTraits {
-		traitVal, err := env.Get(traitName)
-		if err != nil {
-			return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("unknown trait %q", traitName)}
-		}
-		trait, ok := traitVal.(*runtime.NtTrait)
-		if !ok {
-			return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("%q is not a trait", traitName)}
-		}
-		for sel, method := range trait.ProvidedMethods {
-			if _, exists := cls.Methods[sel]; !exists {
-				cls.Define(sel, method)
-			}
-		}
-		for _, required := range trait.RequiredMethods {
-			if _, found := cls.Lookup(required); !found {
-				return &RuntimeError{
-					Pos:     node.Pos(),
-					Message: fmt.Sprintf("class %q does not implement required method %q from trait %q", node.Name, required, traitName),
-				}
-			}
-		}
-		cls.Traits = append(cls.Traits, traitName)
+	interp.defineClassMethods(node.Name, node.Methods, env, cls, meta)
+	if err := interp.applyClassTraits(node, env, cls, allTraits); err != nil {
+		return err
 	}
 
 	env.Define(node.Name, cls, false)
@@ -229,27 +215,7 @@ func (interp *Interpreter) execClassDecl(node *parser.ClassDecl, env *runtime.En
 // reopenClass merges methods from a second class declaration into an existing
 // class, allowing Ruby-style class reopening.
 func (interp *Interpreter) reopenClass(cls *runtime.NtClass, node *parser.ClassDecl, env *runtime.Env) error {
-	definingEnv := env
-	for i := range node.Methods {
-		md := &node.Methods[i]
-		ntMethod := interp.newMethod(
-			md.Selector,
-			parser.PrintMethodDecl(md),
-			node.Name+"."+md.Selector,
-			definingEnv,
-			md.Params,
-			md.Body,
-			md.Pos(),
-		)
-
-		if md.IsClassFunc {
-			if cls.MetaClass != nil {
-				cls.MetaClass.Define(md.Selector, ntMethod)
-			}
-		} else {
-			cls.Define(md.Selector, ntMethod)
-		}
-	}
+	interp.defineClassMethods(node.Name, node.Methods, env, cls, cls.MetaClass)
 
 	// Apply traits from the reopening declaration.
 	allTraits := make([]string, 0)
@@ -263,7 +229,48 @@ func (interp *Interpreter) reopenClass(cls *runtime.NtClass, node *parser.ClassD
 	}
 	allTraits = append(allTraits, node.Traits...)
 
-	for _, traitName := range allTraits {
+	return interp.applyClassTraits(node, env, cls, allTraits)
+}
+
+func (interp *Interpreter) defineClassMethods(
+	className string,
+	methods []parser.MethodDecl,
+	definingEnv *runtime.Env,
+	cls *runtime.NtClass,
+	meta *runtime.NtClass,
+) {
+	for i := range methods {
+		md := &methods[i]
+		ntMethod := interp.newMethod(
+			md.Selector,
+			parser.PrintMethodDecl(md),
+			className+"."+md.Selector,
+			definingEnv,
+			md.Params,
+			md.Body,
+			md.Pos(),
+		)
+
+		if md.IsClassFunc {
+			if meta != nil {
+				meta.Define(md.Selector, ntMethod)
+			}
+			continue
+		}
+
+		cls.Define(md.Selector, ntMethod)
+	}
+}
+
+func (interp *Interpreter) applyClassTraits(
+	node *parser.ClassDecl,
+	env *runtime.Env,
+	cls *runtime.NtClass,
+	traitNames []string,
+) error {
+	// Mix in traits: copy provided methods (don't overwrite class-defined ones),
+	// then verify all required methods are satisfied.
+	for _, traitName := range traitNames {
 		traitVal, err := env.Get(traitName)
 		if err != nil {
 			return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("unknown trait %q", traitName)}
@@ -336,140 +343,22 @@ func (interp *Interpreter) execStmt(stmt parser.Stmt, env *runtime.Env) error {
 		return err
 
 	case *parser.IfStmt:
-		condVal, err := interp.eval(node.Condition, env)
-		if err != nil {
-			return err
-		}
-		if isTruthy(condVal) {
-			childEnv := runtime.NewEnv(env)
-			for _, s := range node.Then {
-				if err := interp.execStmt(s, childEnv); err != nil {
-					return err
-				}
-			}
-		} else {
-			childEnv := runtime.NewEnv(env)
-			for _, s := range node.Else {
-				if err := interp.execStmt(s, childEnv); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+		return interp.execIfStmt(node, env)
 
 	case *parser.WhileStmt:
-		for {
-			condVal, err := interp.eval(node.Condition, env)
-			if err != nil {
-				return err
-			}
-			if !isTruthy(condVal) {
-				break
-			}
-			childEnv := runtime.NewEnv(env)
-			for _, s := range node.Body {
-				if err := interp.execStmt(s, childEnv); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+		return interp.execWhileStmt(node, env)
 
 	case *parser.ForStmt:
-		collVal, err := interp.eval(node.Collection, env)
-		if err != nil {
-			return err
-		}
-		iter, err := collVal.Send("iterator", nil)
-		if err != nil {
-			return &RuntimeError{
-				Pos:     node.Pos(),
-				Message: fmt.Sprintf("for-in requires an iterable (must respond to 'iterator'): %s", err.Error()),
-			}
-		}
-		for {
-			item, err := iter.Send("next", nil)
-			if err != nil {
-				return &RuntimeError{Pos: node.Pos(), Message: err.Error()}
-			}
-			if item == nil || item == runtime.NtNilValue {
-				break
-			}
-			childEnv := runtime.NewEnv(env)
-			childEnv.Define(node.VarName, item, false)
-			for _, s := range node.Body {
-				if err := interp.execStmt(s, childEnv); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+		return interp.execForStmt(node, env)
 
 	case *parser.ReturnStmt:
-		if node.Value == nil {
-			return &ReturnSignal{Value: runtime.NtNilValue}
-		}
-		val, err := interp.eval(node.Value, env)
-		if err != nil {
-			return err
-		}
-		return &ReturnSignal{Value: val}
+		return interp.execReturnStmt(node, env)
 
 	case *parser.AssignStmt:
-		val, err := interp.eval(node.Value, env)
-		if err != nil {
-			return err
-		}
-		switch target := node.Target.(type) {
-		case *parser.Ident:
-			if setErr := env.Set(target.Name, val); setErr != nil {
-				return &RuntimeError{Pos: node.Pos(), Message: setErr.Error()}
-			}
-			return nil
-		case *parser.MessageSend:
-			if target.Selector == "at" && len(target.Args) == 1 {
-				receiver, err := interp.eval(target.Receiver, env)
-				if err != nil {
-					return err
-				}
-				index, err := interp.eval(target.Args[0], env)
-				if err != nil {
-					return err
-				}
-				_, sendErr := receiver.Send("atPut", []runtime.Object{index, val})
-				if sendErr != nil {
-					return &RuntimeError{Pos: node.Pos(), Message: sendErr.Error()}
-				}
-				return nil
-			}
-			// Instance field assignment.
-			receiver, err := interp.eval(target.Receiver, env)
-			if err != nil {
-				return err
-			}
-			inst, ok := receiver.(*runtime.NtInstance)
-			if !ok {
-				return &RuntimeError{Pos: node.Pos(), Message: "can only assign fields on instances"}
-			}
-			inst.Fields[target.Selector] = val
-			return nil
-		default:
-			return &RuntimeError{
-				Pos:     node.Pos(),
-				Message: fmt.Sprintf("invalid assignment target: %T", node.Target),
-			}
-		}
+		return interp.execAssignStmt(node, env)
 
 	case *parser.ThrowStmt:
-		val, err := interp.eval(node.Value, env)
-		if err != nil {
-			return err
-		}
-		return &ThrowSignal{
-			Value: val,
-			Pos:   node.Pos(),
-			Stack: interp.snapshotStack(),
-		}
+		return interp.execThrowStmt(node, env)
 
 	case *parser.TryStmt:
 		return interp.execTryStmt(node, env)
@@ -480,6 +369,152 @@ func (interp *Interpreter) execStmt(stmt parser.Stmt, env *runtime.Env) error {
 			Message: fmt.Sprintf("not yet implemented: %T", stmt),
 		}
 	}
+}
+
+func (interp *Interpreter) execIfStmt(node *parser.IfStmt, env *runtime.Env) error {
+	condVal, err := interp.eval(node.Condition, env)
+	if err != nil {
+		return err
+	}
+
+	if isTruthy(condVal) {
+		return interp.execScopedStmtBlock(node.Then, env)
+	}
+
+	return interp.execScopedStmtBlock(node.Else, env)
+}
+
+func (interp *Interpreter) execWhileStmt(node *parser.WhileStmt, env *runtime.Env) error {
+	for {
+		condVal, err := interp.eval(node.Condition, env)
+		if err != nil {
+			return err
+		}
+		if !isTruthy(condVal) {
+			return nil
+		}
+		if err := interp.execScopedStmtBlock(node.Body, env); err != nil {
+			return err
+		}
+	}
+}
+
+func (interp *Interpreter) execForStmt(node *parser.ForStmt, env *runtime.Env) error {
+	collVal, err := interp.eval(node.Collection, env)
+	if err != nil {
+		return err
+	}
+
+	iter, err := collVal.Send("iterator", nil)
+	if err != nil {
+		return &RuntimeError{
+			Pos:     node.Pos(),
+			Message: fmt.Sprintf("for-in requires an iterable (must respond to 'iterator'): %s", err.Error()),
+		}
+	}
+
+	for {
+		item, err := iter.Send("next", nil)
+		if err != nil {
+			return &RuntimeError{Pos: node.Pos(), Message: err.Error()}
+		}
+		if item == nil || item == runtime.NtNilValue {
+			return nil
+		}
+
+		childEnv := runtime.NewEnv(env)
+		childEnv.Define(node.VarName, item, false)
+		if err := interp.execStmtList(node.Body, childEnv); err != nil {
+			return err
+		}
+	}
+}
+
+func (interp *Interpreter) execReturnStmt(node *parser.ReturnStmt, env *runtime.Env) error {
+	if node.Value == nil {
+		return &ReturnSignal{Value: runtime.NtNilValue}
+	}
+
+	val, err := interp.eval(node.Value, env)
+	if err != nil {
+		return err
+	}
+
+	return &ReturnSignal{Value: val}
+}
+
+func (interp *Interpreter) execAssignStmt(node *parser.AssignStmt, env *runtime.Env) error {
+	val, err := interp.eval(node.Value, env)
+	if err != nil {
+		return err
+	}
+
+	switch target := node.Target.(type) {
+	case *parser.Ident:
+		if setErr := env.Set(target.Name, val); setErr != nil {
+			return &RuntimeError{Pos: node.Pos(), Message: setErr.Error()}
+		}
+		return nil
+	case *parser.MessageSend:
+		return interp.assignMessageTarget(node, target, env, val)
+	default:
+		return &RuntimeError{
+			Pos:     node.Pos(),
+			Message: fmt.Sprintf("invalid assignment target: %T", node.Target),
+		}
+	}
+}
+
+func (interp *Interpreter) assignMessageTarget(
+	node *parser.AssignStmt,
+	target *parser.MessageSend,
+	env *runtime.Env,
+	val runtime.Object,
+) error {
+	if target.Selector == "at" && len(target.Args) == 1 {
+		receiver, err := interp.eval(target.Receiver, env)
+		if err != nil {
+			return err
+		}
+		index, err := interp.eval(target.Args[0], env)
+		if err != nil {
+			return err
+		}
+		_, sendErr := receiver.Send("atPut", []runtime.Object{index, val})
+		if sendErr != nil {
+			return &RuntimeError{Pos: node.Pos(), Message: sendErr.Error()}
+		}
+		return nil
+	}
+
+	receiver, err := interp.eval(target.Receiver, env)
+	if err != nil {
+		return err
+	}
+	inst, ok := receiver.(*runtime.NtInstance)
+	if !ok {
+		return &RuntimeError{Pos: node.Pos(), Message: "can only assign fields on instances"}
+	}
+	inst.Fields[target.Selector] = val
+	return nil
+}
+
+func (interp *Interpreter) execThrowStmt(node *parser.ThrowStmt, env *runtime.Env) error {
+	val, err := interp.eval(node.Value, env)
+	if err != nil {
+		return err
+	}
+
+	return &ThrowSignal{
+		Value: val,
+		Pos:   node.Pos(),
+		Stack: interp.snapshotStack(),
+	}
+}
+
+func (interp *Interpreter) execScopedStmtBlock(stmts []parser.Stmt, env *runtime.Env) error {
+	childEnv := runtime.NewEnv(env)
+	return interp.execStmtList(stmts, childEnv)
 }
 
 func (interp *Interpreter) execTryStmt(node *parser.TryStmt, env *runtime.Env) error {

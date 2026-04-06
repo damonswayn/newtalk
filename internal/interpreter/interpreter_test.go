@@ -532,6 +532,20 @@ func TestEvalForOverRange(t *testing.T) {
 	assertInt(t, evalProgram(t, "var s = 0\nfor (i in 1..4) { s = s + i }\nvar _r = s"), 6)
 }
 
+func TestEvalForRequiresIterable(t *testing.T) {
+	_, err := tryEvalProgram(`
+		for (i in 42) {
+			let _x = i
+		}
+	`)
+	if err == nil {
+		t.Fatal("expected error for non-iterable for collection")
+	}
+	if !strings.Contains(err.Error(), "for-in requires an iterable") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestEvalReturn(t *testing.T) {
 	assertInt(t, evalProgram(t, "func add(a, b) { return a + b }\nlet _r = add(3, 4)"), 7)
 }
@@ -1592,6 +1606,27 @@ func TestReturnInsideTryWithFinally(t *testing.T) {
 		doWork()
 		let _r = log
 	`), 99)
+}
+
+func TestFinallyErrorOverridesEarlierControlFlow(t *testing.T) {
+	err := evalProgramError(t, `
+		func doWork() {
+			try {
+				return 42
+			} catch (e) {
+				return -1
+			} finally {
+				throw "final"
+			}
+		}
+		doWork()
+	`)
+	if err == nil {
+		t.Fatal("expected error from finally")
+	}
+	if !strings.Contains(err.Error(), "final") {
+		t.Fatalf("unexpected error: %v", err)
+	}
 }
 
 func TestNestedTryCatch(t *testing.T) {
