@@ -4,6 +4,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestFutureAwaitReturnsValue(t *testing.T) {
@@ -59,7 +60,6 @@ func TestFutureDoneBeforeResolve(t *testing.T) {
 func TestFutureDoneAfterResolve(t *testing.T) {
 	f := NewFuture()
 	f.Resolve(NewInteger(1), nil)
-	f.Await()
 
 	result, err := f.Send("done", nil)
 	if err != nil {
@@ -71,6 +71,36 @@ func TestFutureDoneAfterResolve(t *testing.T) {
 	}
 	if !boolVal.Value {
 		t.Error("expected done to be true after resolution")
+	}
+}
+
+func TestFutureResolveIsIdempotent(t *testing.T) {
+	f := NewFuture()
+	f.Resolve(NewInteger(1), nil)
+
+	done := make(chan struct{})
+	go func() {
+		f.Resolve(NewInteger(2), nil)
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("second resolve blocked")
+	}
+
+	val, err := f.Await()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	intVal, ok := val.(*NtInteger)
+	if !ok {
+		t.Fatalf("expected *NtInteger, got %T", val)
+	}
+	if intVal.Value != 1 {
+		t.Fatalf("expected first resolved value to win, got %d", intVal.Value)
 	}
 }
 

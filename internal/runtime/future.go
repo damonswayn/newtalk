@@ -3,7 +3,6 @@ package runtime
 import (
 	"fmt"
 	"sync"
-	"sync/atomic"
 )
 
 // FutureResult holds the resolved value or error from an async computation.
@@ -14,32 +13,35 @@ type FutureResult struct {
 
 // NtFuture represents a value that will be available asynchronously.
 type NtFuture struct {
-	ch       chan FutureResult
-	once     sync.Once
-	val      Object
-	err      error
-	resolved int32 // atomic
+	done chan struct{}
+	once sync.Once
+	mu   sync.RWMutex
+	val  Object
+	err  error
 }
 
 // NewFuture creates a new unresolved future.
 func NewFuture() *NtFuture {
-	return &NtFuture{ch: make(chan FutureResult, 1)}
+	return &NtFuture{done: make(chan struct{})}
 }
 
 // Resolve sets the future's value. Safe to call from any goroutine.
 func (f *NtFuture) Resolve(val Object, err error) {
-	f.ch <- FutureResult{Value: val, Err: err}
+	f.once.Do(func() {
+		f.mu.Lock()
+		f.val = val
+		f.err = err
+		f.mu.Unlock()
+		close(f.done)
+	})
 }
 
 // Await blocks until the future is resolved and returns its value and error.
 // Subsequent calls return the cached result without blocking.
 func (f *NtFuture) Await() (Object, error) {
-	f.once.Do(func() {
-		r := <-f.ch
-		f.val = r.Value
-		f.err = r.Err
-		atomic.StoreInt32(&f.resolved, 1)
-	})
+	<-f.done
+	f.mu.RLock()
+	defer f.mu.RUnlock()
 	return f.val, f.err
 }
 
@@ -47,7 +49,7 @@ func (f *NtFuture) Await() (Object, error) {
 func (f *NtFuture) Send(sel string, args []Object) (Object, error) {
 	switch sel {
 	case "done":
-		return NewBool(atomic.LoadInt32(&f.resolved) == 1), nil
+		return NewBool(f.IsResolved()), nil
 	case "toString":
 		return NewString(f.String()), nil
 	default:
@@ -60,22 +62,31 @@ func (f *NtFuture) Class() *NtClass { return nil }
 
 // IsResolved reports whether the future has been resolved.
 func (f *NtFuture) IsResolved() bool {
-	return atomic.LoadInt32(&f.resolved) == 1
+	select {
+	case <-f.done:
+		return true
+	default:
+		return false
+	}
 }
 
 // Value returns the resolved value, or nil if not yet resolved.
 func (f *NtFuture) Value() Object {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
 	return f.val
 }
 
 // Err returns the resolved error, or nil if not yet resolved or no error occurred.
 func (f *NtFuture) Err() error {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
 	return f.err
 }
 
 // String returns a human-readable representation of the future's state.
 func (f *NtFuture) String() string {
-	if atomic.LoadInt32(&f.resolved) == 1 {
+	if f.IsResolved() {
 		return "<future:resolved>"
 	}
 	return "<future>"
