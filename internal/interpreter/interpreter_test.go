@@ -1801,6 +1801,16 @@ func TestSpawnWithThrow(t *testing.T) {
 	`), "caught")
 }
 
+func TestAwaitNonFutureError(t *testing.T) {
+	_, err := tryEvalProgram(`let _r = await 42`)
+	if err == nil {
+		t.Fatal("expected error for awaiting a non-future")
+	}
+	if !strings.Contains(err.Error(), "await expects a future") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestFutureDoneEndToEnd(t *testing.T) {
 	assertBool(t, evalProgram(t, `
 		let f = spawn { 42 }
