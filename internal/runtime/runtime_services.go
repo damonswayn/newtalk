@@ -5,6 +5,7 @@ import (
 	"io"
 	"math/rand"
 	"net/http"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -29,6 +30,7 @@ type RuntimeServices struct {
 	RandFloat64   func() float64
 	HTTPClient    HTTPClient
 	ProcessRunner ProcessRunner
+	Exit          func(code int)
 }
 
 type shellProcessRunner struct{}
@@ -70,6 +72,9 @@ func normalizeRuntimeServices(services RuntimeServices) RuntimeServices {
 	}
 	if services.ProcessRunner == nil {
 		services.ProcessRunner = shellProcessRunner{}
+	}
+	if services.Exit == nil {
+		services.Exit = os.Exit
 	}
 	return services
 }

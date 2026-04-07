@@ -87,7 +87,7 @@ func RegisterBuiltinsWithServices(env *Env, w io.Writer, r io.Reader, services R
 				code = int(intArg.Value)
 			}
 		}
-		os.Exit(code)
+		services.Exit(code)
 		return NtNilValue, nil
 	}), false)
 

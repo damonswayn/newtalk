@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -177,6 +179,20 @@ func (f *failWriter) Write(p []byte) (int, error) {
 	return 0, fmt.Errorf("write failed")
 }
 
+type selectiveFailWriter struct {
+	buf        bytes.Buffer
+	calls      int
+	failOnCall int
+}
+
+func (w *selectiveFailWriter) Write(p []byte) (int, error) {
+	w.calls++
+	if w.calls == w.failOnCall {
+		return 0, fmt.Errorf("write failed on call %d", w.calls)
+	}
+	return w.buf.Write(p)
+}
+
 func TestPrintWithFailingWriter(t *testing.T) {
 	env := NewEnv(nil)
 	RegisterBuiltins(env, &failWriter{}, strings.NewReader(""))
@@ -200,6 +216,44 @@ func TestPrintlnWithFailingWriter(t *testing.T) {
 	_, err = printlnFn.Send("call", []Object{NewString("hello")})
 	if err == nil {
 		t.Fatal("expected error from failing writer")
+	}
+}
+
+func TestPrintlnFailsWhenArgumentWriteFails(t *testing.T) {
+	writer := &selectiveFailWriter{failOnCall: 1}
+	env := NewEnv(nil)
+	RegisterBuiltins(env, writer, strings.NewReader(""))
+
+	printlnFn, err := env.Get("println")
+	if err != nil {
+		t.Fatalf("println not defined: %v", err)
+	}
+
+	_, err = printlnFn.Send("call", []Object{NewString("hello")})
+	if err == nil {
+		t.Fatal("expected error when argument write fails")
+	}
+	if writer.buf.String() != "" {
+		t.Fatalf("buffer = %q, want no bytes written after failed argument write", writer.buf.String())
+	}
+}
+
+func TestPrintlnFailsWhenNewlineWriteFails(t *testing.T) {
+	writer := &selectiveFailWriter{failOnCall: 2}
+	env := NewEnv(nil)
+	RegisterBuiltins(env, writer, strings.NewReader(""))
+
+	printlnFn, err := env.Get("println")
+	if err != nil {
+		t.Fatalf("println not defined: %v", err)
+	}
+
+	_, err = printlnFn.Send("call", []Object{NewString("hello")})
+	if err == nil {
+		t.Fatal("expected error when newline write fails")
+	}
+	if writer.buf.String() != "hello" {
+		t.Fatalf("buffer = %q, want only written argument before newline failure", writer.buf.String())
 	}
 }
 
@@ -229,6 +283,110 @@ func (f *fakeProcessRunner) Run(command string) (ProcessResult, error) {
 		return ProcessResult{}, f.err
 	}
 	return f.result, nil
+}
+
+type fakeExit struct {
+	codes []int
+}
+
+func (f *fakeExit) Exit(code int) {
+	f.codes = append(f.codes, code)
+}
+
+type errReadCloser struct {
+	err error
+}
+
+func (r *errReadCloser) Read(p []byte) (int, error) {
+	return 0, r.err
+}
+
+func (r *errReadCloser) Close() error {
+	return nil
+}
+
+func mustGetEnvObject(t *testing.T, env *Env, name string) Object {
+	t.Helper()
+
+	obj, err := env.Get(name)
+	if err != nil {
+		t.Fatalf("expected %s to be defined, got error: %v", name, err)
+	}
+	return obj
+}
+
+func mustGetModule(t *testing.T, env *Env, name string) *NtModule {
+	t.Helper()
+
+	obj := mustGetEnvObject(t, env, name)
+	mod, ok := obj.(*NtModule)
+	if !ok {
+		t.Fatalf("%s = %T, want *NtModule", name, obj)
+	}
+	return mod
+}
+
+func mustDictEntriesByKey(t *testing.T, obj Object) map[string]Object {
+	t.Helper()
+
+	dict, ok := obj.(*NtDict)
+	if !ok {
+		t.Fatalf("result = %T, want *NtDict", obj)
+	}
+
+	found := make(map[string]Object, len(dict.Entries))
+	for _, entry := range dict.Entries {
+		key, ok := entry.Key.(*NtString)
+		if !ok {
+			t.Fatalf("dict key = %T, want *NtString", entry.Key)
+		}
+		found[key.Value] = entry.Value
+	}
+	return found
+}
+
+func assertIntegerValue(t *testing.T, obj Object, want int64) {
+	t.Helper()
+
+	got, ok := obj.(*NtInteger)
+	if !ok {
+		t.Fatalf("result = %T, want *NtInteger", obj)
+	}
+	if got.Value != want {
+		t.Fatalf("value = %d, want %d", got.Value, want)
+	}
+}
+
+func assertFloatValue(t *testing.T, obj Object, want float64) {
+	t.Helper()
+
+	got, ok := obj.(*NtFloat)
+	if !ok {
+		t.Fatalf("result = %T, want *NtFloat", obj)
+	}
+	if got.Value != want {
+		t.Fatalf("value = %v, want %v", got.Value, want)
+	}
+}
+
+func assertStringValue(t *testing.T, obj Object, want string) {
+	t.Helper()
+
+	got, ok := obj.(*NtString)
+	if !ok {
+		t.Fatalf("result = %T, want *NtString", obj)
+	}
+	if got.Value != want {
+		t.Fatalf("value = %q, want %q", got.Value, want)
+	}
+}
+
+func assertSameObject(t *testing.T, got Object, want Object) {
+	t.Helper()
+
+	if got != want {
+		t.Fatalf("object = %v, want identical object %v", got, want)
+	}
 }
 
 func TestRegisterBuiltinsClockUsesInjectedNow(t *testing.T) {
@@ -285,6 +443,489 @@ func TestRegisterBuiltinsMathRandomUsesInjectedRand(t *testing.T) {
 	}
 	if floatResult.Value != 0.25 {
 		t.Fatalf("Math.random = %v, want 0.25", floatResult.Value)
+	}
+}
+
+func TestRegisterBuiltinsWithServicesNormalizesMissingRandFloat64(t *testing.T) {
+	env := NewEnv(nil)
+	RegisterBuiltinsWithServices(env, io.Discard, strings.NewReader(""), RuntimeServices{
+		Now: func() time.Time { return time.Unix(10, 0) },
+	})
+
+	mathMod := mustGetModule(t, env, "Math")
+	result, err := mathMod.Call("random", nil)
+	if err != nil {
+		t.Fatalf("Math.random failed with partially populated services: %v", err)
+	}
+
+	floatResult, ok := result.(*NtFloat)
+	if !ok {
+		t.Fatalf("Math.random returned %T, want *NtFloat", result)
+	}
+	if floatResult.Value < 0 || floatResult.Value >= 1 {
+		t.Fatalf("Math.random = %v, want value in [0,1)", floatResult.Value)
+	}
+}
+
+func TestRegisterBuiltinsExitUsesInjectedExit(t *testing.T) {
+	exit := &fakeExit{}
+	env := NewEnv(nil)
+	RegisterBuiltinsWithServices(env, io.Discard, strings.NewReader(""), RuntimeServices{
+		Exit: exit.Exit,
+	})
+
+	exitFn := mustGetEnvObject(t, env, "exit")
+
+	tests := []struct {
+		name     string
+		args     []Object
+		wantCode int
+	}{
+		{name: "no args", args: nil, wantCode: 0},
+		{name: "integer arg", args: []Object{NewInteger(7)}, wantCode: 7},
+		{name: "non integer arg ignored", args: []Object{NewString("bad")}, wantCode: 0},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			before := len(exit.codes)
+			result, err := exitFn.Send("call", tc.args)
+			if err != nil {
+				t.Fatalf("exit call failed: %v", err)
+			}
+			if result != NtNilValue {
+				t.Fatalf("exit result = %v, want nil", result)
+			}
+			if len(exit.codes) != before+1 {
+				t.Fatalf("exit calls = %d, want %d", len(exit.codes), before+1)
+			}
+			if got := exit.codes[len(exit.codes)-1]; got != tc.wantCode {
+				t.Fatalf("exit code = %d, want %d", got, tc.wantCode)
+			}
+		})
+	}
+}
+
+func TestRegisterBuiltinsDefinesCoreBindings(t *testing.T) {
+	env := NewEnv(nil)
+	builtins := RegisterBuiltins(env, io.Discard, strings.NewReader(""))
+	if builtins == nil {
+		t.Fatal("RegisterBuiltins returned nil")
+	}
+
+	classNames := []string{"Integer", "Float", "Array", "Range"}
+	for _, name := range classNames {
+		obj := mustGetEnvObject(t, env, name)
+		if _, ok := obj.(*NtClass); !ok {
+			t.Fatalf("%s = %T, want *NtClass", name, obj)
+		}
+	}
+
+	fileStreamObj := mustGetEnvObject(t, env, "FileStream")
+	if _, ok := fileStreamObj.(*NtFileStreamClass); !ok {
+		t.Fatalf("FileStream = %T, want *NtFileStreamClass", fileStreamObj)
+	}
+
+	moduleNames := []string{"Math", "JSON", "HTTP", "Env", "Process"}
+	for _, name := range moduleNames {
+		obj := mustGetEnvObject(t, env, name)
+		if _, ok := obj.(*NtModule); !ok {
+			t.Fatalf("%s = %T, want *NtModule", name, obj)
+		}
+	}
+
+	builtinNames := []string{"print", "println", "readLine", "clock", "exit"}
+	for _, name := range builtinNames {
+		obj := mustGetEnvObject(t, env, name)
+		if _, ok := obj.(*NtBuiltinFunc); !ok {
+			t.Fatalf("%s = %T, want *NtBuiltinFunc", name, obj)
+		}
+	}
+}
+
+func TestRegisterBuiltinsReadLineUsesProvidedReader(t *testing.T) {
+	env := NewEnv(nil)
+	RegisterBuiltins(env, io.Discard, strings.NewReader("first\nsecond\n"))
+
+	readLine := mustGetEnvObject(t, env, "readLine")
+
+	first, err := readLine.Send("call", nil)
+	if err != nil {
+		t.Fatalf("first readLine call failed: %v", err)
+	}
+	assertStringValue(t, first, "first")
+
+	second, err := readLine.Send("call", nil)
+	if err != nil {
+		t.Fatalf("second readLine call failed: %v", err)
+	}
+	assertStringValue(t, second, "second")
+
+	third, err := readLine.Send("call", nil)
+	if err != nil {
+		t.Fatalf("third readLine call failed: %v", err)
+	}
+	if third != NtNilValue {
+		t.Fatalf("third readLine result = %v, want nil", third)
+	}
+}
+
+func TestRegisterBuiltinsMathModuleDirect(t *testing.T) {
+	env := NewEnv(nil)
+	RegisterBuiltins(env, io.Discard, strings.NewReader(""))
+
+	mathMod := mustGetModule(t, env, "Math")
+
+	pi, err := mathMod.Send("pi", nil)
+	if err != nil {
+		t.Fatalf("Math.pi lookup failed: %v", err)
+	}
+	assertFloatValue(t, pi, 3.141592653589793)
+
+	eVal, err := mathMod.Send("e", nil)
+	if err != nil {
+		t.Fatalf("Math.e lookup failed: %v", err)
+	}
+	assertFloatValue(t, eVal, 2.718281828459045)
+
+	tests := []struct {
+		name     string
+		selector string
+		args     []Object
+		assert   func(t *testing.T, obj Object)
+	}{
+		{
+			name:     "floor",
+			selector: "floor",
+			args:     []Object{NewFloat(3.7)},
+			assert: func(t *testing.T, obj Object) {
+				assertIntegerValue(t, obj, 3)
+			},
+		},
+		{
+			name:     "ceil negative",
+			selector: "ceil",
+			args:     []Object{NewFloat(-1.5)},
+			assert: func(t *testing.T, obj Object) {
+				assertIntegerValue(t, obj, -1)
+			},
+		},
+		{
+			name:     "round",
+			selector: "round",
+			args:     []Object{NewFloat(2.5)},
+			assert: func(t *testing.T, obj Object) {
+				assertIntegerValue(t, obj, 3)
+			},
+		},
+		{
+			name:     "abs integer",
+			selector: "abs",
+			args:     []Object{NewInteger(-42)},
+			assert: func(t *testing.T, obj Object) {
+				assertIntegerValue(t, obj, 42)
+			},
+		},
+		{
+			name:     "abs negative one",
+			selector: "abs",
+			args:     []Object{NewInteger(-1)},
+			assert: func(t *testing.T, obj Object) {
+				assertIntegerValue(t, obj, 1)
+			},
+		},
+		{
+			name:     "abs zero",
+			selector: "abs",
+			args:     []Object{NewInteger(0)},
+			assert: func(t *testing.T, obj Object) {
+				assertIntegerValue(t, obj, 0)
+			},
+		},
+		{
+			name:     "abs float",
+			selector: "abs",
+			args:     []Object{NewFloat(-3.5)},
+			assert: func(t *testing.T, obj Object) {
+				assertFloatValue(t, obj, 3.5)
+			},
+		},
+		{
+			name:     "min floats",
+			selector: "min",
+			args:     []Object{NewFloat(1.5), NewFloat(2.5)},
+			assert: func(t *testing.T, obj Object) {
+				assertFloatValue(t, obj, 1.5)
+			},
+		},
+		{
+			name:     "min integers",
+			selector: "min",
+			args:     []Object{NewInteger(3), NewInteger(7)},
+			assert: func(t *testing.T, obj Object) {
+				assertIntegerValue(t, obj, 3)
+			},
+		},
+		{
+			name:     "max integers first larger",
+			selector: "max",
+			args:     []Object{NewInteger(9), NewInteger(3)},
+			assert: func(t *testing.T, obj Object) {
+				assertIntegerValue(t, obj, 9)
+			},
+		},
+		{
+			name:     "max floats",
+			selector: "max",
+			args:     []Object{NewFloat(1.5), NewFloat(2.5)},
+			assert: func(t *testing.T, obj Object) {
+				assertFloatValue(t, obj, 2.5)
+			},
+		},
+		{
+			name:     "pow int and float",
+			selector: "pow",
+			args:     []Object{NewInteger(2), NewFloat(3)},
+			assert: func(t *testing.T, obj Object) {
+				assertFloatValue(t, obj, 8)
+			},
+		},
+		{
+			name:     "pow float and int",
+			selector: "pow",
+			args:     []Object{NewFloat(2.5), NewInteger(2)},
+			assert: func(t *testing.T, obj Object) {
+				assertFloatValue(t, obj, 6.25)
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := mathMod.Call(tc.selector, tc.args)
+			if err != nil {
+				t.Fatalf("Math.%s failed: %v", tc.selector, err)
+			}
+			tc.assert(t, got)
+		})
+	}
+
+	t.Run("min integer equal returns second object", func(t *testing.T) {
+		first := NewInteger(5)
+		second := NewInteger(5)
+		got, err := mathMod.Call("min", []Object{first, second})
+		if err != nil {
+			t.Fatalf("Math.min failed: %v", err)
+		}
+		assertSameObject(t, got, second)
+	})
+
+	t.Run("max integer equal returns second object", func(t *testing.T) {
+		first := NewInteger(5)
+		second := NewInteger(5)
+		got, err := mathMod.Call("max", []Object{first, second})
+		if err != nil {
+			t.Fatalf("Math.max failed: %v", err)
+		}
+		assertSameObject(t, got, second)
+	})
+
+	t.Run("abs zero returns original object", func(t *testing.T) {
+		zero := NewInteger(0)
+		got, err := mathMod.Call("abs", []Object{zero})
+		if err != nil {
+			t.Fatalf("Math.abs failed: %v", err)
+		}
+		assertSameObject(t, got, zero)
+	})
+}
+
+func TestRegisterBuiltinsMathErrorsDirect(t *testing.T) {
+	env := NewEnv(nil)
+	RegisterBuiltins(env, io.Discard, strings.NewReader(""))
+
+	mathMod := mustGetModule(t, env, "Math")
+
+	tests := []struct {
+		name     string
+		selector string
+		args     []Object
+		wantErr  string
+	}{
+		{"floor arity", "floor", nil, "Math.floor expects 1 argument"},
+		{"floor type", "floor", []Object{NewString("bad")}, "Math.floor expects NtFloat"},
+		{"ceil arity", "ceil", nil, "Math.ceil expects 1 argument"},
+		{"ceil type", "ceil", []Object{NewString("bad")}, "Math.ceil expects NtFloat"},
+		{"round arity", "round", nil, "Math.round expects 1 argument"},
+		{"round type", "round", []Object{NewString("bad")}, "Math.round expects NtFloat"},
+		{"abs arity", "abs", nil, "Math.abs expects 1 argument"},
+		{"abs type", "abs", []Object{NewString("bad")}, "Math.abs expects a number"},
+		{"min arity", "min", []Object{NewInteger(1)}, "Math.min expects 2 arguments"},
+		{"min mixed", "min", []Object{NewInteger(1), NewFloat(2)}, "Math.min: both arguments must be the same type"},
+		{"min float mixed", "min", []Object{NewFloat(1.5), NewInteger(2)}, "Math.min: both arguments must be the same type"},
+		{"max arity", "max", []Object{NewInteger(1)}, "Math.max expects 2 arguments"},
+		{"max mixed", "max", []Object{NewInteger(1), NewFloat(2)}, "Math.max: both arguments must be the same type"},
+		{"max float mixed", "max", []Object{NewFloat(2.5), NewInteger(2)}, "Math.max: both arguments must be the same type"},
+		{"max bad type", "max", []Object{NewString("bad"), NewString("worse")}, "Math.max expects numbers"},
+		{"pow arity", "pow", []Object{NewInteger(2)}, "Math.pow expects 2 arguments"},
+		{"pow bad base", "pow", []Object{NewString("bad"), NewInteger(2)}, "Math.pow expects numbers"},
+		{"pow bad exponent", "pow", []Object{NewInteger(2), NewString("bad")}, "Math.pow expects numbers"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := mathMod.Call(tc.selector, tc.args)
+			if err == nil {
+				t.Fatalf("Math.%s expected error", tc.selector)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("Math.%s error = %q, want substring %q", tc.selector, err.Error(), tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestRegisterBuiltinsJSONModuleDirect(t *testing.T) {
+	env := NewEnv(nil)
+	RegisterBuiltins(env, io.Discard, strings.NewReader(""))
+
+	jsonMod := mustGetModule(t, env, "JSON")
+
+	parsed, err := jsonMod.Call("parse", []Object{NewString(`{"name":"newtalk","value":42}`)})
+	if err != nil {
+		t.Fatalf("JSON.parse failed: %v", err)
+	}
+	parsedEntries := mustDictEntriesByKey(t, parsed)
+	assertStringValue(t, parsedEntries["name"], "newtalk")
+	assertIntegerValue(t, parsedEntries["value"], 42)
+
+	stringified, err := jsonMod.Call("stringify", []Object{NewDict([]NtDictEntry{
+		{Key: NewString("a"), Value: NewInteger(1)},
+	})})
+	if err != nil {
+		t.Fatalf("JSON.stringify failed: %v", err)
+	}
+	assertStringValue(t, stringified, `{"a":1}`)
+}
+
+func TestRegisterBuiltinsJSONErrorsDirect(t *testing.T) {
+	env := NewEnv(nil)
+	RegisterBuiltins(env, io.Discard, strings.NewReader(""))
+
+	jsonMod := mustGetModule(t, env, "JSON")
+
+	tests := []struct {
+		name     string
+		selector string
+		args     []Object
+		wantErr  string
+	}{
+		{"parse arity", "parse", nil, "JSON.parse expects 1 argument"},
+		{"parse type", "parse", []Object{NewInteger(42)}, "JSON.parse expects string"},
+		{"parse invalid", "parse", []Object{NewString("not json")}, "JSON.parse:"},
+		{"stringify arity", "stringify", nil, "JSON.stringify expects 1 argument"},
+		{"stringify too many", "stringify", []Object{NewInteger(1), NewInteger(2)}, "JSON.stringify expects 1 argument"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := jsonMod.Call(tc.selector, tc.args)
+			if err == nil {
+				t.Fatalf("JSON.%s expected error", tc.selector)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("JSON.%s error = %q, want substring %q", tc.selector, err.Error(), tc.wantErr)
+			}
+		})
+	}
+
+	t.Run("stringify marshal error", func(t *testing.T) {
+		_, err := jsonMod.Call("stringify", []Object{NewFloat(math.NaN())})
+		if err == nil {
+			t.Fatal("JSON.stringify expected marshal error")
+		}
+		if !strings.Contains(err.Error(), "JSON.stringify:") {
+			t.Fatalf("JSON.stringify error = %q, want JSON.stringify prefix", err.Error())
+		}
+	})
+}
+
+func TestRegisterBuiltinsEnvModuleDirect(t *testing.T) {
+	t.Setenv("NEWTALK_BUILTINS_GET_KEY", "value-from-env")
+	t.Setenv("NEWTALK_BUILTINS_ALL_KEY", "visible-in-all")
+	t.Setenv("NEWTALK_BUILTINS_SPLIT_KEY", "left=right")
+
+	env := NewEnv(nil)
+	RegisterBuiltins(env, io.Discard, strings.NewReader(""))
+
+	envMod := mustGetModule(t, env, "Env")
+
+	got, err := envMod.Call("get", []Object{NewString("NEWTALK_BUILTINS_GET_KEY")})
+	if err != nil {
+		t.Fatalf("Env.get failed: %v", err)
+	}
+	assertStringValue(t, got, "value-from-env")
+
+	missing, err := envMod.Call("get", []Object{NewString("NEWTALK_BUILTINS_MISSING_KEY")})
+	if err != nil {
+		t.Fatalf("Env.get missing failed: %v", err)
+	}
+	if missing != NtNilValue {
+		t.Fatalf("Env.get missing = %v, want nil", missing)
+	}
+
+	_, err = envMod.Call("set", []Object{NewString("NEWTALK_BUILTINS_GET_KEY"), NewString("updated")})
+	if err != nil {
+		t.Fatalf("Env.set failed: %v", err)
+	}
+
+	updated, ok := os.LookupEnv("NEWTALK_BUILTINS_GET_KEY")
+	if !ok {
+		t.Fatal("expected updated env var to exist")
+	}
+	if updated != "updated" {
+		t.Fatalf("updated env var = %q, want %q", updated, "updated")
+	}
+
+	all, err := envMod.Call("all", nil)
+	if err != nil {
+		t.Fatalf("Env.all failed: %v", err)
+	}
+	allEntries := mustDictEntriesByKey(t, all)
+	assertStringValue(t, allEntries["NEWTALK_BUILTINS_ALL_KEY"], "visible-in-all")
+	assertStringValue(t, allEntries["NEWTALK_BUILTINS_SPLIT_KEY"], "left=right")
+}
+
+func TestRegisterBuiltinsEnvErrorsDirect(t *testing.T) {
+	env := NewEnv(nil)
+	RegisterBuiltins(env, io.Discard, strings.NewReader(""))
+
+	envMod := mustGetModule(t, env, "Env")
+
+	tests := []struct {
+		name     string
+		selector string
+		args     []Object
+		wantErr  string
+	}{
+		{"get arity", "get", nil, "Env.get expects 1 argument"},
+		{"get type", "get", []Object{NewInteger(42)}, "Env.get expects string"},
+		{"set arity", "set", []Object{NewString("X")}, "Env.set expects 2 arguments"},
+		{"set bad name", "set", []Object{NewInteger(42), NewString("value")}, "Env.set expects string name"},
+		{"set bad value", "set", []Object{NewString("X"), NewInteger(42)}, "Env.set expects string value"},
+		{"set invalid env name", "set", []Object{NewString("A=B"), NewString("value")}, "Env.set:"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := envMod.Call(tc.selector, tc.args)
+			if err == nil {
+				t.Fatalf("Env.%s expected error", tc.selector)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("Env.%s error = %q, want substring %q", tc.selector, err.Error(), tc.wantErr)
+			}
+		})
 	}
 }
 
@@ -408,6 +1049,116 @@ func TestRegisterBuiltinsHTTPPostUsesInjectedClient(t *testing.T) {
 	}
 }
 
+func TestRegisterBuiltinsHTTPPostUsesDefaultContentTypeWithTwoArgs(t *testing.T) {
+	client := &fakeHTTPClient{
+		response: &http.Response{
+			StatusCode: 200,
+			Body:       io.NopCloser(strings.NewReader("ok")),
+		},
+	}
+	env := NewEnv(nil)
+	RegisterBuiltinsWithServices(env, io.Discard, strings.NewReader(""), RuntimeServices{
+		HTTPClient: client,
+	})
+
+	httpMod := mustGetModule(t, env, "HTTP")
+	result, err := httpMod.Call("post", []Object{
+		NewString("https://example.com/default"),
+		NewString("{}"),
+	})
+	if err != nil {
+		t.Fatalf("HTTP.post with default content type failed: %v", err)
+	}
+
+	if len(client.requests) != 1 {
+		t.Fatalf("len(requests) = %d, want 1", len(client.requests))
+	}
+	if client.requests[0].Header.Get("Content-Type") != "application/json" {
+		t.Fatalf("content type = %q, want %q", client.requests[0].Header.Get("Content-Type"), "application/json")
+	}
+	entries := mustDictEntriesByKey(t, result)
+	assertIntegerValue(t, entries["status"], 200)
+	assertStringValue(t, entries["body"], "ok")
+}
+
+func TestRegisterBuiltinsHTTPErrorsDirect(t *testing.T) {
+	t.Run("get errors", func(t *testing.T) {
+		tests := []struct {
+			name    string
+			client  *fakeHTTPClient
+			args    []Object
+			wantErr string
+		}{
+			{name: "no args", args: nil, wantErr: "HTTP.get expects at least 1 argument"},
+			{name: "bad type", args: []Object{NewInteger(1)}, wantErr: "HTTP.get expects string url"},
+			{name: "invalid url", args: []Object{NewString("://bad-url")}, wantErr: "HTTP.get:"},
+			{name: "client error", client: &fakeHTTPClient{err: fmt.Errorf("boom")}, args: []Object{NewString("https://example.com")}, wantErr: "HTTP.get: boom"},
+			{
+				name:    "body read error",
+				client:  &fakeHTTPClient{response: &http.Response{StatusCode: 200, Body: &errReadCloser{err: fmt.Errorf("body read failed")}}},
+				args:    []Object{NewString("https://example.com")},
+				wantErr: "HTTP.get: reading body: body read failed",
+			},
+		}
+
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				env := NewEnv(nil)
+				RegisterBuiltinsWithServices(env, io.Discard, strings.NewReader(""), RuntimeServices{
+					HTTPClient: tc.client,
+				})
+				httpMod := mustGetModule(t, env, "HTTP")
+				_, err := httpMod.Call("get", tc.args)
+				if err == nil {
+					t.Fatal("HTTP.get expected error")
+				}
+				if !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("HTTP.get error = %q, want substring %q", err.Error(), tc.wantErr)
+				}
+			})
+		}
+	})
+
+	t.Run("post errors", func(t *testing.T) {
+		tests := []struct {
+			name    string
+			client  *fakeHTTPClient
+			args    []Object
+			wantErr string
+		}{
+			{name: "no args", args: nil, wantErr: "HTTP.post expects at least 2 arguments"},
+			{name: "one arg", args: []Object{NewString("https://example.com")}, wantErr: "HTTP.post expects at least 2 arguments"},
+			{name: "bad url type", args: []Object{NewInteger(1), NewString("{}")}, wantErr: "HTTP.post expects string url"},
+			{name: "bad body type", args: []Object{NewString("https://example.com"), NewInteger(1)}, wantErr: "HTTP.post expects string body"},
+			{name: "invalid url", args: []Object{NewString("://bad-url"), NewString("{}")}, wantErr: "HTTP.post:"},
+			{name: "client error", client: &fakeHTTPClient{err: fmt.Errorf("boom")}, args: []Object{NewString("https://example.com"), NewString("{}")}, wantErr: "HTTP.post: boom"},
+			{
+				name:    "body read error",
+				client:  &fakeHTTPClient{response: &http.Response{StatusCode: 200, Body: &errReadCloser{err: fmt.Errorf("body read failed")}}},
+				args:    []Object{NewString("https://example.com"), NewString("{}")},
+				wantErr: "HTTP.post: reading body: body read failed",
+			},
+		}
+
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				env := NewEnv(nil)
+				RegisterBuiltinsWithServices(env, io.Discard, strings.NewReader(""), RuntimeServices{
+					HTTPClient: tc.client,
+				})
+				httpMod := mustGetModule(t, env, "HTTP")
+				_, err := httpMod.Call("post", tc.args)
+				if err == nil {
+					t.Fatal("HTTP.post expected error")
+				}
+				if !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("HTTP.post error = %q, want substring %q", err.Error(), tc.wantErr)
+				}
+			})
+		}
+	})
+}
+
 func TestRegisterBuiltinsProcessExecUsesInjectedRunner(t *testing.T) {
 	runner := &fakeProcessRunner{
 		result: ProcessResult{
@@ -460,6 +1211,66 @@ func TestRegisterBuiltinsProcessExecUsesInjectedRunner(t *testing.T) {
 	if found["exitCode"].(*NtInteger).Value != 7 {
 		t.Fatalf("exitCode = %v, want 7", found["exitCode"])
 	}
+}
+
+func TestRegisterBuiltinsProcessErrorsDirect(t *testing.T) {
+	t.Run("exec errors", func(t *testing.T) {
+		tests := []struct {
+			name    string
+			runner  *fakeProcessRunner
+			args    []Object
+			wantErr string
+		}{
+			{name: "no args", args: nil, wantErr: "Process.exec expects 1 argument"},
+			{name: "bad type", args: []Object{NewInteger(1)}, wantErr: "Process.exec expects string command"},
+			{name: "runner error", runner: &fakeProcessRunner{err: fmt.Errorf("boom")}, args: []Object{NewString("echo hello")}, wantErr: "Process.exec: boom"},
+		}
+
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				env := NewEnv(nil)
+				RegisterBuiltinsWithServices(env, io.Discard, strings.NewReader(""), RuntimeServices{
+					ProcessRunner: tc.runner,
+				})
+				processMod := mustGetModule(t, env, "Process")
+				_, err := processMod.Call("exec", tc.args)
+				if err == nil {
+					t.Fatal("Process.exec expected error")
+				}
+				if !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("Process.exec error = %q, want substring %q", err.Error(), tc.wantErr)
+				}
+			})
+		}
+	})
+
+	t.Run("args mirrors os.Args", func(t *testing.T) {
+		oldArgs := os.Args
+		t.Cleanup(func() {
+			os.Args = oldArgs
+		})
+		os.Args = []string{"newtalk", "script.nt", "--flag"}
+
+		env := NewEnv(nil)
+		RegisterBuiltins(env, io.Discard, strings.NewReader(""))
+		processMod := mustGetModule(t, env, "Process")
+
+		result, err := processMod.Call("args", nil)
+		if err != nil {
+			t.Fatalf("Process.args failed: %v", err)
+		}
+
+		arr, ok := result.(*NtArray)
+		if !ok {
+			t.Fatalf("Process.args returned %T, want *NtArray", result)
+		}
+		if len(arr.Elements) != 3 {
+			t.Fatalf("len(args) = %d, want 3", len(arr.Elements))
+		}
+		assertStringValue(t, arr.Elements[0], "newtalk")
+		assertStringValue(t, arr.Elements[1], "script.nt")
+		assertStringValue(t, arr.Elements[2], "--flag")
+	})
 }
 
 // ---------------------------------------------------------------------------
