@@ -17,16 +17,26 @@ import (
 
 const maxCallDepth = 256
 
+type activeCallFrame struct {
+	Name string
+	Pos  lexer.Position
+	Env  *runtime.Env
+}
+
 // Interpreter walks the AST and evaluates the program.
 type Interpreter struct {
-	globals      *runtime.Env
-	builtins     *runtime.Builtins
-	output       io.Writer
-	callStack    []CallFrame
-	fileStack    []string
-	requireStack []string
-	loader       *requireLoader
-	mu           sync.Mutex
+	globals              *runtime.Env
+	builtins             *runtime.Builtins
+	output               io.Writer
+	debugWriter          io.Writer
+	debugAST             bool
+	debugTraceAll        bool
+	debugTraceCategories map[string]struct{}
+	callStack            []activeCallFrame
+	fileStack            []string
+	requireStack         []string
+	loader               *requireLoader
+	mu                   sync.Mutex
 }
 
 // New creates a new Interpreter with built-in functions registered.
@@ -47,10 +57,12 @@ func newInterpreter(w io.Writer, r io.Reader) *Interpreter {
 	env := runtime.NewEnv(nil)
 	builtins := runtime.RegisterBuiltins(env, w, r)
 	return &Interpreter{
-		globals:  env,
-		builtins: builtins,
-		output:   w,
-		loader:   newRequireLoader(),
+		globals:              env,
+		builtins:             builtins,
+		output:               w,
+		debugWriter:          nil,
+		debugTraceCategories: make(map[string]struct{}),
+		loader:               newRequireLoader(),
 	}
 }
 
@@ -67,7 +79,7 @@ func (interp *Interpreter) Globals() *runtime.Env {
 
 // pushFrame adds a frame to the call stack, returning an error if the max
 // call depth is exceeded.
-func (interp *Interpreter) pushFrame(name string, pos lexer.Position) error {
+func (interp *Interpreter) pushFrame(name string, pos lexer.Position, env *runtime.Env) error {
 	interp.mu.Lock()
 	defer interp.mu.Unlock()
 	if len(interp.callStack) >= maxCallDepth {
@@ -77,7 +89,7 @@ func (interp *Interpreter) pushFrame(name string, pos lexer.Position) error {
 			Stack:   interp.snapshotStackLocked(),
 		}
 	}
-	interp.callStack = append(interp.callStack, CallFrame{Name: name, Pos: pos})
+	interp.callStack = append(interp.callStack, activeCallFrame{Name: name, Pos: pos, Env: env})
 	return nil
 }
 
@@ -107,9 +119,45 @@ func (interp *Interpreter) snapshotStackLocked() []CallFrame {
 	snap := make([]CallFrame, len(interp.callStack))
 	// Reverse so innermost frame is first in the slice.
 	for i, f := range interp.callStack {
-		snap[len(interp.callStack)-1-i] = f
+		snap[len(interp.callStack)-1-i] = snapshotCallFrame(f)
 	}
 	return snap
+}
+
+func snapshotCallFrame(frame activeCallFrame) CallFrame {
+	snapshot := CallFrame{
+		Name: frame.Name,
+		Pos:  frame.Pos,
+	}
+	if frame.Env == nil {
+		return snapshot
+	}
+
+	bindings := frame.Env.AllBindings()
+	if len(bindings) == 0 {
+		return snapshot
+	}
+
+	names := make([]string, 0, len(bindings))
+	for name := range bindings {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	for _, name := range names {
+		value := bindings[name]
+		formatted := "<nil>"
+		if value != nil {
+			formatted = value.String()
+		}
+		if name == "self" {
+			snapshot.Self = formatted
+			continue
+		}
+		snapshot.Locals = append(snapshot.Locals, FrameBinding{Name: name, Value: formatted})
+	}
+
+	return snapshot
 }
 
 // clone creates a lightweight copy of the interpreter sharing globals and
@@ -118,12 +166,16 @@ func (interp *Interpreter) snapshotStackLocked() []CallFrame {
 // and loaded is shared by reference so require guards apply across goroutines.
 func (interp *Interpreter) clone() *Interpreter {
 	return &Interpreter{
-		globals:   interp.globals,
-		builtins:  interp.builtins,
-		output:    interp.output,
-		callStack: nil,
-		fileStack: append([]string{}, interp.fileStack...),
-		loader:    interp.loader,
+		globals:              interp.globals,
+		builtins:             interp.builtins,
+		output:               interp.output,
+		debugWriter:          interp.debugWriter,
+		debugAST:             interp.debugAST,
+		debugTraceAll:        interp.debugTraceAll,
+		debugTraceCategories: cloneTraceCategories(interp.debugTraceCategories),
+		callStack:            nil,
+		fileStack:            append([]string{}, interp.fileStack...),
+		loader:               interp.loader,
 	}
 }
 
@@ -149,7 +201,12 @@ func (interp *Interpreter) runtimeError(pos lexer.Position, msg string) *Runtime
 // Eval tokenizes, parses, and runs the given source. Returns the value of the
 // last expression statement, or NtNilValue for non-expression declarations.
 func (interp *Interpreter) Eval(source string) (runtime.Object, error) {
-	tokens, err := lexer.Tokenize(source)
+	return interp.EvalNamed("<eval>", source)
+}
+
+// EvalNamed tokenizes, parses, and runs source associated with a logical filename.
+func (interp *Interpreter) EvalNamed(filename string, source string) (runtime.Object, error) {
+	tokens, err := lexer.TokenizeFile(filename, source)
 	if err != nil {
 		return nil, err
 	}
@@ -157,6 +214,7 @@ func (interp *Interpreter) Eval(source string) (runtime.Object, error) {
 	if err != nil {
 		return nil, err
 	}
+	interp.dumpAST(prog)
 	if len(prog.Decls) == 0 {
 		return runtime.NtNilValue, nil
 	}
@@ -208,6 +266,7 @@ func (interp *Interpreter) execDeclChecked(decl parser.Decl) error {
 
 // Run executes a parsed program by evaluating each top-level declaration.
 func (interp *Interpreter) Run(prog *parser.Program) error {
+	interp.dumpAST(prog)
 	for _, decl := range prog.Decls {
 		if err := interp.execDecl(decl, interp.globals); err != nil {
 			if _, ok := err.(*ReturnSignal); ok {
@@ -308,7 +367,7 @@ func (interp *Interpreter) LoadImage(path string) error {
 
 	blockRebuilder := func(source string, captures map[string]runtime.Object) (*runtime.NtBlock, error) {
 		wrapped := "let __b__ = " + source
-		tokens, err := lexer.Tokenize(wrapped)
+		tokens, err := lexer.TokenizeFile(path, wrapped)
 		if err != nil {
 			return nil, fmt.Errorf("tokenize block source: %w", err)
 		}

@@ -17,10 +17,19 @@ func TestParseCLIArgsDefaultsToREPL(t *testing.T) {
 	if config.ImagePath != "" {
 		t.Fatalf("ImagePath = %q, want empty", config.ImagePath)
 	}
+	if config.Debug.Trace {
+		t.Fatal("Debug.Trace should default to false")
+	}
+	if config.Debug.TraceSpec != "" {
+		t.Fatalf("Debug.TraceSpec = %q, want empty", config.Debug.TraceSpec)
+	}
+	if config.Debug.DumpAST {
+		t.Fatal("Debug.DumpAST should default to false")
+	}
 }
 
 func TestParseCLIArgsParsesGlobalFlagsAnywhere(t *testing.T) {
-	config, err := parseCLIArgs([]string{"test", "--no-image", "-v", "--image", "/tmp/image.json", "examples/language_test.nt"})
+	config, err := parseCLIArgs([]string{"test", "--trace", "call,send", "--no-image", "-v", "--dump-ast", "--image", "/tmp/image.json", "examples/language_test.nt"})
 	if err != nil {
 		t.Fatalf("parseCLIArgs returned error: %v", err)
 	}
@@ -33,6 +42,15 @@ func TestParseCLIArgsParsesGlobalFlagsAnywhere(t *testing.T) {
 	}
 	if config.ImagePath != "/tmp/image.json" {
 		t.Fatalf("ImagePath = %q, want %q", config.ImagePath, "/tmp/image.json")
+	}
+	if !config.Debug.Trace {
+		t.Fatal("Debug.Trace should be true")
+	}
+	if config.Debug.TraceSpec != "call,send" {
+		t.Fatalf("Debug.TraceSpec = %q, want %q", config.Debug.TraceSpec, "call,send")
+	}
+	if !config.Debug.DumpAST {
+		t.Fatal("Debug.DumpAST should be true")
 	}
 	if !config.Test.Verbose {
 		t.Fatal("Verbose should be true")
@@ -74,5 +92,22 @@ func TestParseCLIArgsRejectsMissingImagePath(t *testing.T) {
 	_, err := parseCLIArgs([]string{"--image"})
 	if err == nil {
 		t.Fatal("expected error for missing --image value")
+	}
+}
+
+func TestParseCLIArgsDebugDefaultsTraceSpecToAll(t *testing.T) {
+	config, err := parseCLIArgs([]string{"--debug", "examples/hello.nt"})
+	if err != nil {
+		t.Fatalf("parseCLIArgs returned error: %v", err)
+	}
+	if config.Debug.TraceSpec != "all" {
+		t.Fatalf("Debug.TraceSpec = %q, want %q", config.Debug.TraceSpec, "all")
+	}
+}
+
+func TestParseCLIArgsRejectsUnknownTraceCategory(t *testing.T) {
+	_, err := parseCLIArgs([]string{"--trace", "bogus", "examples/hello.nt"})
+	if err == nil {
+		t.Fatal("expected error for unknown trace category")
 	}
 }

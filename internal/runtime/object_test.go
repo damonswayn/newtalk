@@ -225,6 +225,123 @@ func TestStringToStringReturnsSelf(t *testing.T) {
 	}
 }
 
+func TestStringRespondsToAndPerform(t *testing.T) {
+	str := NewString("hello")
+
+	result, err := str.Send("respondsTo", []Object{NewSymbol("toUpper")})
+	if err != nil {
+		t.Fatalf("respondsTo: %v", err)
+	}
+	if result != NtTrue {
+		t.Fatalf("respondsTo(toUpper) = %v, want true", result)
+	}
+
+	result, err = str.Send("respondsTo", []Object{NewSymbol("missing")})
+	if err != nil {
+		t.Fatalf("respondsTo missing: %v", err)
+	}
+	if result != NtFalse {
+		t.Fatalf("respondsTo(missing) = %v, want false", result)
+	}
+
+	performed, err := str.Send("perform", []Object{NewSymbol("toUpper")})
+	if err != nil {
+		t.Fatalf("perform: %v", err)
+	}
+	upper, ok := performed.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", performed)
+	}
+	if upper.Value != "HELLO" {
+		t.Fatalf("perform(toUpper) = %q, want %q", upper.Value, "HELLO")
+	}
+
+	performed, err = str.Send("performWithArguments", []Object{
+		NewSymbol("substring"),
+		NewArray([]Object{NewInteger(1), NewInteger(4)}),
+	})
+	if err != nil {
+		t.Fatalf("performWithArguments: %v", err)
+	}
+	part, ok := performed.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", performed)
+	}
+	if part.Value != "ell" {
+		t.Fatalf("performWithArguments(substring) = %q, want %q", part.Value, "ell")
+	}
+}
+
+func TestStringClassNameAndSelectors(t *testing.T) {
+	str := NewString("hello")
+
+	className, err := str.Send("className", nil)
+	if err != nil {
+		t.Fatalf("className: %v", err)
+	}
+	name, ok := className.(*NtString)
+	if !ok {
+		t.Fatalf("expected *NtString, got %T", className)
+	}
+	if name.Value != "String" {
+		t.Fatalf("className = %q, want %q", name.Value, "String")
+	}
+
+	selectors, err := str.Send("selectors", nil)
+	if err != nil {
+		t.Fatalf("selectors: %v", err)
+	}
+	assertSelectorArrayContains(t, selectors, "toUpper", "respondsTo", "className", "selectors")
+}
+
+func assertSelectorArrayContains(t *testing.T, obj Object, expected ...string) {
+	t.Helper()
+
+	arr, ok := obj.(*NtArray)
+	if !ok {
+		t.Fatalf("expected *NtArray, got %T", obj)
+	}
+
+	found := make(map[string]bool, len(arr.Elements))
+	for _, el := range arr.Elements {
+		sym, ok := el.(*NtSymbol)
+		if !ok {
+			t.Fatalf("expected selector array element to be *NtSymbol, got %T", el)
+		}
+		found[sym.Name] = true
+	}
+
+	for _, selector := range expected {
+		if !found[selector] {
+			t.Fatalf("expected selector %q in %v", selector, found)
+		}
+	}
+}
+
+func assertStringArrayContains(t *testing.T, obj Object, expected ...string) {
+	t.Helper()
+
+	arr, ok := obj.(*NtArray)
+	if !ok {
+		t.Fatalf("expected *NtArray, got %T", obj)
+	}
+
+	found := make(map[string]bool, len(arr.Elements))
+	for _, el := range arr.Elements {
+		str, ok := el.(*NtString)
+		if !ok {
+			t.Fatalf("expected string array element to be *NtString, got %T", el)
+		}
+		found[str.Value] = true
+	}
+
+	for _, value := range expected {
+		if !found[value] {
+			t.Fatalf("expected value %q in %v", value, found)
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // TestTypeConversions
 // ---------------------------------------------------------------------------

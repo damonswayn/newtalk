@@ -13,6 +13,7 @@ import (
 
 // execDecl executes a top-level declaration.
 func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
+	interp.tracef("exec", "exec %s at %s", debugNodeName(decl), decl.Pos())
 	switch node := decl.(type) {
 	case *parser.LetDecl:
 		return interp.execLetDecl(node, env)
@@ -32,6 +33,9 @@ func (interp *Interpreter) execDecl(decl parser.Decl, env *runtime.Env) error {
 
 	case *parser.TraitDecl:
 		return interp.execTraitDecl(node, env)
+
+	case *parser.ProtocolDecl:
+		return nil
 
 	case *parser.ModuleDecl:
 		return interp.execModuleDecl(node, env)
@@ -195,6 +199,9 @@ func (interp *Interpreter) execClassDecl(node *parser.ClassDecl, env *runtime.En
 	}
 	meta := runtime.NewClass(node.Name+" metaclass", superMeta, nil)
 	cls := runtime.NewClass(node.Name, super, meta)
+	for _, protocolName := range node.Protocols {
+		cls.Protocols = appendUniqueRuntimeString(cls.Protocols, protocolName)
+	}
 
 	meta.Define("alloc", &runtime.NtMethod{
 		Name: "alloc",
@@ -228,6 +235,9 @@ func (interp *Interpreter) reopenClass(cls *runtime.NtClass, node *parser.ClassD
 		}
 	}
 	allTraits = append(allTraits, node.Traits...)
+	for _, protocolName := range node.Protocols {
+		cls.Protocols = appendUniqueRuntimeString(cls.Protocols, protocolName)
+	}
 
 	return interp.applyClassTraits(node, env, cls, allTraits)
 }
@@ -260,6 +270,15 @@ func (interp *Interpreter) defineClassMethods(
 
 		cls.Define(md.Selector, ntMethod)
 	}
+}
+
+func appendUniqueRuntimeString(values []string, value string) []string {
+	for _, existing := range values {
+		if existing == value {
+			return values
+		}
+	}
+	return append(values, value)
 }
 
 func (interp *Interpreter) applyClassTraits(
@@ -624,10 +643,12 @@ func (interp *Interpreter) spawnActor(
 
 	// Create the actor (starts its goroutine).
 	ref := runtime.NewActorRef(name, methodMap)
+	interp.tracef("actor", "spawned actor#%d(%s)", ref.ID(), name)
 	ref.Env = actorEnv
 
 	// Run init if present, passing constructor args.
 	if _, hasInit := methodMap["init"]; hasInit {
+		interp.tracef("actor", "actor#%d(%s) init with %d arg(s)", ref.ID(), name, len(ctorArgs))
 		initFuture, err := ref.SendMessage("init", ctorArgs)
 		if err != nil {
 			return nil, err
@@ -654,12 +675,14 @@ func (interp *Interpreter) execRequireDecl(node *parser.RequireDecl) error {
 	}
 
 	if interp.isRequiring(absPath) {
+		interp.tracef("require", "require %q skipped (already in progress)", absPath)
 		return nil
 	}
 
 	for {
 		wait, loaded, finish := interp.loader.begin(absPath)
 		if loaded {
+			interp.tracef("require", "require %q skipped (already loaded)", absPath)
 			return nil
 		}
 		if wait != nil {
@@ -674,18 +697,19 @@ func (interp *Interpreter) execRequireDecl(node *parser.RequireDecl) error {
 }
 
 func (interp *Interpreter) runRequiredFile(node *parser.RequireDecl, absPath string) error {
+	interp.tracef("require", "require %q", absPath)
 	source, err := os.ReadFile(absPath)
 	if err != nil {
 		return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("cannot read %q: %v", node.Path, err)}
 	}
 
-	tokens, err := lexer.Tokenize(string(source))
+	tokens, err := lexer.TokenizeFile(absPath, string(source))
 	if err != nil {
-		return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("%s: %v", node.Path, err)}
+		return err
 	}
 	prog, err := parser.Parse(tokens)
 	if err != nil {
-		return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("%s: %v", node.Path, err)}
+		return err
 	}
 
 	interp.requireStack = append(interp.requireStack, absPath)
@@ -696,11 +720,7 @@ func (interp *Interpreter) runRequiredFile(node *parser.RequireDecl, absPath str
 	}()
 
 	if runErr := interp.Run(prog); runErr != nil {
-		if re, ok := runErr.(*RuntimeError); ok {
-			re.Message = fmt.Sprintf("%s: %s", node.Path, re.Message)
-			return re
-		}
-		return &RuntimeError{Pos: node.Pos(), Message: fmt.Sprintf("%s: %v", node.Path, runErr)}
+		return runErr
 	}
 	return nil
 }

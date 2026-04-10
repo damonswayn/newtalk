@@ -26,6 +26,17 @@ trait Iterable {
         return result
     }
 
+    func reject(fn) {
+        var result = []
+        let iter = self.iterator
+        var item = iter.next
+        while (item != nil) {
+            if (!fn.call(item)) { result.push(item) }
+            item = iter.next
+        }
+        return result
+    }
+
     func reduce(initial, fn) {
         var acc = initial
         let iter = self.iterator
@@ -35,6 +46,10 @@ trait Iterable {
             item = iter.next
         }
         return acc
+    }
+
+    func inject(initial, fn) {
+        return self.reduce(initial, fn)
     }
 
     func flatMap(fn) {
@@ -83,6 +98,30 @@ trait Iterable {
             item = iter.next
         }
         return false
+    }
+
+    func detect(fn) {
+        let iter = self.iterator
+        var item = iter.next
+        while (item != nil) {
+            if (fn.call(item)) { return item }
+            item = iter.next
+        }
+        return nil
+    }
+
+    func anySatisfy(fn) {
+        return self.detect(fn) != nil
+    }
+
+    func allSatisfy(fn) {
+        let iter = self.iterator
+        var item = iter.next
+        while (item != nil) {
+            if (!fn.call(item)) { return false }
+            item = iter.next
+        }
+        return true
     }
 
     func indexOf(value) {

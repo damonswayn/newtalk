@@ -189,6 +189,53 @@ trait Serializable {
 	}
 }
 
+func TestBuildSymbols_ProtocolAndImplements(t *testing.T) {
+	src := `
+	protocol Printable {
+	    func toString() -> String
+	}
+	class Pair implements Printable {
+	    func toString() -> String { }
+	}
+	`
+	prog, _ := mustTokenizeAndParse(t, src)
+	fs := BuildSymbols(prog)
+
+	proto := findSymbol(fs, "Printable", "protocol")
+	if proto == nil {
+		t.Fatal("expected protocol symbol 'Printable'")
+	}
+	if proto.Signature != "protocol Printable" {
+		t.Errorf("protocol signature: got %q, want %q", proto.Signature, "protocol Printable")
+	}
+
+	pair := findSymbol(fs, "Pair", "class")
+	if pair == nil {
+		t.Fatal("expected class symbol 'Pair'")
+	}
+	if pair.Signature != "class Pair implements Printable" {
+		t.Errorf("class signature: got %q, want %q", pair.Signature, "class Pair implements Printable")
+	}
+}
+
+func TestBuildSymbols_ProtocolInheritance(t *testing.T) {
+	src := `
+	protocol PrettyPrintable : Printable + Formattable {
+	    func prettyPrint() -> String
+	}
+	`
+	prog, _ := mustTokenizeAndParse(t, src)
+	fs := BuildSymbols(prog)
+
+	proto := findSymbol(fs, "PrettyPrintable", "protocol")
+	if proto == nil {
+		t.Fatal("expected protocol symbol 'PrettyPrintable'")
+	}
+	if proto.Signature != "protocol PrettyPrintable : Printable, Formattable" {
+		t.Errorf("protocol signature: got %q, want %q", proto.Signature, "protocol PrettyPrintable : Printable, Formattable")
+	}
+}
+
 func TestBuildSymbols_Module(t *testing.T) {
 	src := `
 module Math {

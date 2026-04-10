@@ -4,6 +4,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+
+	"github.com/damonswayn/newtalk/internal/interpreter"
 )
 
 type cliCommand string
@@ -21,9 +23,16 @@ type cliConfig struct {
 	Script    string
 	ImagePath string
 	NoImage   bool
+	Debug     debugOptions
 	Test      testCommand
 	Format    fileCommand
 	Check     fileCommand
+}
+
+type debugOptions struct {
+	Trace     bool
+	TraceSpec string
+	DumpAST   bool
 }
 
 type testCommand struct {
@@ -41,6 +50,9 @@ func parseCLIArgs(args []string) (cliConfig, error) {
 	globalArgs, remainingArgs, err := extractKnownFlags(args, map[string]bool{
 		"--image":    true,
 		"--no-image": false,
+		"--debug":    false,
+		"--dump-ast": false,
+		"--trace":    true,
 	})
 	if err != nil {
 		return cliConfig{}, err
@@ -49,7 +61,19 @@ func parseCLIArgs(args []string) (cliConfig, error) {
 	globalFlags := newFlagSet("newtalk")
 	globalFlags.StringVar(&config.ImagePath, "image", "", "")
 	globalFlags.BoolVar(&config.NoImage, "no-image", false, "")
+	globalFlags.BoolVar(&config.Debug.Trace, "debug", false, "")
+	globalFlags.StringVar(&config.Debug.TraceSpec, "trace", "", "")
+	globalFlags.BoolVar(&config.Debug.DumpAST, "dump-ast", false, "")
 	if err := globalFlags.Parse(globalArgs); err != nil {
+		return cliConfig{}, err
+	}
+	if config.Debug.Trace && config.Debug.TraceSpec == "" {
+		config.Debug.TraceSpec = "all"
+	}
+	if config.Debug.TraceSpec != "" {
+		config.Debug.Trace = true
+	}
+	if err := interpreter.ValidateTraceSpec(config.Debug.TraceSpec); err != nil {
 		return cliConfig{}, err
 	}
 

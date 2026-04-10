@@ -34,6 +34,12 @@ type NtInteger struct {
 }
 
 func (n *NtInteger) Send(sel string, args []Object) (Object, error) {
+	if result, handled, err := handleReflectionSend("NtInteger", n, sel, args, func(target string) bool {
+		return supportsSelectorWithClass(n.Class(), target, "+", "-", "*", "/", "%", "==", "!=", "<", ">", "<=", ">=", "sqrt", "toString", "toFloat")
+	}); handled {
+		return result, err
+	}
+
 	switch sel {
 	case "+", "-", "*", "/", "%":
 		if len(args) != 1 {
@@ -152,6 +158,12 @@ type NtFloat struct {
 }
 
 func (n *NtFloat) Send(sel string, args []Object) (Object, error) {
+	if result, handled, err := handleReflectionSend("NtFloat", n, sel, args, func(target string) bool {
+		return supportsSelectorWithClass(n.Class(), target, "+", "-", "*", "/", "==", "!=", "<", ">", "<=", ">=", "sqrt", "toString", "toInteger")
+	}); handled {
+		return result, err
+	}
+
 	switch sel {
 	case "+", "-", "*", "/":
 		if len(args) != 1 {
@@ -264,6 +276,16 @@ type NtString struct {
 }
 
 func (n *NtString) Send(sel string, args []Object) (Object, error) {
+	if result, handled, err := handleReflectionSend("NtString", n, sel, args, func(target string) bool {
+		return supportsSelector(target,
+			"++", "length", "==", "!=", "<", "split", "contains", "trim", "toUpper", "toLower",
+			"substring", "matchesRegex", "findRegex", "findAllRegex", "replaceRegex", "startsWith",
+			"endsWith", "replace", "repeat", "padLeft", "padRight", "toString", "toInteger", "toFloat",
+		)
+	}); handled {
+		return result, err
+	}
+
 	builtins := BuiltinsFor(n)
 	switch sel {
 	case "++":
@@ -553,6 +575,12 @@ type NtBool struct {
 }
 
 func (n *NtBool) Send(sel string, args []Object) (Object, error) {
+	if result, handled, err := handleReflectionSend("NtBool", n, sel, args, func(target string) bool {
+		return supportsSelector(target, "!", "&&", "||", "==", "!=", "toString")
+	}); handled {
+		return result, err
+	}
+
 	switch sel {
 	case "!":
 		return NewBool(!n.Value), nil
@@ -629,6 +657,12 @@ var NtNilValue = &NtNil{}
 type NtNil struct{}
 
 func (n *NtNil) Send(sel string, args []Object) (Object, error) {
+	if result, handled, err := handleReflectionSend("NtNil", n, sel, args, func(target string) bool {
+		return supportsSelector(target, "==", "!=", "toString")
+	}); handled {
+		return result, err
+	}
+
 	switch sel {
 	case "==":
 		if len(args) != 1 {
@@ -668,6 +702,12 @@ type NtSymbol struct {
 }
 
 func (n *NtSymbol) Send(sel string, args []Object) (Object, error) {
+	if result, handled, err := handleReflectionSend("NtSymbol", n, sel, args, func(target string) bool {
+		return supportsSelector(target, "==", "!=", "toString")
+	}); handled {
+		return result, err
+	}
+
 	switch sel {
 	case "==", "!=":
 		if len(args) != 1 {

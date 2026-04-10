@@ -477,6 +477,25 @@ Assertions: `assertEqual`, `assertTrue`, `assertFalse`, `assertNil`, `assertThro
 
 ## Standard Library Reference
 
+### Reflection
+
+| Method | Description |
+|--------|-------------|
+| `respondsTo(selector)` | True if the receiver understands the selector |
+| `perform(selector, ...)` | Dynamically send a selector with inline arguments |
+| `performWithArguments(selector, args)` | Dynamically send a selector with an argument array |
+| `className` | User-facing runtime type name |
+| `selectors` | Array of symbols understood by the receiver |
+| `name` | Name of a class or module |
+| `superclass` | Superclass of a class object, or nil |
+| `instanceSelectors` | Instance-side selectors defined by a class |
+| `classSelectors` | Class-side selectors defined by a class |
+| `protocols` | Declared protocol names adopted by a class |
+| `methodSource(selector)` | Source for an instance method, or nil if unavailable |
+| `classMethodSource(selector)` | Source for a class-side method, or nil if unavailable |
+| `defines(selector)` | True if the instance method is defined directly on this class |
+| `definesClass(selector)` | True if the class-side method is defined directly on this class |
+
 ### Array
 
 | Method | Description |
@@ -487,12 +506,17 @@ Assertions: `assertEqual`, `assertTrue`, `assertFalse`, `assertNil`, `assertThro
 | `each(block)` | Iterate with a block |
 | `map(block)` | Transform each element |
 | `filter(block)` | Keep elements where block returns true |
+| `reject(block)` | Keep elements where block returns false |
 | `reduce(initial, block)` | Fold into a single value |
+| `inject(initial, block)` | Alias for `reduce` |
 | `flatMap(block)` | Map then flatten one level |
 | `first` | First element or nil |
 | `last` | Last element or nil |
 | `isEmpty` | True if length is 0 |
 | `contains(value)` | True if value is in the array |
+| `detect(block)` | First element where block returns true, or nil |
+| `anySatisfy(block)` | True if any element satisfies the block |
+| `allSatisfy(block)` | True if every element satisfies the block |
 | `indexOf(value)` | Index of first occurrence, or -1 |
 | `reverse` | New array in reverse order |
 | `zip(other)` | Pair elements from two arrays |

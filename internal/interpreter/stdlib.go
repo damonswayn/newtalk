@@ -25,7 +25,7 @@ func newWithStdlibSource(w io.Writer, r io.Reader, source string) (*Interpreter,
 }
 
 func (interp *Interpreter) loadStdlibFromSource(source string) error {
-	tokens, err := lexer.Tokenize(source)
+	tokens, err := lexer.TokenizeFile("<stdlib>", source)
 	if err != nil {
 		return fmt.Errorf("stdlib lex error: %w", err)
 	}

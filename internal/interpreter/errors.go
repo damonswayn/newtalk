@@ -9,9 +9,16 @@ import (
 )
 
 // CallFrame records a single entry in the call stack for error reporting.
+type FrameBinding struct {
+	Name  string
+	Value string
+}
+
 type CallFrame struct {
-	Name string
-	Pos  lexer.Position
+	Name   string
+	Pos    lexer.Position
+	Self   string
+	Locals []FrameBinding
 }
 
 // RuntimeError represents an error during interpretation with source position

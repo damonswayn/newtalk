@@ -71,6 +71,9 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 	case *parser.MessageSend:
 		return interp.evalMessageSend(node, env)
 
+	case *parser.CascadeExpr:
+		return interp.evalCascadeExpr(node, env)
+
 	case *parser.MatchExpr:
 		return interp.evalMatch(node, env)
 
@@ -174,6 +177,7 @@ func (interp *Interpreter) evalBinaryExpr(node *parser.BinaryExpr, env *runtime.
 		return nil, err
 	}
 
+	interp.tracef("send", "send %q to %s with %d arg(s) at %s", node.Op, debugNodeName(left), 1, node.Pos())
 	result, sendErr := left.Send(node.Op, []runtime.Object{right})
 	if sendErr != nil {
 		return nil, interp.runtimeError(node.Pos(), sendErr.Error())
@@ -190,6 +194,7 @@ func (interp *Interpreter) evalUnaryExpr(node *parser.UnaryExpr, env *runtime.En
 
 	switch node.Op {
 	case "!":
+		interp.tracef("send", "send %q to %s with %d arg(s) at %s", node.Op, debugNodeName(operand), 0, node.Pos())
 		result, sendErr := operand.Send("!", nil)
 		if sendErr != nil {
 			return nil, interp.runtimeError(node.Pos(), sendErr.Error())
@@ -246,12 +251,15 @@ func (interp *Interpreter) evalSpawnExpr(node *parser.SpawnExpr, env *runtime.En
 	}
 
 	future := runtime.NewFuture()
+	interp.tracef("future", "spawn created future#%d at %s", future.ID(), node.Pos())
 	go func() {
 		result, callErr := callable.Send("call", nil)
 		if callErr != nil {
+			interp.tracef("future", "future#%d resolved with error: %v", future.ID(), callErr)
 			future.Resolve(nil, callErr)
 			return
 		}
+		interp.tracef("future", "future#%d resolved successfully", future.ID())
 		future.Resolve(result, nil)
 	}()
 
@@ -288,8 +296,10 @@ func (interp *Interpreter) evalAwaitExpr(node *parser.AwaitExpr, env *runtime.En
 		return nil, interp.runtimeError(node.Pos(), fmt.Sprintf("await expects a future, got %T", val))
 	}
 
+	interp.tracef("future", "await future#%d at %s", future.ID(), node.Pos())
 	result, awaitErr := future.Await()
 	if awaitErr == nil {
+		interp.tracef("future", "await future#%d completed", future.ID())
 		return result, nil
 	}
 
@@ -330,16 +340,13 @@ func (interp *Interpreter) evalBlock(node *parser.BlockLit, env *runtime.Env) *r
 
 // evalMessageSend handles both freestanding calls (Receiver==nil) and dot-syntax calls.
 func (interp *Interpreter) evalMessageSend(node *parser.MessageSend, env *runtime.Env) (runtime.Object, error) {
-	args := make([]runtime.Object, len(node.Args))
-	for i, argExpr := range node.Args {
-		val, err := interp.eval(argExpr, env)
+	if node.Receiver == nil {
+		args, err := interp.evalArgs(node.Args, env)
 		if err != nil {
 			return nil, err
 		}
-		args[i] = val
-	}
 
-	if node.Receiver == nil {
+		interp.tracef("send", "send %q with %d arg(s) at %s", node.Selector, len(args), node.Pos())
 		obj, err := env.Get(node.Selector)
 		if err != nil {
 			return nil, interp.runtimeError(node.Pos(), err.Error())
@@ -355,15 +362,59 @@ func (interp *Interpreter) evalMessageSend(node *parser.MessageSend, env *runtim
 	if err != nil {
 		return nil, err
 	}
+	return interp.evalMessageSendWithReceiver(node, receiver, env)
+}
+
+func (interp *Interpreter) evalCascadeExpr(node *parser.CascadeExpr, env *runtime.Env) (runtime.Object, error) {
+	receiver, err := interp.eval(node.Receiver, env)
+	if err != nil {
+		return nil, err
+	}
+	if len(node.Messages) == 0 {
+		return receiver, nil
+	}
+
+	var result runtime.Object = runtime.NtNilValue
+	for i := range node.Messages {
+		result, err = interp.evalMessageSendWithReceiver(&node.Messages[i], receiver, env)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+func (interp *Interpreter) evalArgs(argExprs []parser.Expr, env *runtime.Env) ([]runtime.Object, error) {
+	args := make([]runtime.Object, len(argExprs))
+	for i, argExpr := range argExprs {
+		val, err := interp.eval(argExpr, env)
+		if err != nil {
+			return nil, err
+		}
+		args[i] = val
+	}
+	return args, nil
+}
+
+func (interp *Interpreter) evalMessageSendWithReceiver(node *parser.MessageSend, receiver runtime.Object, env *runtime.Env) (runtime.Object, error) {
+	args, err := interp.evalArgs(node.Args, env)
+	if err != nil {
+		return nil, err
+	}
+
 	if node.NilSafe {
 		if _, isNil := receiver.(*runtime.NtNil); isNil {
 			return runtime.NtNilValue, nil
 		}
 	}
+
+	if actor, ok := receiver.(*runtime.NtActorRef); ok {
+		interp.tracef("actor", "send %q to actor#%d(%s) with %d arg(s) at %s", node.Selector, actor.ID(), actor.Name(), len(args), node.Pos())
+	}
+	interp.tracef("send", "send %q to %s with %d arg(s) at %s", node.Selector, debugNodeName(receiver), len(args), node.Pos())
+
 	var result runtime.Object
 	var sendErr error
-	// When the receiver is a module and the call used explicit parentheses,
-	// use Call so that zero-arg functions are invoked rather than returned.
 	if mod, ok := receiver.(*runtime.NtModule); ok && node.HasParens {
 		result, sendErr = mod.Call(node.Selector, args)
 	} else {

@@ -71,7 +71,7 @@ func (p *Parser) isStatementTerminator() bool {
 	switch p.current().Type {
 	case lexer.TokenRBrace, lexer.TokenEOF,
 		lexer.TokenLet, lexer.TokenVar, lexer.TokenFunc, lexer.TokenClassFunc,
-		lexer.TokenClass, lexer.TokenTrait, lexer.TokenModule, lexer.TokenImport,
+		lexer.TokenClass, lexer.TokenTrait, lexer.TokenProtocol, lexer.TokenModule, lexer.TokenImport,
 		lexer.TokenExport, lexer.TokenCase, lexer.TokenElse, lexer.TokenReturn,
 		lexer.TokenTry, lexer.TokenThrow:
 		return true
@@ -112,6 +112,8 @@ func (p *Parser) parseTopLevel() (Decl, error) {
 		return p.parseClassDecl()
 	case lexer.TokenTrait:
 		return p.parseTraitDecl()
+	case lexer.TokenProtocol:
+		return p.parseProtocolDecl()
 	case lexer.TokenModule:
 		return p.parseModuleDecl()
 	case lexer.TokenImport:
@@ -462,6 +464,7 @@ func (p *Parser) parseClassDecl() (*ClassDecl, error) {
 
 	superclass := ""
 	var traits []string
+	var protocols []string
 
 	// Parse inheritance: "class Foo : Bar + Trait1 + Trait2"
 	if p.match(lexer.TokenColon) {
@@ -477,6 +480,21 @@ func (p *Parser) parseClassDecl() (*ClassDecl, error) {
 				return nil, err
 			}
 			traits = append(traits, traitName.Literal)
+		}
+	}
+
+	if p.match(lexer.TokenImplements) {
+		protoName, err := p.expect(lexer.TokenIdent)
+		if err != nil {
+			return nil, err
+		}
+		protocols = append(protocols, protoName.Literal)
+		for p.match(lexer.TokenPlus) {
+			protoName, err := p.expect(lexer.TokenIdent)
+			if err != nil {
+				return nil, err
+			}
+			protocols = append(protocols, protoName.Literal)
 		}
 	}
 
@@ -520,6 +538,7 @@ func (p *Parser) parseClassDecl() (*ClassDecl, error) {
 		Name:         name.Literal,
 		Superclass:   superclass,
 		Traits:       traits,
+		Protocols:    protocols,
 		InstanceVars: ivars,
 		Methods:      methods,
 		DeclPos:      tok.Pos,
@@ -607,6 +626,61 @@ func (p *Parser) parseTraitDecl() (*TraitDecl, error) {
 		RequiredMethods: required,
 		ProvidedMethods: provided,
 		DeclPos:         tok.Pos,
+	}, nil
+}
+
+func (p *Parser) parseProtocolDecl() (*ProtocolDecl, error) {
+	tok := p.advance() // consume 'protocol'
+	name, err := p.expect(lexer.TokenIdent)
+	if err != nil {
+		return nil, err
+	}
+
+	var protocols []string
+	if p.match(lexer.TokenColon) {
+		protoName, err := p.expect(lexer.TokenIdent)
+		if err != nil {
+			return nil, err
+		}
+		protocols = append(protocols, protoName.Literal)
+		for p.match(lexer.TokenPlus) {
+			protoName, err := p.expect(lexer.TokenIdent)
+			if err != nil {
+				return nil, err
+			}
+			protocols = append(protocols, protoName.Literal)
+		}
+	}
+
+	if _, err := p.expect(lexer.TokenLBrace); err != nil {
+		return nil, err
+	}
+
+	var methods []MethodDecl
+	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
+		if !p.check(lexer.TokenFunc) {
+			return nil, p.errorf("unexpected %s in protocol body", p.current().Type)
+		}
+
+		m, err := p.parseMethodDecl(false, false)
+		if err != nil {
+			return nil, err
+		}
+		if m.Body != nil {
+			return nil, p.errorf("protocol methods cannot have bodies")
+		}
+		methods = append(methods, *m)
+	}
+
+	if _, err := p.expect(lexer.TokenRBrace); err != nil {
+		return nil, err
+	}
+
+	return &ProtocolDecl{
+		Name:      name.Literal,
+		Protocols: protocols,
+		Methods:   methods,
+		DeclPos:   tok.Pos,
 	}, nil
 }
 
@@ -1242,7 +1316,106 @@ func (p *Parser) parsePostfix() (Expr, error) {
 		}
 	}
 
+	if p.check(lexer.TokenSemicolon) {
+		return p.parseCascade(expr)
+	}
+
 	return expr, nil
+}
+
+func (p *Parser) parseCascade(expr Expr) (Expr, error) {
+	first, ok := expr.(*MessageSend)
+	if !ok || first.Receiver == nil {
+		return nil, p.errorf("cascade requires a message send with a receiver")
+	}
+
+	receiver := first.Receiver
+	messages := []MessageSend{cascadeFragment(first)}
+
+	for p.match(lexer.TokenSemicolon) {
+		message, err := p.parseCascadeMessage(receiver.Pos())
+		if err != nil {
+			return nil, err
+		}
+		messages = append(messages, *message)
+	}
+
+	return &CascadeExpr{
+		Receiver: receiver,
+		Messages: messages,
+		ExprPos:  expr.Pos(),
+	}, nil
+}
+
+func cascadeFragment(send *MessageSend) MessageSend {
+	return MessageSend{
+		Selector:  send.Selector,
+		Args:      append([]Expr(nil), send.Args...),
+		Labels:    append([]string(nil), send.Labels...),
+		NilSafe:   send.NilSafe,
+		HasParens: send.HasParens,
+		ExprPos:   send.ExprPos,
+	}
+}
+
+func (p *Parser) parseCascadeMessage(pos lexer.Position) (*MessageSend, error) {
+	if p.check(lexer.TokenIdent) {
+		name := p.advance()
+		if p.check(lexer.TokenLParen) {
+			p.advance()
+			if p.check(lexer.TokenRParen) {
+				p.advance()
+				return &MessageSend{
+					Selector:  name.Literal,
+					HasParens: true,
+					ExprPos:   pos,
+				}, nil
+			}
+
+			args, labels, err := p.parseCallArgs()
+			if err != nil {
+				return nil, err
+			}
+			if _, err := p.expect(lexer.TokenRParen); err != nil {
+				return nil, err
+			}
+
+			selector := name.Literal
+			if len(labels) > 0 {
+				selector = buildKeywordSelector(name.Literal, labels)
+			}
+
+			return &MessageSend{
+				Selector:  selector,
+				Args:      args,
+				Labels:    labels,
+				HasParens: true,
+				ExprPos:   pos,
+			}, nil
+		}
+
+		return &MessageSend{
+			Selector: name.Literal,
+			ExprPos:  pos,
+		}, nil
+	}
+
+	if p.match(lexer.TokenLBracket) {
+		index, err := p.parseExpr()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.expect(lexer.TokenRBracket); err != nil {
+			return nil, err
+		}
+		return &MessageSend{
+			Selector: "at",
+			Args:     []Expr{index},
+			ExprPos:  pos,
+		}, nil
+	}
+
+	return nil, p.errorf("expected cascade message after ';'")
 }
 
 func (p *Parser) parseCallArgs() ([]Expr, []string, error) {

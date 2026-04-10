@@ -90,6 +90,7 @@ func TestPrinterExprRoundTrip(t *testing.T) {
 		{"subscript", "arr[0]"},
 		{"message_unary", "obj.length"},
 		{"message_with_args", "obj.add(1, 2)"},
+		{"cascade", "obj.push(1); push(2); length"},
 		{"message_no_receiver", "println(42)"},
 		{"message_no_receiver_no_args", "println()"},
 		{"block_no_params", "{ return 1 }"},
@@ -239,6 +240,41 @@ func TestPrinterDeclRoundTrip(t *testing.T) {
 	}
 }
 
+func TestPrintProgramStatementSpacing(t *testing.T) {
+	consecutiveStmts := &Program{
+		Decls: []Decl{
+			&StmtDecl{
+				Stmt:    &ExprStmt{Expr: &Ident{Name: "first"}},
+				DeclPos: lexer.Position{Line: 1, Column: 1},
+			},
+			&StmtDecl{
+				Stmt:    &ExprStmt{Expr: &Ident{Name: "second"}},
+				DeclPos: lexer.Position{Line: 2, Column: 1},
+			},
+		},
+	}
+	if got := PrintProgram(consecutiveStmts); got != "first\nsecond" {
+		t.Fatalf("consecutive stmt decls: got %q, want %q", got, "first\nsecond")
+	}
+
+	mixedDecls := &Program{
+		Decls: []Decl{
+			&StmtDecl{
+				Stmt:    &ExprStmt{Expr: &Ident{Name: "first"}},
+				DeclPos: lexer.Position{Line: 1, Column: 1},
+			},
+			&LetDecl{
+				Name:    "x",
+				Value:   &IntLit{Value: 1},
+				DeclPos: lexer.Position{Line: 2, Column: 1},
+			},
+		},
+	}
+	if got := PrintProgram(mixedDecls); got != "first\nlet x = 1" {
+		t.Fatalf("mixed decl spacing: got %q, want %q", got, "first\nlet x = 1")
+	}
+}
+
 func TestPrinterClassDeclRoundTrip(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -247,6 +283,7 @@ func TestPrinterClassDeclRoundTrip(t *testing.T) {
 		{"simple_class", `class Point { let x let y func getX() { return self.x } }`},
 		{"class_with_super", `class Dog : Animal { func speak() { return "woof" } }`},
 		{"class_with_traits", `class Dog : Animal + Serializable { func speak() { return "woof" } }`},
+		{"class_with_protocols", `class Dog : Animal + Serializable implements Printable + Hashable { func speak() { return "woof" } }`},
 		{"class_func_method", `class Foo { class func create() { return 1 } }`},
 	}
 
@@ -261,6 +298,20 @@ func TestPrinterClassDeclRoundTrip(t *testing.T) {
 
 func TestPrinterTraitDeclRoundTrip(t *testing.T) {
 	source := `trait Printable { require func toString() func print() { println(self.toString()) } }`
+	decl := parseDeclFrom(t, source)
+	printed := PrintDecl(decl)
+	reparseDeclSource(t, printed)
+}
+
+func TestPrinterProtocolDeclRoundTrip(t *testing.T) {
+	source := `protocol Printable { func toString() -> String func print() -> String }`
+	decl := parseDeclFrom(t, source)
+	printed := PrintDecl(decl)
+	reparseDeclSource(t, printed)
+}
+
+func TestPrinterProtocolDeclWithInheritanceRoundTrip(t *testing.T) {
+	source := `protocol PrettyPrintable : Printable + Formattable { func toString() -> String }`
 	decl := parseDeclFrom(t, source)
 	printed := PrintDecl(decl)
 	reparseDeclSource(t, printed)
@@ -468,4 +519,25 @@ func TestPrinterOperatorMethod(t *testing.T) {
 	decl := parseDeclFrom(t, source)
 	printed := PrintDecl(decl)
 	reparseDeclSource(t, printed)
+}
+
+func TestPrintMethodDeclLabeledParamWithoutType(t *testing.T) {
+	md := &MethodDecl{
+		Selector: "at:default:",
+		Params: []Param{
+			{Name: "value"},
+			{
+				Label:   "default",
+				Name:    "default",
+				Default: &IntLit{Value: 0},
+			},
+		},
+	}
+
+	printed := PrintMethodDecl(md)
+	if printed != "func at(value, default: = 0) { }" {
+		t.Fatalf("printed: got %q, want %q", printed, "func at(value, default: = 0) { }")
+	}
+
+	reparseDeclSource(t, "class __T__ { "+printed+" }")
 }

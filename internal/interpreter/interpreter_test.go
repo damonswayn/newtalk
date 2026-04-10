@@ -2,6 +2,7 @@ package interpreter
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -108,6 +109,17 @@ func assertNil(t *testing.T, obj runtime.Object) {
 	if _, ok := obj.(*runtime.NtNil); !ok {
 		t.Fatalf("expected *NtNil, got %T (%v)", obj, obj)
 	}
+}
+
+func frameBindingValue(t *testing.T, bindings []FrameBinding, name string) string {
+	t.Helper()
+	for _, binding := range bindings {
+		if binding.Name == name {
+			return binding.Value
+		}
+	}
+	t.Fatalf("binding %q not found in %+v", name, bindings)
+	return ""
 }
 
 // captureOutput lexes, parses, and runs the input, returning whatever was
@@ -491,6 +503,49 @@ func TestStackTraceIncludesBlock(t *testing.T) {
 	}
 }
 
+func TestStackTraceCapturesFrameSelfAndLocals(t *testing.T) {
+	err := evalProgramError(t, `
+		class Counter {
+			class func new(start) { return self.alloc().init(start) }
+			func init(start) {
+				self.count = start
+				return self
+			}
+			func explode(delta) {
+				let total = self.count + delta
+				return total + badVar
+			}
+		}
+
+		Counter.new(2).explode(3)
+	`)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+
+	var runtimeErr *RuntimeError
+	if !errors.As(err, &runtimeErr) {
+		t.Fatalf("expected RuntimeError, got %T", err)
+	}
+	if len(runtimeErr.Stack) == 0 {
+		t.Fatal("expected stack frames")
+	}
+
+	frame := runtimeErr.Stack[0]
+	if frame.Name != "Counter.explode" {
+		t.Fatalf("frame.Name = %q, want %q", frame.Name, "Counter.explode")
+	}
+	if frame.Self != "<Counter instance>" {
+		t.Fatalf("frame.Self = %q, want %q", frame.Self, "<Counter instance>")
+	}
+	if got := frameBindingValue(t, frame.Locals, "delta"); got != "3" {
+		t.Fatalf("delta binding = %q, want %q", got, "3")
+	}
+	if got := frameBindingValue(t, frame.Locals, "total"); got != "5" {
+		t.Fatalf("total binding = %q, want %q", got, "5")
+	}
+}
+
 func TestRuntimeErrorIncludesPosition(t *testing.T) {
 	src := `let x = badVar`
 	err := evalProgramError(t, src)
@@ -501,6 +556,95 @@ func TestRuntimeErrorIncludesPosition(t *testing.T) {
 	msg := err.Error()
 	if !strings.Contains(msg, ":") {
 		t.Errorf("expected position in error message, got: %s", msg)
+	}
+}
+
+func TestDebugTraceLogsExecution(t *testing.T) {
+	src := `
+func inc(x) {
+    return x + 1
+}
+let x = inc(2)
+`
+	tokens, err := lexer.Tokenize(src)
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		t.Fatalf("parser error: %v", err)
+	}
+
+	var debug bytes.Buffer
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	interp.SetDebug(true, false, &debug)
+	if err := interp.Run(prog); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	output := debug.String()
+	if !strings.Contains(output, "debug[exec]: exec MethodDecl") {
+		t.Fatalf("expected method execution trace, got:\n%s", output)
+	}
+	if !strings.Contains(output, "debug[call]: call inc") {
+		t.Fatalf("expected callable trace, got:\n%s", output)
+	}
+	if !strings.Contains(output, `send "+"`) {
+		t.Fatalf("expected message send trace, got:\n%s", output)
+	}
+}
+
+func TestDebugTraceCategoryFiltersOutput(t *testing.T) {
+	src := `
+func inc(x) {
+    return x + 1
+}
+let x = inc(2)
+`
+	tokens, err := lexer.Tokenize(src)
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		t.Fatalf("parser error: %v", err)
+	}
+
+	var debug bytes.Buffer
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	interp.SetDebugTrace("call", false, &debug)
+	if err := interp.Run(prog); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	output := debug.String()
+	if !strings.Contains(output, "debug[call]: call inc") {
+		t.Fatalf("expected call trace, got:\n%s", output)
+	}
+	if strings.Contains(output, "debug[send]:") {
+		t.Fatalf("did not expect send trace, got:\n%s", output)
+	}
+	if strings.Contains(output, "debug[exec]:") {
+		t.Fatalf("did not expect exec trace, got:\n%s", output)
+	}
+}
+
+func TestDebugASTDumpLogsProgram(t *testing.T) {
+	src := `let x = 42`
+	var debug bytes.Buffer
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	interp.SetDebug(false, true, &debug)
+
+	if _, err := interp.Eval(src); err != nil {
+		t.Fatalf("Eval: %v", err)
+	}
+
+	output := debug.String()
+	if !strings.Contains(output, "debug: AST") {
+		t.Fatalf("expected AST header, got:\n%s", output)
+	}
+	if !strings.Contains(output, `"type": "Program"`) {
+		t.Fatalf("expected AST dump, got:\n%s", output)
 	}
 }
 
@@ -659,6 +803,17 @@ func TestEvalShortCircuitAnd(t *testing.T) {
 func TestEvalShortCircuitOr(t *testing.T) {
 	// true || (error-producing-expr) should not evaluate the right side.
 	assertBool(t, evalProgram(t, "let _r = true || undefinedVar"), true)
+}
+
+func TestEvalOrPropagatesRightHandSideError(t *testing.T) {
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	_, err := interp.Eval("let _r = false || undefinedVar")
+	if err == nil {
+		t.Fatal("expected error for undefined variable on right side of ||")
+	}
+	if !strings.Contains(err.Error(), "undefined variable") {
+		t.Fatalf("unexpected error: %v", err)
+	}
 }
 
 func TestEvalFuncMissingArgs(t *testing.T) {
@@ -929,6 +1084,129 @@ func TestEvalDoesNotUnderstandWithArgs(t *testing.T) {
 	`), 7)
 }
 
+func TestEvalDoesNotUnderstandWithMessageObject(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		class Proxy {
+			func doesNotUnderstand(message: Message) {
+				return message.selectorString ++ ":" ++ message.argumentCount.toString
+			}
+		}
+		let _r = Proxy.alloc().greet("Ada")
+	`), "greet:1")
+}
+
+func TestEvalDoesNotUnderstandMessageCanForward(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		class Target {
+			func greet(name) {
+				return "hi " ++ name
+			}
+		}
+		class Proxy {
+			func init(target) {
+				self.target = target
+				return self
+			}
+			func doesNotUnderstand(message: Message) {
+				return message.sendTo(self.target)
+			}
+		}
+		let _r = Proxy.alloc().init(Target.alloc()).greet("Ada")
+	`), "hi Ada")
+}
+
+func TestEvalRespondsToAndPerform(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		class Greeter {
+			func hello { return "hi" }
+		}
+		let g = Greeter.alloc()
+		var result = "missing"
+		if (g.respondsTo(:hello)) {
+			result = g.perform(:hello)
+		}
+		let _r = result
+	`), "hi")
+}
+
+func TestEvalCascadeSendsReuseReceiver(t *testing.T) {
+	assertInt(t, evalProgram(t, `
+		let xs = [1, 2]
+		let _r = xs.push(3); push(4); length
+	`), 4)
+}
+
+func TestEvalPerformWithArguments(t *testing.T) {
+	assertString(t, evalProgram(t, `
+		class Greeter {
+			func greet(name) { return "hi " ++ name }
+		}
+		let g = Greeter.alloc()
+		let _r = g.performWithArguments(:greet, ["world"])
+	`), "hi world")
+}
+
+func TestEvalSelectorsAndClassName(t *testing.T) {
+	assertBool(t, evalProgram(t, `
+		class Greeter {
+			func hello { return "hi" }
+		}
+		let g = Greeter.alloc()
+		var sawHello = false
+		var sawRespondsTo = false
+		g.selectors.each((sel) => {
+			if (sel == :hello) { sawHello = true }
+			if (sel == :respondsTo) { sawRespondsTo = true }
+		})
+		let _r = g.className == "Greeter" && sawHello && sawRespondsTo
+	`), true)
+}
+
+func TestEvalClassBrowserMessages(t *testing.T) {
+	assertBool(t, evalProgram(t, `
+		protocol Printable {
+			func toString -> String
+		}
+
+		class Animal {
+			func speak { return "?" }
+		}
+
+		class Dog : Animal implements Printable {
+			class func species { return "dog" }
+			func bark { return "woof" }
+			func toString -> String { return "dog" }
+		}
+
+		var sawSpeak = false
+		var sawBark = false
+		var sawSpecies = false
+		var sawPrintable = false
+		Dog.instanceSelectors.each((sel) => {
+			if (sel == :speak) { sawSpeak = true }
+			if (sel == :bark) { sawBark = true }
+		})
+		Dog.classSelectors.each((sel) => {
+			if (sel == :species) { sawSpecies = true }
+		})
+		Dog.protocols.each((name) => {
+			if (name == "Printable") { sawPrintable = true }
+		})
+		let barkSource = Dog.methodSource(:bark)
+		let speciesSource = Dog.classMethodSource(:species)
+		let definesBark = Dog.defines(:bark)
+		let definesSpeak = Dog.defines(:speak)
+		let definesSpecies = Dog.definesClass(:species)
+		let _r = Dog.name == "Dog" &&
+			Dog.superclass.name == "Animal" &&
+			sawSpeak && sawBark && sawSpecies && sawPrintable &&
+			definesBark && !definesSpeak && definesSpecies &&
+			barkSource.contains("func bark") &&
+			speciesSource.contains("class func species") &&
+			Dog.methodSource(:missing) == nil
+	`), true)
+}
+
 func TestEvalRangeStartNotInteger(t *testing.T) {
 	_, err := tryEvalProgram(`let x = "a"..10`)
 	if err == nil {
@@ -1059,12 +1337,24 @@ func TestEvalMultipleTraits(t *testing.T) {
 
 func TestEvalTraitMethodOverriddenByClass(t *testing.T) {
 	assertString(t, evalProgram(t, `
-		trait Default { func value { return "default" } }
-		class Custom : Default {
-			func value { return "custom" }
-		}
-		let _r = Custom.alloc().value
-	`), "custom")
+			trait Default { func value { return "default" } }
+			class Custom : Default {
+				func value { return "custom" }
+			}
+			let _r = Custom.alloc().value
+		`), "custom")
+}
+
+func TestEvalProtocolDeclIsRuntimeNoOp(t *testing.T) {
+	assertString(t, evalProgram(t, `
+			protocol Printable {
+				func toString -> String
+			}
+			class Pair implements Printable {
+				func toString -> String { return "pair" }
+			}
+			let _r = Pair.alloc().toString
+		`), "pair")
 }
 
 func TestEvalDuplicateVarError(t *testing.T) {
@@ -1863,6 +2153,36 @@ func TestMultipleSpawns(t *testing.T) {
 	`), 60)
 }
 
+func TestFutureDebugTraceIncludesIDs(t *testing.T) {
+	src := `
+		let f = spawn { 2 + 3 }
+		let _r = await f
+	`
+	tokens, err := lexer.Tokenize(src)
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		t.Fatalf("parser error: %v", err)
+	}
+
+	var debug bytes.Buffer
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	interp.SetDebugTrace("future", false, &debug)
+	if err := interp.Run(prog); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	output := debug.String()
+	if !strings.Contains(output, "future#") {
+		t.Fatalf("expected future ID trace, got:\n%s", output)
+	}
+	if !strings.Contains(output, "await future#") {
+		t.Fatalf("expected await trace, got:\n%s", output)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Actor tests
 // ---------------------------------------------------------------------------
@@ -1945,6 +2265,39 @@ func TestActorMethodError(t *testing.T) {
 			_r = "caught"
 		}
 	`), "caught")
+}
+
+func TestActorDebugTraceIncludesIDs(t *testing.T) {
+	src := `
+		actor Counter {
+			func get() { return 1 }
+		}
+		let c = Counter.new()
+		let _r = await c.get()
+	`
+	tokens, err := lexer.Tokenize(src)
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	prog, err := parser.Parse(tokens)
+	if err != nil {
+		t.Fatalf("parser error: %v", err)
+	}
+
+	var debug bytes.Buffer
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	interp.SetDebugTrace("actor", false, &debug)
+	if err := interp.Run(prog); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	output := debug.String()
+	if !strings.Contains(output, "actor#") {
+		t.Fatalf("expected actor ID trace, got:\n%s", output)
+	}
+	if !strings.Contains(output, `send "get" to actor#`) {
+		t.Fatalf("expected actor send trace, got:\n%s", output)
+	}
 }
 
 func TestActorFireAndForget(t *testing.T) {

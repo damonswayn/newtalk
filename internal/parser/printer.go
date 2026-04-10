@@ -11,14 +11,8 @@ func PrintProgram(prog *Program) string {
 	var b strings.Builder
 	for i, decl := range prog.Decls {
 		writeDecl(&b, decl, 0)
-		// Add blank line between top-level declarations (except between
-		// consecutive expression statements which are likely REPL-style lines)
 		if i < len(prog.Decls)-1 {
-			_, isStmt1 := decl.(*StmtDecl)
-			_, isStmt2 := prog.Decls[i+1].(*StmtDecl)
-			if !(isStmt1 && isStmt2) {
-				b.WriteByte('\n')
-			}
+			b.WriteByte('\n')
 		}
 	}
 	return b.String()
@@ -115,6 +109,9 @@ func writeExpr(b *strings.Builder, expr Expr) {
 	case *MessageSend:
 		writeMessageSend(b, e)
 
+	case *CascadeExpr:
+		writeCascadeExpr(b, e)
+
 	case *BlockLit:
 		writeBlockLit(b, e)
 
@@ -198,6 +195,46 @@ func writeMessageSend(b *strings.Builder, ms *MessageSend) {
 	} else {
 		// Free function call: func(args)
 		b.WriteString(baseName)
+		b.WriteByte('(')
+		if len(ms.Args) > 0 {
+			writeCallArgs(b, ms.Args, labels)
+		}
+		b.WriteByte(')')
+	}
+}
+
+func writeCascadeExpr(b *strings.Builder, cascade *CascadeExpr) {
+	if len(cascade.Messages) == 0 {
+		writeExpr(b, cascade.Receiver)
+		return
+	}
+
+	writeExpr(b, cascade.Receiver)
+	writeCascadeMessage(b, &cascade.Messages[0], true)
+	for i := 1; i < len(cascade.Messages); i++ {
+		b.WriteString("; ")
+		writeCascadeMessage(b, &cascade.Messages[i], false)
+	}
+}
+
+func writeCascadeMessage(b *strings.Builder, ms *MessageSend, first bool) {
+	if ms.Selector == "at" && len(ms.Args) == 1 && len(ms.Labels) == 0 {
+		b.WriteByte('[')
+		writeExpr(b, ms.Args[0])
+		b.WriteByte(']')
+		return
+	}
+
+	baseName, labels := parseSelector(ms.Selector)
+	if first {
+		if ms.NilSafe {
+			b.WriteString("?.")
+		} else {
+			b.WriteByte('.')
+		}
+	}
+	b.WriteString(baseName)
+	if len(ms.Args) > 0 || ms.HasParens {
 		b.WriteByte('(')
 		if len(ms.Args) > 0 {
 			writeCallArgs(b, ms.Args, labels)
@@ -501,6 +538,9 @@ func writeDecl(b *strings.Builder, decl Decl, indent int) {
 	case *TraitDecl:
 		writeTraitDecl(b, d, indent)
 
+	case *ProtocolDecl:
+		writeProtocolDecl(b, d, indent)
+
 	case *ModuleDecl:
 		writeModuleDecl(b, d, indent)
 
@@ -571,8 +611,9 @@ func writeMethodDecl(b *strings.Builder, md *MethodDecl, indent int) {
 			// context, emit "label: Type" form.
 			if p.Label != "" {
 				b.WriteString(p.Label)
+				b.WriteByte(':')
 				if p.TypeAnno != "" {
-					b.WriteString(": ")
+					b.WriteByte(' ')
 					b.WriteString(p.TypeAnno)
 				}
 			} else {
@@ -613,6 +654,13 @@ func writeClassDecl(b *strings.Builder, d *ClassDecl, indent int) {
 			b.WriteString(" + ")
 			b.WriteString(t)
 		}
+	} else if len(d.Traits) > 0 {
+		b.WriteString(" : ")
+		b.WriteString(strings.Join(d.Traits, " + "))
+	}
+	if len(d.Protocols) > 0 {
+		b.WriteString(" implements ")
+		b.WriteString(strings.Join(d.Protocols, " + "))
 	}
 	b.WriteString(" { ")
 
@@ -657,6 +705,25 @@ func writeTraitDecl(b *strings.Builder, d *TraitDecl, indent int) {
 
 	for i, m := range d.ProvidedMethods {
 		if i > 0 || len(d.RequiredMethods) > 0 {
+			b.WriteByte(' ')
+		}
+		writeMethodDecl(b, &m, indent)
+	}
+
+	b.WriteString(" }")
+}
+
+func writeProtocolDecl(b *strings.Builder, d *ProtocolDecl, indent int) {
+	b.WriteString("protocol ")
+	b.WriteString(d.Name)
+	if len(d.Protocols) > 0 {
+		b.WriteString(" : ")
+		b.WriteString(strings.Join(d.Protocols, " + "))
+	}
+	b.WriteString(" { ")
+
+	for i, m := range d.Methods {
+		if i > 0 {
 			b.WriteByte(' ')
 		}
 		writeMethodDecl(b, &m, indent)

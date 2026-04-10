@@ -31,6 +31,14 @@ func expectError(t *testing.T, input string) {
 	}
 }
 
+func TestProgramPosEmpty(t *testing.T) {
+	prog := &Program{}
+	pos := prog.Pos()
+	if pos.Line != 1 || pos.Column != 1 {
+		t.Fatalf("pos: got %d:%d, want 1:1", pos.Line, pos.Column)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Let / Var declarations
 // ---------------------------------------------------------------------------
@@ -393,6 +401,30 @@ func TestParseChainedMessages(t *testing.T) {
 	}
 	if inner.Selector != "b" {
 		t.Errorf("inner selector: got %q, want %q", inner.Selector, "b")
+	}
+}
+
+func TestParseCascadeExpr(t *testing.T) {
+	prog := mustParse(t, `let x = arr.push(1); push(2); length`)
+	decl := prog.Decls[0].(*LetDecl)
+	cascade, ok := decl.Value.(*CascadeExpr)
+	if !ok {
+		t.Fatalf("expected *CascadeExpr, got %T", decl.Value)
+	}
+	if _, ok := cascade.Receiver.(*Ident); !ok {
+		t.Fatalf("expected Ident receiver, got %T", cascade.Receiver)
+	}
+	if len(cascade.Messages) != 3 {
+		t.Fatalf("expected 3 cascade messages, got %d", len(cascade.Messages))
+	}
+	if cascade.Messages[0].Selector != "push" {
+		t.Fatalf("message[0] selector = %q, want %q", cascade.Messages[0].Selector, "push")
+	}
+	if cascade.Messages[1].Selector != "push" {
+		t.Fatalf("message[1] selector = %q, want %q", cascade.Messages[1].Selector, "push")
+	}
+	if cascade.Messages[2].Selector != "length" {
+		t.Fatalf("message[2] selector = %q, want %q", cascade.Messages[2].Selector, "length")
 	}
 }
 
@@ -765,6 +797,22 @@ func TestParseClassWithInheritance(t *testing.T) {
 	}
 }
 
+func TestParseClassWithProtocols(t *testing.T) {
+	input := `class Pair : Object + PrintableTrait implements Printable + Hashable {}`
+
+	prog := mustParse(t, input)
+	cls := prog.Decls[0].(*ClassDecl)
+	if cls.Superclass != "Object" {
+		t.Errorf("superclass: got %q, want %q", cls.Superclass, "Object")
+	}
+	if len(cls.Traits) != 1 || cls.Traits[0] != "PrintableTrait" {
+		t.Errorf("traits: got %v, want [PrintableTrait]", cls.Traits)
+	}
+	if len(cls.Protocols) != 2 || cls.Protocols[0] != "Printable" || cls.Protocols[1] != "Hashable" {
+		t.Errorf("protocols: got %v, want [Printable Hashable]", cls.Protocols)
+	}
+}
+
 func TestParseClassFunc(t *testing.T) {
 	input := `class Point {
 		class func new(x, y) {
@@ -844,6 +892,46 @@ func TestParseTraitRequiredMethodWithBody(t *testing.T) {
 	if len(trait.RequiredMethods[0].Body) != 1 {
 		t.Errorf("expected 1 body stmt for required method with body, got %d",
 			len(trait.RequiredMethods[0].Body))
+	}
+}
+
+func TestParseProtocolDecl(t *testing.T) {
+	input := `protocol Printable {
+		func toString -> String
+		func print -> String
+	}`
+
+	prog := mustParse(t, input)
+	proto, ok := prog.Decls[0].(*ProtocolDecl)
+	if !ok {
+		t.Fatalf("expected *ProtocolDecl, got %T", prog.Decls[0])
+	}
+	if proto.Name != "Printable" {
+		t.Errorf("name: got %q, want %q", proto.Name, "Printable")
+	}
+	if len(proto.Methods) != 2 {
+		t.Fatalf("expected 2 protocol methods, got %d", len(proto.Methods))
+	}
+	if proto.Methods[0].Body != nil {
+		t.Error("expected nil body for protocol method")
+	}
+	if proto.Methods[0].ReturnType != "String" {
+		t.Errorf("return type: got %q, want %q", proto.Methods[0].ReturnType, "String")
+	}
+}
+
+func TestParseProtocolInheritance(t *testing.T) {
+	input := `protocol PrettyPrintable : Printable + Formattable {
+		func prettyPrint -> String
+	}`
+
+	prog := mustParse(t, input)
+	proto, ok := prog.Decls[0].(*ProtocolDecl)
+	if !ok {
+		t.Fatalf("expected *ProtocolDecl, got %T", prog.Decls[0])
+	}
+	if len(proto.Protocols) != 2 || proto.Protocols[0] != "Printable" || proto.Protocols[1] != "Formattable" {
+		t.Errorf("protocol inheritance: got %v, want [Printable Formattable]", proto.Protocols)
 	}
 }
 
@@ -1088,6 +1176,22 @@ func TestParseActorVarNoInit(t *testing.T) {
 	if ad.InstanceVars[0].Value != nil {
 		t.Error("expected nil initializer for var x")
 	}
+}
+
+func TestParseActorVarMissingTypeAfterColon(t *testing.T) {
+	expectError(t, `actor Foo { var x: = 1 }`)
+}
+
+func TestParseMethodParamDefaultExprErrorWithoutLabel(t *testing.T) {
+	expectError(t, `class Foo { func bar(x = ) { return 1 } }`)
+}
+
+func TestParseMethodParamDefaultExprErrorWithLabel(t *testing.T) {
+	expectError(t, `class Foo { func bar(x: = ) { return 1 } }`)
+}
+
+func TestParsePipeRightHandSideError(t *testing.T) {
+	expectError(t, `let x = value |> )`)
 }
 
 func TestParseSpawnAndAwait(t *testing.T) {
@@ -1484,6 +1588,14 @@ func TestParseEmptyTraitBody(t *testing.T) {
 	}
 }
 
+func TestParseEmptyProtocolBody(t *testing.T) {
+	prog := mustParse(t, `protocol Empty {}`)
+	proto := prog.Decls[0].(*ProtocolDecl)
+	if len(proto.Methods) != 0 {
+		t.Errorf("expected 0 methods, got %d", len(proto.Methods))
+	}
+}
+
 func TestParseSimpleImport(t *testing.T) {
 	prog := mustParse(t, `import Geometry`)
 	imp := prog.Decls[0].(*ImportDecl)
@@ -1620,6 +1732,14 @@ func TestParseErrorBadClassBody(t *testing.T) {
 
 func TestParseErrorBadTraitBody(t *testing.T) {
 	expectError(t, `trait Foo { 42 }`)
+}
+
+func TestParseErrorBadProtocolBody(t *testing.T) {
+	expectError(t, `protocol Foo { 42 }`)
+}
+
+func TestParseErrorProtocolMethodBody(t *testing.T) {
+	expectError(t, `protocol Foo { func bar { return 1 } }`)
 }
 
 func TestParseErrorMissingIfConditionParen(t *testing.T) {

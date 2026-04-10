@@ -11,7 +11,7 @@ import (
 // Symbol represents a named definition in a source file.
 type Symbol struct {
 	Name      string
-	Kind      string         // "class", "actor", "trait", "module", "func", "let", "var", "method"
+	Kind      string         // "class", "actor", "trait", "protocol", "module", "func", "let", "var", "method"
 	Signature string         // e.g. "func greet(name)" or "class Point : Iterable"
 	Owner     string         // for methods: owning class/actor/trait name
 	Pos       lexer.Position // definition position (1-based)
@@ -123,6 +123,28 @@ func (fs *FileSymbols) walkDecl(d parser.Decl, owner string) {
 			})
 		}
 
+	case *parser.ProtocolDecl:
+		signature := "protocol " + decl.Name
+		if len(decl.Protocols) > 0 {
+			signature += " : " + strings.Join(decl.Protocols, ", ")
+		}
+		fs.add(Symbol{
+			Name:      decl.Name,
+			Kind:      "protocol",
+			Signature: signature,
+			Pos:       decl.Pos(),
+		})
+		for i := range decl.Methods {
+			m := &decl.Methods[i]
+			fs.add(Symbol{
+				Name:      m.Selector,
+				Kind:      "method",
+				Signature: buildMethodSignature(m),
+				Owner:     decl.Name,
+				Pos:       m.Pos(),
+			})
+		}
+
 	case *parser.ModuleDecl:
 		fs.add(Symbol{
 			Name:      decl.Name,
@@ -178,6 +200,9 @@ func buildClassSignature(c *parser.ClassDecl) string {
 		} else {
 			sig += ", " + strings.Join(c.Traits, ", ")
 		}
+	}
+	if len(c.Protocols) > 0 {
+		sig += " implements " + strings.Join(c.Protocols, ", ")
 	}
 	return sig
 }

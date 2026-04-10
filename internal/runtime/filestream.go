@@ -21,7 +21,66 @@ func NewFileStreamClass() *NtFileStreamClass {
 }
 
 func (c *NtFileStreamClass) Send(sel string, args []Object) (Object, error) {
+	if result, handled, err := handleReflectionSend("FileStream", c, sel, args, func(target string) bool {
+		return supportsSelector(target, "open", "create", "exists", "toString", "name", "superclass", "instanceSelectors", "classSelectors", "protocols", "methodSource", "classMethodSource", "defines", "definesClass")
+	}); handled {
+		return result, err
+	}
+
 	switch sel {
+	case "name":
+		if len(args) != 0 {
+			return nil, fmt.Errorf("FileStream.name expects exactly 0 arguments, got %d", len(args))
+		}
+		return NewString("FileStream"), nil
+	case "superclass":
+		if len(args) != 0 {
+			return nil, fmt.Errorf("FileStream.superclass expects exactly 0 arguments, got %d", len(args))
+		}
+		return NtNilValue, nil
+	case "instanceSelectors":
+		if len(args) != 0 {
+			return nil, fmt.Errorf("FileStream.instanceSelectors expects exactly 0 arguments, got %d", len(args))
+		}
+		return selectorArray(sortedUniqueSelectors("contents", "nextLine", "write", "writeLine", "close", "toString")), nil
+	case "classSelectors":
+		if len(args) != 0 {
+			return nil, fmt.Errorf("FileStream.classSelectors expects exactly 0 arguments, got %d", len(args))
+		}
+		return selectorArray(sortedUniqueSelectors("open", "create", "exists", "toString")), nil
+	case "protocols":
+		if len(args) != 0 {
+			return nil, fmt.Errorf("FileStream.protocols expects exactly 0 arguments, got %d", len(args))
+		}
+		return stringArray(nil), nil
+	case "methodSource":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("FileStream.methodSource expects exactly 1 argument, got %d", len(args))
+		}
+		return NtNilValue, nil
+	case "classMethodSource":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("FileStream.classMethodSource expects exactly 1 argument, got %d", len(args))
+		}
+		return NtNilValue, nil
+	case "defines":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("FileStream.defines expects exactly 1 argument, got %d", len(args))
+		}
+		selector, err := selectorNameFromObject("FileStream", "defines", args[0])
+		if err != nil {
+			return nil, err
+		}
+		return NewBool(selector == "contents" || selector == "nextLine" || selector == "write" || selector == "writeLine" || selector == "close" || selector == "toString"), nil
+	case "definesClass":
+		if len(args) != 1 {
+			return nil, fmt.Errorf("FileStream.definesClass expects exactly 1 argument, got %d", len(args))
+		}
+		selector, err := selectorNameFromObject("FileStream", "definesClass", args[0])
+		if err != nil {
+			return nil, err
+		}
+		return NewBool(selector == "open" || selector == "create" || selector == "exists" || selector == "toString"), nil
 	case "open":
 		if len(args) != 1 {
 			return nil, fmt.Errorf("FileStream.open expects exactly 1 argument, got %d", len(args))
@@ -85,6 +144,12 @@ type NtFileStream struct {
 }
 
 func (s *NtFileStream) Send(sel string, args []Object) (Object, error) {
+	if result, handled, err := handleReflectionSend("FileStream", s, sel, args, func(target string) bool {
+		return supportsSelector(target, "contents", "nextLine", "write", "writeLine", "close", "toString")
+	}); handled {
+		return result, err
+	}
+
 	switch sel {
 	case "contents":
 		buf := make([]byte, 4096)

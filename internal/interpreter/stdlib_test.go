@@ -31,11 +31,33 @@ func TestNewReturnsStdlibLoadError(t *testing.T) {
 	}
 }
 
+func TestMustNewPanicsOnStdlibLoadError(t *testing.T) {
+	original := stdlibSource
+	stdlibSource = "let x = ("
+	defer func() {
+		stdlibSource = original
+	}()
+
+	defer func() {
+		recovered := recover()
+		if recovered == nil {
+			t.Fatal("expected panic from MustNew")
+		}
+		msg := recovered.(string)
+		if !strings.Contains(msg, "failed to create interpreter") {
+			t.Fatalf("unexpected panic message: %q", msg)
+		}
+	}()
+
+	MustNew(io.Discard, strings.NewReader(""))
+}
+
 func TestStdlibArrayMethodsRegistered(t *testing.T) {
 	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	arrayClass := builtinClass(t, interp, "Array")
-	expected := []string{"map", "filter", "reduce", "first", "last", "isEmpty",
-		"flatMap", "contains", "indexOf", "toArray", "reverse", "zip", "iterator"}
+	expected := []string{"map", "filter", "reject", "reduce", "inject", "first", "last", "isEmpty",
+		"flatMap", "contains", "detect", "anySatisfy", "allSatisfy", "indexOf", "toArray",
+		"reverse", "zip", "iterator"}
 	for _, sel := range expected {
 		if _, ok := arrayClass.Lookup(sel); !ok {
 			t.Errorf("Array class missing method %q", sel)
@@ -105,6 +127,12 @@ func TestStdlibMethodsEndToEnd(t *testing.T) {
 		`), 6)
 	})
 
+	t.Run("Array.inject", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+			let _r = [1, 2, 3].inject(0, (acc, x) => acc + x)
+		`), 6)
+	})
+
 	t.Run("Array.first", func(t *testing.T) {
 		assertInt(t, evalProgram(t, `
 			let _r = [10, 20, 30].first
@@ -127,6 +155,36 @@ func TestStdlibMethodsEndToEnd(t *testing.T) {
 		assertBool(t, evalProgram(t, `
 			let _r = [1].isEmpty
 		`), false)
+	})
+
+	t.Run("Array.detect", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+			let _r = [1, 2, 3, 4].detect((x) => x > 2)
+		`), 3)
+	})
+
+	t.Run("Array.detect_nil", func(t *testing.T) {
+		assertNil(t, evalProgram(t, `
+			let _r = [1, 2].detect((x) => x > 10)
+		`))
+	})
+
+	t.Run("Array.reject", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+			let _r = [1, 2, 3, 4].reject((x) => x % 2 == 0).length
+		`), 2)
+	})
+
+	t.Run("Array.anySatisfy", func(t *testing.T) {
+		assertBool(t, evalProgram(t, `
+			let _r = [1, 2, 3].anySatisfy((x) => x > 2)
+		`), true)
+	})
+
+	t.Run("Array.allSatisfy", func(t *testing.T) {
+		assertBool(t, evalProgram(t, `
+			let _r = [1, 2, 3].allSatisfy((x) => x > 0)
+		`), true)
 	})
 
 	t.Run("Integer.abs_positive", func(t *testing.T) {

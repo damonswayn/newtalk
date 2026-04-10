@@ -115,6 +115,15 @@ func (b *Builtins) NewRange(start, end int64) *NtRange {
 	return &NtRange{Start: start, End: end, builtins: b}
 }
 
+func (b *Builtins) NewMessage(selector string, args []Object) *NtMessage {
+	b = normalizeBuiltins(b)
+	return &NtMessage{
+		Selector: selector,
+		Args:     append([]Object(nil), args...),
+		builtins: b,
+	}
+}
+
 func BuiltinsFor(obj Object) *Builtins {
 	switch v := obj.(type) {
 	case *NtInteger:
@@ -128,6 +137,8 @@ func BuiltinsFor(obj Object) *Builtins {
 	case *NtDict:
 		return normalizeBuiltins(v.builtins)
 	case *NtRange:
+		return normalizeBuiltins(v.builtins)
+	case *NtMessage:
 		return normalizeBuiltins(v.builtins)
 	default:
 		return DefaultBuiltins()

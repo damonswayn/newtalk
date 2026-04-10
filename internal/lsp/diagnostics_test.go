@@ -49,6 +49,20 @@ func TestParseAndDiagnose_ParseError(t *testing.T) {
 	}
 }
 
+func TestParseAndDiagnose_SemanticError(t *testing.T) {
+	src := `let x: Integer = "no"`
+	diags, prog := ParseAndDiagnose(src)
+	if len(diags) == 0 {
+		t.Fatal("expected at least one diagnostic for semantic error")
+	}
+	if prog == nil {
+		t.Fatal("expected parsed program on semantic error")
+	}
+	if !strings.Contains(diags[0].Message, "cannot assign String to Integer") {
+		t.Fatalf("unexpected diagnostic: %q", diags[0].Message)
+	}
+}
+
 func TestParseAndDiagnose_PositionConversion(t *testing.T) {
 	// An unterminated string on line 1 col 9 should give line=0, col=8 (0-based).
 	src := `let x = "oops`
@@ -80,5 +94,18 @@ let c = "bad
 	// Error should be on line 3 (1-based) -> 2 (0-based).
 	if d.Line != 2 {
 		t.Errorf("line: got %d, want 2 (0-based)", d.Line)
+	}
+}
+
+func TestParseDiagnostic_IgnoresFilenamePrefix(t *testing.T) {
+	d := parseDiagnostic("/tmp/test.nt:3:9: unterminated string literal")
+	if d.Line != 2 {
+		t.Fatalf("line = %d, want 2", d.Line)
+	}
+	if d.Col != 8 {
+		t.Fatalf("col = %d, want 8", d.Col)
+	}
+	if d.Message != "unterminated string literal" {
+		t.Fatalf("message = %q", d.Message)
 	}
 }

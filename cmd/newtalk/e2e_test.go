@@ -151,6 +151,12 @@ func TestE2ESyntaxError(t *testing.T) {
 	if !strings.Contains(stderr.String(), "parser error") {
 		t.Errorf("expected 'parser error' in stderr, got: %q", stderr.String())
 	}
+	if !strings.Contains(stderr.String(), "1 | let x = (") {
+		t.Fatalf("expected source snippet in stderr, got:\n%s", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "^") {
+		t.Fatalf("expected caret in stderr, got:\n%s", stderr.String())
+	}
 }
 
 func TestE2ERuntimeError(t *testing.T) {
@@ -166,6 +172,118 @@ func TestE2ERuntimeError(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "runtime error") {
 		t.Errorf("expected 'runtime error' in stderr, got: %q", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "1 | let x = y") {
+		t.Fatalf("expected source snippet in stderr, got:\n%s", stderr.String())
+	}
+}
+
+func TestE2ERuntimeErrorIncludesStackTrace(t *testing.T) {
+	bin := buildBinary(t)
+	tmpFile := filepath.Join(t.TempDir(), "stack.nt")
+	source := `
+func inner(x) {
+    return x + badVar
+}
+func outer() {
+    return inner(1)
+}
+outer()
+`
+	if err := os.WriteFile(tmpFile, []byte(source), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	cmd := exec.Command(bin, tmpFile)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if err == nil {
+		t.Fatal("expected runtime error")
+	}
+	if !strings.Contains(stderr.String(), "at inner") {
+		t.Fatalf("expected stack trace to contain inner, got:\n%s", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "at outer") {
+		t.Fatalf("expected stack trace to contain outer, got:\n%s", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "stack.nt:") {
+		t.Fatalf("expected file-aware positions, got:\n%s", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "^") {
+		t.Fatalf("expected caret snippet, got:\n%s", stderr.String())
+	}
+}
+
+func TestE2EDebugTraceFlag(t *testing.T) {
+	bin := buildBinary(t)
+	tmpFile := filepath.Join(t.TempDir(), "debug.nt")
+	source := `
+func inc(x) {
+    return x + 1
+}
+println(inc(2))
+`
+	if err := os.WriteFile(tmpFile, []byte(source), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	cmd := exec.Command(bin, "--debug", tmpFile)
+	var stdout, stderr strings.Builder
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("debug run failed: %v\nstderr: %s", err, stderr.String())
+	}
+	if stdout.String() != "3\n" {
+		t.Fatalf("stdout = %q, want %q", stdout.String(), "3\n")
+	}
+	if !strings.Contains(stderr.String(), "debug[call]: call inc") {
+		t.Fatalf("expected debug trace in stderr, got:\n%s", stderr.String())
+	}
+}
+
+func TestE2ETraceFlagFiltersCategories(t *testing.T) {
+	bin := buildBinary(t)
+	tmpFile := filepath.Join(t.TempDir(), "trace.nt")
+	source := `
+func inc(x) {
+    return x + 1
+}
+println(inc(2))
+`
+	if err := os.WriteFile(tmpFile, []byte(source), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	cmd := exec.Command(bin, "--trace", "call", tmpFile)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("trace run failed: %v\nstderr: %s", err, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "debug[call]: call inc") {
+		t.Fatalf("expected call trace in stderr, got:\n%s", stderr.String())
+	}
+	if strings.Contains(stderr.String(), "debug[send]:") {
+		t.Fatalf("did not expect send trace in stderr, got:\n%s", stderr.String())
+	}
+}
+
+func TestE2EDumpASTFlag(t *testing.T) {
+	bin := buildBinary(t)
+	tmpFile := filepath.Join(t.TempDir(), "ast.nt")
+	if err := os.WriteFile(tmpFile, []byte("let x = 42\n"), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	cmd := exec.Command(bin, "--dump-ast", tmpFile)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("dump-ast run failed: %v\nstderr: %s", err, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "debug: AST") {
+		t.Fatalf("expected AST header in stderr, got:\n%s", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), `"type": "Program"`) {
+		t.Fatalf("expected AST dump in stderr, got:\n%s", stderr.String())
 	}
 }
 
@@ -190,6 +308,82 @@ func TestREPLErrorRecovery(t *testing.T) {
 	}
 	if !strings.Contains(output, "5") {
 		t.Errorf("expected '5' after recovery, got: %s", output)
+	}
+}
+
+func TestREPLASTCommand(t *testing.T) {
+	output := runREPLWithInput(t, ":ast let x = 42\n:quit\n")
+	if !strings.Contains(output, "debug: AST") {
+		t.Fatalf("expected AST header, got:\n%s", output)
+	}
+	if !strings.Contains(output, `"type": "Program"`) {
+		t.Fatalf("expected AST dump, got:\n%s", output)
+	}
+}
+
+func TestREPLTokensCommand(t *testing.T) {
+	output := runREPLWithInput(t, ":tokens let x = 42\n:quit\n")
+	if !strings.Contains(output, `let let at <repl>:1:1`) {
+		t.Fatalf("expected token dump, got:\n%s", output)
+	}
+}
+
+func TestREPLTraceCommand(t *testing.T) {
+	input := ":trace call\nfunc inc(x) { return x + 1 }\ninc(1)\n:quit\n"
+	output := runREPLWithInput(t, input)
+	if !strings.Contains(output, "trace: call") {
+		t.Fatalf("expected trace confirmation, got:\n%s", output)
+	}
+	if !strings.Contains(output, "debug[call]: call inc") {
+		t.Fatalf("expected call trace, got:\n%s", output)
+	}
+	if strings.Contains(output, "debug[send]:") {
+		t.Fatalf("did not expect send trace, got:\n%s", output)
+	}
+}
+
+func TestREPLStackCommand(t *testing.T) {
+	input := "func inner(x) { return x + badVar }\nfunc outer() { return inner(1) }\nouter()\n:stack\n:quit\n"
+	output := runREPLWithInput(t, input)
+	if !strings.Contains(output, "at inner") {
+		t.Fatalf("expected stack trace to contain inner, got:\n%s", output)
+	}
+	if !strings.Contains(output, "stack: <repl>:") {
+		t.Fatalf("expected stack command output, got:\n%s", output)
+	}
+}
+
+func TestREPLFrameInspectionCommands(t *testing.T) {
+	input := `
+class Counter {
+    class func new(start) { return self.alloc().init(start) }
+    func init(start) {
+        self.count = start
+        return self
+    }
+    func explode(delta) {
+        let total = self.count + delta
+        return total + badVar
+    }
+}
+Counter.new(2).explode(3)
+:frames
+:frame 0
+:locals 0
+:quit
+`
+	output := runREPLWithInput(t, input)
+	if !strings.Contains(output, "0: Counter.explode (<repl>:") {
+		t.Fatalf("expected frame summary, got:\n%s", output)
+	}
+	if !strings.Contains(output, "self = <Counter instance>") {
+		t.Fatalf("expected frame self detail, got:\n%s", output)
+	}
+	if !strings.Contains(output, "delta = 3") {
+		t.Fatalf("expected frame local delta, got:\n%s", output)
+	}
+	if !strings.Contains(output, "total = 5") {
+		t.Fatalf("expected frame local total, got:\n%s", output)
 	}
 }
 
@@ -223,6 +417,26 @@ func TestCLITestVerbose(t *testing.T) {
 	output := out.String()
 	if !strings.Contains(output, "PASS") {
 		t.Errorf("expected PASS in verbose output: %s", output)
+	}
+}
+
+func TestCLICheckSemanticError(t *testing.T) {
+	bin := buildBinary(t)
+	tmpFile := filepath.Join(t.TempDir(), "typed-bad.nt")
+	if err := os.WriteFile(tmpFile, []byte(`let x: Integer = "no"`), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	cmd := exec.Command(bin, "check", tmpFile)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err := cmd.Run()
+	if err == nil {
+		t.Fatal("expected semantic check failure")
+	}
+	if !strings.Contains(out.String(), "cannot assign String to Integer") {
+		t.Fatalf("unexpected output: %s", out.String())
 	}
 }
 

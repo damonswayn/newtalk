@@ -3,6 +3,7 @@ package runtime
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
 )
 
 // FutureResult holds the resolved value or error from an async computation.
@@ -13,6 +14,7 @@ type FutureResult struct {
 
 // NtFuture represents a value that will be available asynchronously.
 type NtFuture struct {
+	id   uint64
 	done chan struct{}
 	once sync.Once
 	mu   sync.RWMutex
@@ -22,8 +24,13 @@ type NtFuture struct {
 
 // NewFuture creates a new unresolved future.
 func NewFuture() *NtFuture {
-	return &NtFuture{done: make(chan struct{})}
+	return &NtFuture{
+		id:   atomic.AddUint64(&futureIDCounter, 1),
+		done: make(chan struct{}),
+	}
 }
+
+var futureIDCounter uint64
 
 // Resolve sets the future's value. Safe to call from any goroutine.
 func (f *NtFuture) Resolve(val Object, err error) {
@@ -47,6 +54,12 @@ func (f *NtFuture) Await() (Object, error) {
 
 // Send implements the Object interface for message passing.
 func (f *NtFuture) Send(sel string, args []Object) (Object, error) {
+	if result, handled, err := handleReflectionSend("future", f, sel, args, func(target string) bool {
+		return supportsSelector(target, "done", "toString")
+	}); handled {
+		return result, err
+	}
+
 	switch sel {
 	case "done":
 		return NewBool(f.IsResolved()), nil
@@ -59,6 +72,9 @@ func (f *NtFuture) Send(sel string, args []Object) (Object, error) {
 
 // Class implements Object. Futures have no class in the runtime.
 func (f *NtFuture) Class() *NtClass { return nil }
+
+// ID returns the stable runtime identifier for this future.
+func (f *NtFuture) ID() uint64 { return f.id }
 
 // IsResolved reports whether the future has been resolved.
 func (f *NtFuture) IsResolved() bool {

@@ -170,3 +170,15 @@ func TestFutureConcurrentAwait(t *testing.T) {
 		}
 	}
 }
+
+func TestFutureIDsAreUnique(t *testing.T) {
+	first := NewFuture()
+	second := NewFuture()
+
+	if first.ID() == 0 {
+		t.Fatal("expected non-zero future ID")
+	}
+	if first.ID() == second.ID() {
+		t.Fatalf("future IDs should be unique, both were %d", first.ID())
+	}
+}

@@ -258,8 +258,8 @@ func (s *Server) updateDocument(uri, content string) {
 	s.documents[uri] = content
 	s.mu.Unlock()
 
-	diags, prog := ParseAndDiagnose(content)
-	tokens, _ := lexer.Tokenize(content)
+	diags, prog := ParseAndDiagnoseFile(uri, content)
+	tokens, _ := lexer.TokenizeFile(uri, content)
 
 	s.mu.Lock()
 	s.allTokens[uri] = tokens

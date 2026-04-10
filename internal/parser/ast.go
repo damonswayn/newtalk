@@ -109,6 +109,7 @@ type ClassDecl struct {
 	Name         string
 	Superclass   string // empty if none
 	Traits       []string
+	Protocols    []string
 	InstanceVars []InstanceVar
 	Methods      []MethodDecl
 	DeclPos      lexer.Position
@@ -129,6 +130,18 @@ type TraitDecl struct {
 func (d *TraitDecl) nodeType() string    { return "TraitDecl" }
 func (d *TraitDecl) Pos() lexer.Position { return d.DeclPos }
 func (d *TraitDecl) declNode()           {}
+
+// ProtocolDecl represents a protocol/interface declaration.
+type ProtocolDecl struct {
+	Name      string
+	Protocols []string
+	Methods   []MethodDecl
+	DeclPos   lexer.Position
+}
+
+func (d *ProtocolDecl) nodeType() string    { return "ProtocolDecl" }
+func (d *ProtocolDecl) Pos() lexer.Position { return d.DeclPos }
+func (d *ProtocolDecl) declNode()           {}
 
 // ModuleDecl represents "module Name { ... }".
 type ModuleDecl struct {
@@ -405,6 +418,18 @@ type MessageSend struct {
 func (e *MessageSend) nodeType() string    { return "MessageSend" }
 func (e *MessageSend) Pos() lexer.Position { return e.ExprPos }
 func (e *MessageSend) exprNode()           {}
+
+// CascadeExpr represents a cascade send: receiver.msg1(...); msg2(...); msg3.
+// The receiver is evaluated once and reused for every message in order.
+type CascadeExpr struct {
+	Receiver Expr
+	Messages []MessageSend
+	ExprPos  lexer.Position
+}
+
+func (e *CascadeExpr) nodeType() string    { return "CascadeExpr" }
+func (e *CascadeExpr) Pos() lexer.Position { return e.ExprPos }
+func (e *CascadeExpr) exprNode()           {}
 
 // BlockLit represents a block literal: (params) => expr, (params) => { body }, or { body }.
 type BlockLit struct {

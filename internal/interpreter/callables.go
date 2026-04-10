@@ -30,8 +30,10 @@ func (interp *Interpreter) newMethod(
 	declPos lexer.Position,
 ) *runtime.NtMethod {
 	return &runtime.NtMethod{
-		Name:   selector,
-		Source: source,
+		Name:       selector,
+		Source:     source,
+		ParamCount: len(params),
+		Builtins:   runtime.BuiltinsFromEnv(definingEnv),
 		Fn: func(self runtime.Object, args []runtime.Object) (runtime.Object, error) {
 			return interp.invokeCallable(frameName, declPos, definingEnv, self, params, body, args)
 		},
@@ -60,12 +62,13 @@ func (interp *Interpreter) invokeCallableWithBindings(
 	body []parser.Stmt,
 	bind func(*runtime.Env) error,
 ) (runtime.Object, error) {
-	if pushErr := interp.pushFrame(frameName, declPos); pushErr != nil {
+	interp.tracef("call", "call %s at %s", frameName, declPos)
+	childEnv := runtime.NewEnv(definingEnv)
+	if pushErr := interp.pushFrame(frameName, declPos, childEnv); pushErr != nil {
 		return nil, pushErr
 	}
 	defer interp.popFrame()
 
-	childEnv := runtime.NewEnv(definingEnv)
 	if bind != nil {
 		if err := bind(childEnv); err != nil {
 			return nil, err
@@ -114,7 +117,7 @@ func blockParams(params []string) []parser.Param {
 
 func (interp *Interpreter) rebuildMethod(source string, env *runtime.Env) (*runtime.NtMethod, error) {
 	wrapped := "class __reload__ { " + source + " }"
-	tokens, err := lexer.Tokenize(wrapped)
+	tokens, err := lexer.TokenizeFile("<reload>", wrapped)
 	if err != nil {
 		return nil, fmt.Errorf("tokenize method source: %w", err)
 	}

@@ -24,10 +24,12 @@ const (
 	TokenClass
 	TokenClassFunc
 	TokenTrait
+	TokenProtocol
 	TokenActor
 	TokenModule
 	TokenImport
 	TokenExport
+	TokenImplements
 	TokenIf
 	TokenElse
 	TokenWhile
@@ -104,37 +106,39 @@ var tokenNames = map[TokenType]string{
 	TokenString: "STRING",
 	TokenSymbol: "SYMBOL",
 
-	TokenLet:       "let",
-	TokenVar:       "var",
-	TokenFunc:      "func",
-	TokenClass:     "class",
-	TokenClassFunc: "class func",
-	TokenTrait:     "trait",
-	TokenActor:     "actor",
-	TokenModule:    "module",
-	TokenImport:    "import",
-	TokenExport:    "export",
-	TokenIf:        "if",
-	TokenElse:      "else",
-	TokenWhile:     "while",
-	TokenFor:       "for",
-	TokenIn:        "in",
-	TokenMatch:     "match",
-	TokenCase:      "case",
-	TokenReturn:    "return",
-	TokenSelf:      "self",
-	TokenNil:       "nil",
-	TokenTrue:      "true",
-	TokenFalse:     "false",
-	TokenRequire:   "require",
-	TokenSpawn:     "spawn",
-	TokenAwait:     "await",
-	TokenReceive:   "receive",
-	TokenLoop:      "loop",
-	TokenTry:       "try",
-	TokenCatch:     "catch",
-	TokenThrow:     "throw",
-	TokenFinally:   "finally",
+	TokenLet:        "let",
+	TokenVar:        "var",
+	TokenFunc:       "func",
+	TokenClass:      "class",
+	TokenClassFunc:  "class func",
+	TokenTrait:      "trait",
+	TokenProtocol:   "protocol",
+	TokenActor:      "actor",
+	TokenModule:     "module",
+	TokenImport:     "import",
+	TokenExport:     "export",
+	TokenImplements: "implements",
+	TokenIf:         "if",
+	TokenElse:       "else",
+	TokenWhile:      "while",
+	TokenFor:        "for",
+	TokenIn:         "in",
+	TokenMatch:      "match",
+	TokenCase:       "case",
+	TokenReturn:     "return",
+	TokenSelf:       "self",
+	TokenNil:        "nil",
+	TokenTrue:       "true",
+	TokenFalse:      "false",
+	TokenRequire:    "require",
+	TokenSpawn:      "spawn",
+	TokenAwait:      "await",
+	TokenReceive:    "receive",
+	TokenLoop:       "loop",
+	TokenTry:        "try",
+	TokenCatch:      "catch",
+	TokenThrow:      "throw",
+	TokenFinally:    "finally",
 
 	TokenPlus:      "+",
 	TokenMinus:     "-",
@@ -186,11 +190,15 @@ func (t TokenType) String() string {
 
 // Position represents a source location.
 type Position struct {
+	File   string
 	Line   int
 	Column int
 }
 
 func (p Position) String() string {
+	if p.File != "" {
+		return fmt.Sprintf("%s:%d:%d", p.File, p.Line, p.Column)
+	}
 	return fmt.Sprintf("%d:%d", p.Line, p.Column)
 }
 
@@ -206,36 +214,38 @@ func (t Token) String() string {
 }
 
 var keywords = map[string]TokenType{
-	"let":     TokenLet,
-	"var":     TokenVar,
-	"func":    TokenFunc,
-	"class":   TokenClass,
-	"trait":   TokenTrait,
-	"actor":   TokenActor,
-	"module":  TokenModule,
-	"import":  TokenImport,
-	"export":  TokenExport,
-	"if":      TokenIf,
-	"else":    TokenElse,
-	"while":   TokenWhile,
-	"for":     TokenFor,
-	"in":      TokenIn,
-	"match":   TokenMatch,
-	"case":    TokenCase,
-	"return":  TokenReturn,
-	"self":    TokenSelf,
-	"nil":     TokenNil,
-	"true":    TokenTrue,
-	"false":   TokenFalse,
-	"require": TokenRequire,
-	"spawn":   TokenSpawn,
-	"await":   TokenAwait,
-	"receive": TokenReceive,
-	"loop":    TokenLoop,
-	"try":     TokenTry,
-	"catch":   TokenCatch,
-	"throw":   TokenThrow,
-	"finally": TokenFinally,
+	"let":        TokenLet,
+	"var":        TokenVar,
+	"func":       TokenFunc,
+	"class":      TokenClass,
+	"trait":      TokenTrait,
+	"protocol":   TokenProtocol,
+	"actor":      TokenActor,
+	"module":     TokenModule,
+	"import":     TokenImport,
+	"export":     TokenExport,
+	"implements": TokenImplements,
+	"if":         TokenIf,
+	"else":       TokenElse,
+	"while":      TokenWhile,
+	"for":        TokenFor,
+	"in":         TokenIn,
+	"match":      TokenMatch,
+	"case":       TokenCase,
+	"return":     TokenReturn,
+	"self":       TokenSelf,
+	"nil":        TokenNil,
+	"true":       TokenTrue,
+	"false":      TokenFalse,
+	"require":    TokenRequire,
+	"spawn":      TokenSpawn,
+	"await":      TokenAwait,
+	"receive":    TokenReceive,
+	"loop":       TokenLoop,
+	"try":        TokenTry,
+	"catch":      TokenCatch,
+	"throw":      TokenThrow,
+	"finally":    TokenFinally,
 }
 
 // lookupIdent returns the token type for an identifier string,

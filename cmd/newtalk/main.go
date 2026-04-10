@@ -22,16 +22,16 @@ func main() {
 
 	switch config.Command {
 	case commandREPL:
-		runREPL()
+		runREPL(config.Debug)
 		return
 	case commandTest:
-		runTests(config.Test)
+		runTests(config.Test, config.Debug)
 		return
 	case commandFormat:
-		runFormat(config.Format.Files)
+		runFormat(config.Format.Files, config.Debug)
 		return
 	case commandCheck:
-		runCheck(config.Check.Files)
+		runCheck(config.Check.Files, config.Debug)
 		return
 	}
 
@@ -46,16 +46,18 @@ func main() {
 		fmt.Fprintf(os.Stderr, "error reading file: %v\n", err)
 		os.Exit(1)
 	}
+	sources := newSourceLoader()
+	sources.Add(absPath, string(source))
 
-	tokens, err := lexer.Tokenize(string(source))
+	tokens, err := lexer.TokenizeFile(absPath, string(source))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "lexer error: %v\n", err)
+		printCLIError(os.Stderr, "lexer error", err, sources)
 		os.Exit(1)
 	}
 
 	prog, err := parser.Parse(tokens)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "parser error: %v\n", err)
+		printCLIError(os.Stderr, "parser error", err, sources)
 		os.Exit(1)
 	}
 
@@ -64,9 +66,10 @@ func main() {
 		fmt.Fprintf(os.Stderr, "error initializing interpreter: %v\n", err)
 		os.Exit(1)
 	}
+	interp.SetDebugTrace(config.Debug.TraceSpec, config.Debug.DumpAST, os.Stderr)
 	interp.SetBaseDir(filepath.Dir(absPath))
 	if err := interp.Run(prog); err != nil {
-		fmt.Fprintf(os.Stderr, "runtime error: %v\n", err)
+		printCLIError(os.Stderr, "runtime error", err, sources)
 		os.Exit(1)
 	}
 }

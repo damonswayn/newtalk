@@ -3,6 +3,7 @@ package runtime
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -237,6 +238,216 @@ func TestFileStreamOpenMissing(t *testing.T) {
 	_, err := cls.Send("open", []Object{NewString(path)})
 	if err == nil {
 		t.Fatal("expected error opening nonexistent file, got nil")
+	}
+}
+
+func TestFileStreamClassArgumentValidation(t *testing.T) {
+	cls := NewFileStreamClass()
+
+	tests := []struct {
+		name string
+		sel  string
+		args []Object
+		want string
+	}{
+		{name: "open", sel: "open", args: nil, want: "FileStream.open expects exactly 1 argument"},
+		{name: "create", sel: "create", args: nil, want: "FileStream.create expects exactly 1 argument"},
+		{name: "exists", sel: "exists", args: nil, want: "FileStream.exists expects exactly 1 argument"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := cls.Send(test.sel, test.args)
+			if err == nil {
+				t.Fatalf("%s: expected error", test.sel)
+			}
+			if got := err.Error(); !strings.HasPrefix(got, test.want) {
+				t.Fatalf("%s error = %q, want prefix %q", test.sel, got, test.want)
+			}
+		})
+	}
+}
+
+func TestFileStreamCreateReturnsWrappedError(t *testing.T) {
+	cls := NewFileStreamClass()
+	path := filepath.Join(t.TempDir(), "missing", "child.txt")
+
+	_, err := cls.Send("create", []Object{NewString(path)})
+	if err == nil {
+		t.Fatal("expected create to fail for missing directory")
+	}
+	if got := err.Error(); !strings.HasPrefix(got, "FileStream.create:") {
+		t.Fatalf("create error = %q", got)
+	}
+}
+
+func TestFileStreamNextLineErrors(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "lines.txt")
+	cls := NewFileStreamClass()
+
+	result, err := cls.Send("create", []Object{NewString(path)})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	writer := result.(*NtFileStream)
+	defer func() {
+		_, _ = writer.Send("close", nil)
+	}()
+
+	if _, err := writer.Send("nextLine", nil); err == nil {
+		t.Fatal("expected nextLine on write stream to fail")
+	}
+
+	if _, err := writer.Send("writeLine", []Object{NewString("alpha")}); err != nil {
+		t.Fatalf("writeLine: %v", err)
+	}
+	if _, err := writer.Send("close", nil); err != nil {
+		t.Fatalf("close writer: %v", err)
+	}
+
+	result, err = cls.Send("open", []Object{NewString(path)})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	reader := result.(*NtFileStream)
+	defer func() {
+		_, _ = reader.Send("close", nil)
+	}()
+
+	if err := reader.file.Close(); err != nil {
+		t.Fatalf("close raw reader file: %v", err)
+	}
+
+	if _, err := reader.Send("nextLine", nil); err == nil {
+		t.Fatal("expected nextLine on closed reader to fail")
+	}
+}
+
+func TestFileStreamWriteAndCloseErrors(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "write.txt")
+	cls := NewFileStreamClass()
+
+	result, err := cls.Send("create", []Object{NewString(path)})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	stream := result.(*NtFileStream)
+
+	tests := []struct {
+		name string
+		run  func() error
+	}{
+		{
+			name: "write wrong arity",
+			run: func() error {
+				_, err := stream.Send("write", nil)
+				return err
+			},
+		},
+		{
+			name: "writeLine wrong arity",
+			run: func() error {
+				_, err := stream.Send("writeLine", nil)
+				return err
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if err := test.run(); err == nil {
+				t.Fatalf("%s: expected error", test.name)
+			}
+		})
+	}
+
+	if _, err := stream.Send("close", nil); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	if _, err := stream.Send("write", []Object{NewString("x")}); err == nil {
+		t.Fatal("expected write on closed stream to fail")
+	}
+	if _, err := stream.Send("writeLine", []Object{NewString("x")}); err == nil {
+		t.Fatal("expected writeLine on closed stream to fail")
+	}
+	if _, err := stream.Send("close", nil); err == nil {
+		t.Fatal("expected second close to fail")
+	}
+}
+
+func TestFileStreamContentsErrorOnClosedFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "closed.txt")
+	cls := NewFileStreamClass()
+
+	result, err := cls.Send("create", []Object{NewString(path)})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	stream := result.(*NtFileStream)
+
+	if _, err := stream.Send("write", []Object{NewString("hello")}); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if _, err := stream.Send("close", nil); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	if _, err := stream.Send("contents", nil); err == nil {
+		t.Fatal("expected contents on closed file to fail")
+	}
+}
+
+func TestFileStreamModeAndOffset(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "offset.txt")
+	cls := NewFileStreamClass()
+
+	result, err := cls.Send("create", []Object{NewString(path)})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	writer := result.(*NtFileStream)
+
+	if writer.Mode() != "write" {
+		t.Fatalf("writer mode = %q, want write", writer.Mode())
+	}
+	if writer.Offset() != 0 {
+		t.Fatalf("initial writer offset = %d, want 0", writer.Offset())
+	}
+	if _, err := writer.Send("write", []Object{NewString("abcdef")}); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if writer.Offset() != 6 {
+		t.Fatalf("writer offset after write = %d, want 6", writer.Offset())
+	}
+	if _, err := writer.Send("close", nil); err != nil {
+		t.Fatalf("close writer: %v", err)
+	}
+	if writer.Offset() != -1 {
+		t.Fatalf("closed writer offset = %d, want -1", writer.Offset())
+	}
+
+	result, err = cls.Send("open", []Object{NewString(path)})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	reader := result.(*NtFileStream)
+	defer func() {
+		_, _ = reader.Send("close", nil)
+	}()
+
+	if reader.Mode() != "read" {
+		t.Fatalf("reader mode = %q, want read", reader.Mode())
+	}
+	if _, err := reader.file.Seek(2, 0); err != nil {
+		t.Fatalf("seek: %v", err)
+	}
+	if reader.Offset() != 2 {
+		t.Fatalf("reader offset = %d, want 2", reader.Offset())
 	}
 }
 

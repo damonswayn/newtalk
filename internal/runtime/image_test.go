@@ -2,6 +2,9 @@ package runtime
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -317,6 +320,29 @@ func TestSerializeBlock(t *testing.T) {
 	}
 }
 
+func TestSerializeBlockWithMultipleCaptures(t *testing.T) {
+	ser := NewSerializer()
+	closureEnv := NewEnv(nil)
+	closureEnv.Define("b", NewInteger(2), false)
+	closureEnv.Define("a", NewInteger(1), false)
+	blk := &NtBlock{
+		Source:  "{ a + b }",
+		Closure: closureEnv,
+	}
+
+	result := ser.Serialize(blk)
+	blockValue := requireImageValue[imageBlock](t, result)
+	if len(blockValue.Captures) != 2 {
+		t.Fatalf("len(captures) = %d, want 2", len(blockValue.Captures))
+	}
+	if _, ok := blockValue.Captures["a"]; !ok {
+		t.Fatal("missing capture a")
+	}
+	if _, ok := blockValue.Captures["b"]; !ok {
+		t.Fatal("missing capture b")
+	}
+}
+
 func TestSerializeCircularReference(t *testing.T) {
 	ser := NewSerializer()
 
@@ -416,6 +442,29 @@ func TestSerializeActorRef(t *testing.T) {
 	}
 	if _, ok := actorValue.State["count"]; !ok {
 		t.Error("missing 'count' in actor state")
+	}
+}
+
+func TestSerializeActorRefWithMultipleBindings(t *testing.T) {
+	ser := NewSerializer()
+	actorEnv := NewEnv(nil)
+	actorEnv.Define("b", NewInteger(2), true)
+	actorEnv.Define("a", NewInteger(1), true)
+
+	ref := NewActorRef("Counter", nil)
+	ref.Env = actorEnv
+	defer ref.Stop()
+
+	result := ser.Serialize(ref)
+	actorValue := requireImageValue[imageActor](t, result)
+	if len(actorValue.State) != 2 {
+		t.Fatalf("len(state) = %d, want 2", len(actorValue.State))
+	}
+	if _, ok := actorValue.State["a"]; !ok {
+		t.Fatal("missing state a")
+	}
+	if _, ok := actorValue.State["b"]; !ok {
+		t.Fatal("missing state b")
 	}
 }
 
@@ -715,6 +764,66 @@ func TestDeserializeInstance(t *testing.T) {
 	}
 }
 
+func TestDeserializeClassWithNilGlobalsFallsBackToNilSuperclass(t *testing.T) {
+	d := NewDeserializer(nil, nil, nil)
+
+	result, err := d.DeserializeObject(imageClass{
+		Type:       "class",
+		ID:         1,
+		Name:       "Dog",
+		Superclass: ptr("Animal"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restored := result.(*NtClass)
+	if restored.Superclass != nil {
+		t.Fatalf("superclass = %v, want nil", restored.Superclass)
+	}
+}
+
+func TestDeserializeClassWithMissingSuperclassFallsBackToNilSuperclass(t *testing.T) {
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+
+	result, err := d.DeserializeObject(imageClass{
+		Type:       "class",
+		ID:         1,
+		Name:       "Dog",
+		Superclass: ptr("Animal"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restored := result.(*NtClass)
+	if restored.Superclass != nil {
+		t.Fatalf("superclass = %v, want nil", restored.Superclass)
+	}
+}
+
+func TestDeserializeClassClassMethodRebuildError(t *testing.T) {
+	mr := func(source string, env *Env) (*NtMethod, error) {
+		return nil, errSentinel("class method rebuild failed")
+	}
+	d := NewDeserializer(mr, nil, NewEnv(nil))
+
+	_, err := d.DeserializeObject(imageClass{
+		Type: "class",
+		ID:   1,
+		Name: "Dog",
+		ClassMethods: map[string]imageMethod{
+			"breed": {Source: "class func breed() { }"},
+		},
+	})
+	if err == nil {
+		t.Fatal("expected error for class method rebuild failure")
+	}
+	if !strings.Contains(err.Error(), `deserialize class Dog classMethods`) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestDeserializeBlockWithoutRebuilder(t *testing.T) {
 	s := NewSerializer()
 	closureEnv := NewEnv(nil)
@@ -772,6 +881,24 @@ func TestDeserializeBuiltinMissing(t *testing.T) {
 	bf := result.(*NtBuiltinFunc)
 	if bf.Name != "noSuchFn" {
 		t.Errorf("name = %q, want %q", bf.Name, "noSuchFn")
+	}
+}
+
+func TestDeserializeActorInstanceStateError(t *testing.T) {
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	_, err := d.DeserializeObject(imageActor{
+		Type: "actorInstance",
+		ID:   1,
+		Name: "Counter",
+		State: map[string]imageValue{
+			"bad": imageUnknown{Type: "bogus", String: "bad"},
+		},
+	})
+	if err == nil {
+		t.Fatal("expected error for invalid actor state")
+	}
+	if !strings.Contains(err.Error(), `deserialize actorInstance Counter state "bad"`) {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
@@ -1052,6 +1179,102 @@ func TestDeserializeBlockWithRebuilder(t *testing.T) {
 		t.Error("expected restored block to have a non-nil Fn")
 	}
 }
+
+func TestDeserializeFileStreamEmptyPath(t *testing.T) {
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.deserializeFileStream(imageFileStream{Type: "filestream", Mode: "read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result != NtNilValue {
+		t.Fatalf("result = %v, want NtNilValue", result)
+	}
+}
+
+func TestDeserializeFileStreamReadMissingPath(t *testing.T) {
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.deserializeFileStream(imageFileStream{
+		Type: "filestream",
+		Path: filepath.Join(t.TempDir(), "missing.txt"),
+		Mode: "read",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result != NtNilValue {
+		t.Fatalf("result = %v, want NtNilValue", result)
+	}
+}
+
+func TestDeserializeFileStreamReadWithOffset(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "input.txt")
+	if err := os.WriteFile(path, []byte("abcdef"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.deserializeFileStream(imageFileStream{
+		Type:   "filestream",
+		Path:   path,
+		Mode:   "read",
+		Offset: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stream := result.(*NtFileStream)
+	defer stream.file.Close()
+	if stream.Mode() != "read" {
+		t.Fatalf("mode = %q, want %q", stream.Mode(), "read")
+	}
+	if stream.Offset() != 2 {
+		t.Fatalf("offset = %d, want 2", stream.Offset())
+	}
+}
+
+func TestDeserializeFileStreamWriteMissingDirectory(t *testing.T) {
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.deserializeFileStream(imageFileStream{
+		Type: "filestream",
+		Path: filepath.Join(t.TempDir(), "missing", "out.txt"),
+		Mode: "write",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result != NtNilValue {
+		t.Fatalf("result = %v, want NtNilValue", result)
+	}
+}
+
+func TestDeserializeFileStreamUnknownMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "input.txt")
+	if err := os.WriteFile(path, []byte("abc"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	d := NewDeserializer(nil, nil, NewEnv(nil))
+	result, err := d.deserializeFileStream(imageFileStream{
+		Type: "filestream",
+		Path: path,
+		Mode: "bogus",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result != NtNilValue {
+		t.Fatalf("result = %v, want NtNilValue", result)
+	}
+}
+
+type sentinelError string
+
+func (e sentinelError) Error() string { return string(e) }
+
+func errSentinel(msg string) error { return sentinelError(msg) }
+
+func ptr[T any](value T) *T { return &value }
 
 func TestDeserializeMethodWithRebuilder(t *testing.T) {
 	rebuilderCalled := false

@@ -17,6 +17,7 @@ type ActorMessage struct {
 // NtActorRef is a reference to an actor. Messages are sent to its mailbox
 // and processed sequentially by a background goroutine.
 type NtActorRef struct {
+	id       uint64
 	name     string
 	mailbox  chan ActorMessage
 	methods  map[string]func(self Object, args []Object) (Object, error)
@@ -38,6 +39,7 @@ func NewActorRef(name string, methods map[string]func(self Object, args []Object
 		methods = make(map[string]func(self Object, args []Object) (Object, error))
 	}
 	ref := &NtActorRef{
+		id:      atomic.AddUint64(&actorIDCounter, 1),
 		name:    name,
 		mailbox: make(chan ActorMessage, 256),
 		methods: methods,
@@ -55,6 +57,7 @@ func NewActorRefWithState(name string, methods map[string]func(self Object, args
 		methods = make(map[string]func(self Object, args []Object) (Object, error))
 	}
 	ref := &NtActorRef{
+		id:      atomic.AddUint64(&actorIDCounter, 1),
 		name:    name,
 		mailbox: make(chan ActorMessage, 256),
 		methods: methods,
@@ -64,6 +67,8 @@ func NewActorRefWithState(name string, methods map[string]func(self Object, args
 	return ref
 }
 
+var actorIDCounter uint64
+
 // StartLoop starts the actor's message-processing goroutine. Use this after
 // NewActorRefWithState once any pre-queued messages are in place.
 func (ref *NtActorRef) StartLoop() {
@@ -71,9 +76,14 @@ func (ref *NtActorRef) StartLoop() {
 }
 
 func (ref *NtActorRef) loop() {
+	var current *ActorMessage
+
 	defer func() {
 		if r := recover(); r != nil {
 			ref.markDead(fmt.Errorf("actor %s panicked: %v", ref.name, r))
+			if current != nil {
+				ref.resolveWithDeadError(*current)
+			}
 			ref.drainWithError()
 		}
 	}()
@@ -84,6 +94,7 @@ func (ref *NtActorRef) loop() {
 			ref.drainWithError()
 			return
 		}
+		current = &msg
 
 		if atomic.LoadInt32(&ref.dead) == 1 {
 			ref.resolveWithDeadError(msg)
@@ -103,16 +114,19 @@ func (ref *NtActorRef) loop() {
 				ref.drainWithError()
 				return
 			}
+			current = nil
 			continue
 		}
 
 		method, ok := ref.methods[msg.Selector]
 		if !ok {
 			msg.Reply.Resolve(nil, fmt.Errorf("actor %s does not understand %q", ref.name, msg.Selector))
+			current = nil
 			continue
 		}
 		result, err := method(ref, msg.Args)
 		msg.Reply.Resolve(result, err)
+		current = nil
 	}
 }
 
@@ -228,6 +242,12 @@ func (ref *NtActorRef) Stop() {
 
 // Send implements the Object interface.
 func (ref *NtActorRef) Send(sel string, args []Object) (Object, error) {
+	if result, handled, err := handleReflectionSend("actor "+ref.name, ref, sel, args, func(target string) bool {
+		return supportsActorSelector(ref, target)
+	}); handled {
+		return result, err
+	}
+
 	switch sel {
 	case "toString":
 		return NewString(ref.String()), nil
@@ -242,6 +262,11 @@ func (ref *NtActorRef) Class() *NtClass { return nil }
 // Name returns the actor's name.
 func (ref *NtActorRef) Name() string {
 	return ref.name
+}
+
+// ID returns the stable runtime identifier for this actor reference.
+func (ref *NtActorRef) ID() uint64 {
+	return ref.id
 }
 
 // String returns a human-readable representation of the actor reference.

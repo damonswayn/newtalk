@@ -4,6 +4,33 @@ import (
 	"testing"
 )
 
+func TestNextTokenIncludesNewlineAndEOF(t *testing.T) {
+	l := New("+\n-")
+
+	tests := []struct {
+		wantType TokenType
+		wantLit  string
+	}{
+		{TokenPlus, "+"},
+		{TokenNewline, "\n"},
+		{TokenMinus, "-"},
+		{TokenEOF, ""},
+	}
+
+	for i, tt := range tests {
+		tok, err := l.NextToken()
+		if err != nil {
+			t.Fatalf("token %d unexpected error: %v", i, err)
+		}
+		if tok.Type != tt.wantType {
+			t.Fatalf("token %d type: got %v, want %v", i, tok.Type, tt.wantType)
+		}
+		if tok.Literal != tt.wantLit {
+			t.Fatalf("token %d literal: got %q, want %q", i, tok.Literal, tt.wantLit)
+		}
+	}
+}
+
 func TestSingleTokens(t *testing.T) {
 	tests := []struct {
 		input    string
@@ -39,10 +66,12 @@ func TestSingleTokens(t *testing.T) {
 		{",", TokenComma, ","},
 		{".", TokenDot, "."},
 		{"|", TokenPipe, "|"},
+		{"|>", TokenPipeArrow, "|>"},
 		{":", TokenColon, ":"},
 		{"->", TokenArrow, "->"},
 		{"=>", TokenFatArrow, "=>"},
 		{"..", TokenDotDot, ".."},
+		{"?.", TokenQuestionDot, "?."},
 		{";", TokenSemicolon, ";"},
 	}
 
@@ -76,10 +105,12 @@ func TestKeywords(t *testing.T) {
 		{"func", TokenFunc},
 		{"class", TokenClass},
 		{"trait", TokenTrait},
+		{"protocol", TokenProtocol},
 		{"actor", TokenActor},
 		{"module", TokenModule},
 		{"import", TokenImport},
 		{"export", TokenExport},
+		{"implements", TokenImplements},
 		{"if", TokenIf},
 		{"else", TokenElse},
 		{"while", TokenWhile},
@@ -426,6 +457,20 @@ func TestLoneAmpersand(t *testing.T) {
 	}
 }
 
+func TestLoneHash(t *testing.T) {
+	_, err := Tokenize("#")
+	if err == nil {
+		t.Fatal("expected error for lone '#'")
+	}
+}
+
+func TestLoneQuestionMark(t *testing.T) {
+	_, err := Tokenize("?")
+	if err == nil {
+		t.Fatal("expected error for lone '?'")
+	}
+}
+
 func TestMatchArm(t *testing.T) {
 	tokens, err := Tokenize(`case 0 => "zero"`)
 	if err != nil {
@@ -690,6 +735,23 @@ func TestPositionString(t *testing.T) {
 	}
 }
 
+func TestPositionStringWithFile(t *testing.T) {
+	p := Position{File: "examples/hello.nt", Line: 3, Column: 7}
+	if p.String() != "examples/hello.nt:3:7" {
+		t.Errorf("got %q, want %q", p.String(), "examples/hello.nt:3:7")
+	}
+}
+
+func TestTokenizeFileSetsTokenFilename(t *testing.T) {
+	tokens, err := TokenizeFile("examples/hello.nt", "let x = 42")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if tokens[0].Pos.File != "examples/hello.nt" {
+		t.Fatalf("token file = %q, want %q", tokens[0].Pos.File, "examples/hello.nt")
+	}
+}
+
 func TestStringInterpolation(t *testing.T) {
 	tokens, err := Tokenize(`"Hello, #{name}!"`)
 	if err != nil {
@@ -837,5 +899,13 @@ func TestTokenString(t *testing.T) {
 	s := tok.String()
 	if s != "INT 42 at 1:1" {
 		t.Errorf("got %q, want %q", s, "INT 42 at 1:1")
+	}
+}
+
+func TestTokenStringWithFile(t *testing.T) {
+	tok := Token{Type: TokenInt, Literal: "42", Pos: Position{File: "examples/hello.nt", Line: 1, Column: 1}}
+	s := tok.String()
+	if s != "INT 42 at examples/hello.nt:1:1" {
+		t.Errorf("got %q, want %q", s, "INT 42 at examples/hello.nt:1:1")
 	}
 }

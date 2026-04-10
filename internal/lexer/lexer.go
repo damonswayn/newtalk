@@ -9,6 +9,7 @@ import (
 
 // Lexer produces tokens from Newtalk source code.
 type Lexer struct {
+	file            string
 	input           string
 	pos             int  // current position in input (points to current char)
 	readPos         int  // current reading position (after current char)
@@ -21,7 +22,13 @@ type Lexer struct {
 
 // New creates a new Lexer for the given input.
 func New(input string) *Lexer {
+	return NewWithFile("", input)
+}
+
+// NewWithFile creates a new Lexer for the given input and source filename.
+func NewWithFile(file string, input string) *Lexer {
 	l := &Lexer{
+		file:   file,
 		input:  input,
 		line:   1,
 		column: 0,
@@ -34,7 +41,12 @@ func New(input string) *Lexer {
 // Newline tokens are stripped from the output since the parser
 // currently treats newlines as insignificant whitespace.
 func Tokenize(input string) ([]Token, error) {
-	l := New(input)
+	return TokenizeFile("", input)
+}
+
+// TokenizeFile lexes the entire input and records the source filename on token positions.
+func TokenizeFile(file string, input string) ([]Token, error) {
+	l := NewWithFile(file, input)
 	var tokens []Token
 	for {
 		tok, err := l.NextToken()
@@ -78,7 +90,7 @@ func (l *Lexer) peek() rune {
 }
 
 func (l *Lexer) currentPos() Position {
-	return Position{Line: l.line, Column: l.column}
+	return Position{File: l.file, Line: l.line, Column: l.column}
 }
 
 func (l *Lexer) newline() {
@@ -123,192 +135,234 @@ func (l *Lexer) NextToken() (Token, error) {
 		return l.NextToken()
 	}
 
-	switch {
-	case l.ch == 0:
+	if l.ch == 0 {
 		return Token{Type: TokenEOF, Literal: "", Pos: pos}, nil
+	}
 
-	case l.ch == '\n':
+	if l.ch == '\n' {
 		l.advance()
 		l.newline()
 		return Token{Type: TokenNewline, Literal: "\n", Pos: pos}, nil
+	}
 
-	case l.ch == '+':
+	if tok, ok, err := l.readOperatorToken(pos); ok {
+		return tok, err
+	}
+
+	if tok, ok, err := l.readDelimiterToken(pos); ok {
+		return tok, err
+	}
+
+	if l.ch == '"' {
+		return l.readString(pos)
+	}
+
+	if isDigit(l.ch) {
+		return l.readNumber(pos), nil
+	}
+
+	if isLetter(l.ch) {
+		return l.readIdentOrKeyword(pos), nil
+	}
+
+	ch := l.ch
+	l.advance()
+	return Token{}, l.errorf(pos, "unexpected character %q", ch)
+}
+
+func (l *Lexer) readOperatorToken(pos Position) (Token, bool, error) {
+	if l.ch == '+' {
 		if l.peek() == '+' {
 			l.advance()
 			l.advance()
-			return Token{Type: TokenConcat, Literal: "++", Pos: pos}, nil
+			return Token{Type: TokenConcat, Literal: "++", Pos: pos}, true, nil
 		}
 		l.advance()
-		return Token{Type: TokenPlus, Literal: "+", Pos: pos}, nil
+		return Token{Type: TokenPlus, Literal: "+", Pos: pos}, true, nil
+	}
 
-	case l.ch == '-':
+	if l.ch == '-' {
 		if l.peek() == '>' {
 			l.advance()
 			l.advance()
-			return Token{Type: TokenArrow, Literal: "->", Pos: pos}, nil
+			return Token{Type: TokenArrow, Literal: "->", Pos: pos}, true, nil
 		}
 		l.advance()
-		return Token{Type: TokenMinus, Literal: "-", Pos: pos}, nil
+		return Token{Type: TokenMinus, Literal: "-", Pos: pos}, true, nil
+	}
 
-	case l.ch == '*':
+	if l.ch == '*' {
 		l.advance()
-		return Token{Type: TokenStar, Literal: "*", Pos: pos}, nil
+		return Token{Type: TokenStar, Literal: "*", Pos: pos}, true, nil
+	}
 
-	case l.ch == '/':
+	if l.ch == '/' {
 		l.advance()
-		return Token{Type: TokenSlash, Literal: "/", Pos: pos}, nil
+		return Token{Type: TokenSlash, Literal: "/", Pos: pos}, true, nil
+	}
 
-	case l.ch == '%':
+	if l.ch == '%' {
 		l.advance()
-		return Token{Type: TokenPercent, Literal: "%", Pos: pos}, nil
+		return Token{Type: TokenPercent, Literal: "%", Pos: pos}, true, nil
+	}
 
-	case l.ch == '=':
+	if l.ch == '=' {
 		if l.peek() == '=' {
 			l.advance()
 			l.advance()
-			return Token{Type: TokenEq, Literal: "==", Pos: pos}, nil
+			return Token{Type: TokenEq, Literal: "==", Pos: pos}, true, nil
 		}
 		if l.peek() == '>' {
 			l.advance()
 			l.advance()
-			return Token{Type: TokenFatArrow, Literal: "=>", Pos: pos}, nil
+			return Token{Type: TokenFatArrow, Literal: "=>", Pos: pos}, true, nil
 		}
 		l.advance()
-		return Token{Type: TokenAssign, Literal: "=", Pos: pos}, nil
+		return Token{Type: TokenAssign, Literal: "=", Pos: pos}, true, nil
+	}
 
-	case l.ch == '!':
+	if l.ch == '!' {
 		if l.peek() == '=' {
 			l.advance()
 			l.advance()
-			return Token{Type: TokenNotEq, Literal: "!=", Pos: pos}, nil
+			return Token{Type: TokenNotEq, Literal: "!=", Pos: pos}, true, nil
 		}
 		l.advance()
-		return Token{Type: TokenBang, Literal: "!", Pos: pos}, nil
+		return Token{Type: TokenBang, Literal: "!", Pos: pos}, true, nil
+	}
 
-	case l.ch == '<':
+	if l.ch == '<' {
 		if l.peek() == '=' {
 			l.advance()
 			l.advance()
-			return Token{Type: TokenLessEq, Literal: "<=", Pos: pos}, nil
+			return Token{Type: TokenLessEq, Literal: "<=", Pos: pos}, true, nil
 		}
 		l.advance()
-		return Token{Type: TokenLess, Literal: "<", Pos: pos}, nil
+		return Token{Type: TokenLess, Literal: "<", Pos: pos}, true, nil
+	}
 
-	case l.ch == '>':
+	if l.ch == '>' {
 		if l.peek() == '=' {
 			l.advance()
 			l.advance()
-			return Token{Type: TokenGreaterEq, Literal: ">=", Pos: pos}, nil
+			return Token{Type: TokenGreaterEq, Literal: ">=", Pos: pos}, true, nil
 		}
 		l.advance()
-		return Token{Type: TokenGreater, Literal: ">", Pos: pos}, nil
+		return Token{Type: TokenGreater, Literal: ">", Pos: pos}, true, nil
+	}
 
-	case l.ch == '&':
+	if l.ch == '&' {
 		if l.peek() == '&' {
 			l.advance()
 			l.advance()
-			return Token{Type: TokenAnd, Literal: "&&", Pos: pos}, nil
+			return Token{Type: TokenAnd, Literal: "&&", Pos: pos}, true, nil
 		}
 		l.advance()
-		return Token{}, l.errorf(pos, "unexpected character '&', did you mean '&&'?")
+		return Token{}, true, l.errorf(pos, "unexpected character '&', did you mean '&&'?")
+	}
 
-	case l.ch == '|':
+	if l.ch == '|' {
 		if l.peek() == '|' {
 			l.advance()
 			l.advance()
-			return Token{Type: TokenOr, Literal: "||", Pos: pos}, nil
+			return Token{Type: TokenOr, Literal: "||", Pos: pos}, true, nil
 		}
 		if l.peek() == '>' {
 			l.advance()
 			l.advance()
-			return Token{Type: TokenPipeArrow, Literal: "|>", Pos: pos}, nil
+			return Token{Type: TokenPipeArrow, Literal: "|>", Pos: pos}, true, nil
 		}
 		l.advance()
-		return Token{Type: TokenPipe, Literal: "|", Pos: pos}, nil
+		return Token{Type: TokenPipe, Literal: "|", Pos: pos}, true, nil
+	}
 
-	case l.ch == '(':
+	return Token{}, false, nil
+}
+
+func (l *Lexer) readDelimiterToken(pos Position) (Token, bool, error) {
+	if l.ch == '(' {
 		l.advance()
-		return Token{Type: TokenLParen, Literal: "(", Pos: pos}, nil
+		return Token{Type: TokenLParen, Literal: "(", Pos: pos}, true, nil
+	}
 
-	case l.ch == ')':
+	if l.ch == ')' {
 		l.advance()
-		return Token{Type: TokenRParen, Literal: ")", Pos: pos}, nil
+		return Token{Type: TokenRParen, Literal: ")", Pos: pos}, true, nil
+	}
 
-	case l.ch == '{':
+	if l.ch == '{' {
 		if l.inInterpolation {
 			l.braceDepth++
 		}
 		l.advance()
-		return Token{Type: TokenLBrace, Literal: "{", Pos: pos}, nil
+		return Token{Type: TokenLBrace, Literal: "{", Pos: pos}, true, nil
+	}
 
-	case l.ch == '}':
+	if l.ch == '}' {
 		l.advance()
-		return Token{Type: TokenRBrace, Literal: "}", Pos: pos}, nil
+		return Token{Type: TokenRBrace, Literal: "}", Pos: pos}, true, nil
+	}
 
-	case l.ch == '[':
+	if l.ch == '[' {
 		l.advance()
-		return Token{Type: TokenLBracket, Literal: "[", Pos: pos}, nil
+		return Token{Type: TokenLBracket, Literal: "[", Pos: pos}, true, nil
+	}
 
-	case l.ch == ']':
+	if l.ch == ']' {
 		l.advance()
-		return Token{Type: TokenRBracket, Literal: "]", Pos: pos}, nil
+		return Token{Type: TokenRBracket, Literal: "]", Pos: pos}, true, nil
+	}
 
-	case l.ch == '#':
+	if l.ch == '#' {
 		if l.peek() == '{' {
 			l.advance()
 			l.advance()
-			return Token{Type: TokenHashBrace, Literal: "#{", Pos: pos}, nil
+			return Token{Type: TokenHashBrace, Literal: "#{", Pos: pos}, true, nil
 		}
 		l.advance()
-		return Token{}, l.errorf(pos, "unexpected character '#'")
-
-	case l.ch == ',':
-		l.advance()
-		return Token{Type: TokenComma, Literal: ",", Pos: pos}, nil
-
-	case l.ch == '.':
-		if l.peek() == '.' {
-			l.advance()
-			l.advance()
-			return Token{Type: TokenDotDot, Literal: "..", Pos: pos}, nil
-		}
-		l.advance()
-		return Token{Type: TokenDot, Literal: ".", Pos: pos}, nil
-
-	case l.ch == ':':
-		if isLetter(l.peek()) {
-			return l.readSymbol(pos)
-		}
-		l.advance()
-		return Token{Type: TokenColon, Literal: ":", Pos: pos}, nil
-
-	case l.ch == '?':
-		if l.peek() == '.' {
-			l.advance()
-			l.advance()
-			return Token{Type: TokenQuestionDot, Literal: "?.", Pos: pos}, nil
-		}
-		l.advance()
-		return Token{}, l.errorf(pos, "unexpected character '?'")
-
-	case l.ch == ';':
-		l.advance()
-		return Token{Type: TokenSemicolon, Literal: ";", Pos: pos}, nil
-
-	case l.ch == '"':
-		return l.readString(pos)
-
-	case isDigit(l.ch):
-		return l.readNumber(pos), nil
-
-	case isLetter(l.ch):
-		return l.readIdentOrKeyword(pos), nil
-
-	default:
-		ch := l.ch
-		l.advance()
-		return Token{}, l.errorf(pos, "unexpected character %q", ch)
+		return Token{}, true, l.errorf(pos, "unexpected character '#'")
 	}
+
+	if l.ch == ',' {
+		l.advance()
+		return Token{Type: TokenComma, Literal: ",", Pos: pos}, true, nil
+	}
+
+	if l.ch == '.' {
+		if l.peek() == '.' {
+			l.advance()
+			l.advance()
+			return Token{Type: TokenDotDot, Literal: "..", Pos: pos}, true, nil
+		}
+		l.advance()
+		return Token{Type: TokenDot, Literal: ".", Pos: pos}, true, nil
+	}
+
+	if l.ch == ':' {
+		if isLetter(l.peek()) {
+			tok, err := l.readSymbol(pos)
+			return tok, true, err
+		}
+		l.advance()
+		return Token{Type: TokenColon, Literal: ":", Pos: pos}, true, nil
+	}
+
+	if l.ch == '?' {
+		if l.peek() == '.' {
+			l.advance()
+			l.advance()
+			return Token{Type: TokenQuestionDot, Literal: "?.", Pos: pos}, true, nil
+		}
+		l.advance()
+		return Token{}, true, l.errorf(pos, "unexpected character '?'")
+	}
+
+	if l.ch == ';' {
+		l.advance()
+		return Token{Type: TokenSemicolon, Literal: ";", Pos: pos}, true, nil
+	}
+
+	return Token{}, false, nil
 }
 
 func (l *Lexer) readIdentOrKeyword(pos Position) Token {

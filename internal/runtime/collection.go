@@ -22,6 +22,17 @@ func NewArray(elements []Object) *NtArray {
 }
 
 func (a *NtArray) Send(sel string, args []Object) (Object, error) {
+	if result, handled, err := handleReflectionSend("NtArray", a, sel, args, func(target string) bool {
+		return supportsSelectorWithClass(a.Class(), target,
+			"at", "length", "push", "each", "sort", "toString", "atPut", "iterator",
+			"map", "filter", "reduce", "flatMap", "first", "last", "isEmpty", "contains",
+			"indexOf", "toArray", "reverse", "zip", "eachWithIndex", "take", "drop", "unique",
+			"chunk", "join",
+		)
+	}); handled {
+		return result, err
+	}
+
 	builtins := BuiltinsFor(a)
 	switch sel {
 	case "at":
@@ -174,6 +185,12 @@ func NewDict(entries []NtDictEntry) *NtDict {
 }
 
 func (d *NtDict) Send(sel string, args []Object) (Object, error) {
+	if result, handled, err := handleReflectionSend("NtDict", d, sel, args, func(target string) bool {
+		return supportsSelector(target, "at", "length", "keys", "values", "containsKey", "merge", "remove", "atPut", "iterator", "each", "toString")
+	}); handled {
+		return result, err
+	}
+
 	builtins := BuiltinsFor(d)
 	switch sel {
 	case "at":
@@ -349,6 +366,15 @@ func NewRange(start, end int64) *NtRange {
 }
 
 func (r *NtRange) Send(sel string, args []Object) (Object, error) {
+	if result, handled, err := handleReflectionSend("NtRange", r, sel, args, func(target string) bool {
+		return supportsSelectorWithClass(r.Class(), target,
+			"each", "length", "toString", "iterator", "map", "filter", "reduce", "flatMap",
+			"first", "last", "isEmpty", "contains", "indexOf", "toArray",
+		)
+	}); handled {
+		return result, err
+	}
+
 	builtins := BuiltinsFor(r)
 	switch sel {
 	case "each":
