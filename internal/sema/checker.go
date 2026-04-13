@@ -697,9 +697,21 @@ func (c *checker) analyzeMethod(node *parser.MethodDecl, valueScope *scope, type
 	c.reportUnusedBindings(bodyScope)
 }
 
+func isTerminating(stmt parser.Stmt) bool {
+	switch stmt.(type) {
+	case *parser.ReturnStmt, *parser.ThrowStmt:
+		return true
+	}
+	return false
+}
+
 func (c *checker) analyzeStmtList(stmts []parser.Stmt, valueScope *scope, types *typeScope, ctx context) {
-	for _, stmt := range stmts {
+	for i, stmt := range stmts {
 		c.analyzeStmt(stmt, valueScope, types, ctx)
+		if isTerminating(stmt) && i+1 < len(stmts) {
+			c.addDiagnosticWithSeverity(stmts[i+1].Pos(), SeverityWarning, "unreachable code")
+			return
+		}
 	}
 }
 

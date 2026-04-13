@@ -1047,3 +1047,63 @@ func foo() {
 		t.Fatalf("expected no diagnostics for used variable, got %d: %v", len(diags), diags)
 	}
 }
+
+func TestUnreachableCodeAfterReturn(t *testing.T) {
+	prog := mustParseProgram(t, `
+func foo() {
+	return 1
+	let x = 2
+}
+`)
+	diags := Analyze(prog)
+	found := false
+	for _, d := range diags {
+		if strings.Contains(d.Message, "unreachable code") {
+			if d.Severity != SeverityWarning {
+				t.Fatalf("expected SeverityWarning, got %d", d.Severity)
+			}
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected unreachable code warning, got %v", diags)
+	}
+}
+
+func TestUnreachableCodeAfterThrow(t *testing.T) {
+	prog := mustParseProgram(t, `
+func foo() {
+	throw "error"
+	let x = 2
+}
+`)
+	diags := Analyze(prog)
+	found := false
+	for _, d := range diags {
+		if strings.Contains(d.Message, "unreachable code") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected unreachable code warning, got %v", diags)
+	}
+}
+
+func TestNoFalsePositiveConditionalReturn(t *testing.T) {
+	prog := mustParseProgram(t, `
+func foo(x) {
+	if (x) {
+		return 1
+	}
+	return 2
+}
+`)
+	diags := Analyze(prog)
+	for _, d := range diags {
+		if strings.Contains(d.Message, "unreachable code") {
+			t.Fatalf("unexpected unreachable code warning: %v", d)
+		}
+	}
+}
