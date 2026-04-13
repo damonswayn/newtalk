@@ -210,9 +210,9 @@ func (interp *Interpreter) EvalNamed(filename string, source string) (runtime.Ob
 	if err != nil {
 		return nil, err
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		return nil, err
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		return nil, errs[0]
 	}
 	interp.dumpAST(prog)
 	if len(prog.Decls) == 0 {
@@ -371,9 +371,9 @@ func (interp *Interpreter) LoadImage(path string) error {
 		if err != nil {
 			return nil, fmt.Errorf("tokenize block source: %w", err)
 		}
-		prog, err := parser.Parse(tokens)
-		if err != nil {
-			return nil, fmt.Errorf("parse block source: %w", err)
+		prog, errs := parser.Parse(tokens)
+		if len(errs) > 0 {
+			return nil, fmt.Errorf("parse block source: %w", errs[0])
 		}
 		if len(prog.Decls) == 0 {
 			return nil, fmt.Errorf("no declarations in block source")

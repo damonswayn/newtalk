@@ -29,9 +29,9 @@ func (interp *Interpreter) loadStdlibFromSource(source string) error {
 	if err != nil {
 		return fmt.Errorf("stdlib lex error: %w", err)
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		return fmt.Errorf("stdlib parse error: %w", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		return fmt.Errorf("stdlib parse error: %w", errs[0])
 	}
 	return interp.Run(prog)
 }

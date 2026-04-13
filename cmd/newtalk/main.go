@@ -55,9 +55,11 @@ func main() {
 		os.Exit(1)
 	}
 
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		printCLIError(os.Stderr, "parser error", err, sources)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		for _, e := range errs {
+			printCLIError(os.Stderr, "parser error", e, sources)
+		}
 		os.Exit(1)
 	}
 

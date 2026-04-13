@@ -165,9 +165,11 @@ func handleREPLDebugCommand(interp *interpreter.Interpreter, debug *debugOptions
 			printCLIError(os.Stderr, "lexer error", err, sources)
 			return true
 		}
-		prog, err := parser.Parse(tokens)
-		if err != nil {
-			printCLIError(os.Stderr, "parser error", err, sources)
+		prog, errs := parser.Parse(tokens)
+		if len(errs) > 0 {
+			for _, e := range errs {
+				printCLIError(os.Stderr, "parser error", e, sources)
+			}
 			return true
 		}
 		fmt.Fprintf(os.Stderr, "debug: AST\n%s\n", parser.DumpProgram(prog))

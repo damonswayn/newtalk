@@ -48,9 +48,9 @@ func runFile(t *testing.T, filename string) *Interpreter {
 		t.Fatalf("lexer error in %s: %v", filename, err)
 	}
 
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error in %s: %v", filename, err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error in %s: %v", filename, errs[0])
 	}
 
 	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
@@ -246,9 +246,9 @@ func TestRunPrintDemoNt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lexer error: %v", err)
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error: %v", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error: %v", errs[0])
 	}
 
 	var buf bytes.Buffer
@@ -354,9 +354,9 @@ func TestRunRequireNt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lexer error: %v", err)
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error: %v", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error: %v", errs[0])
 	}
 	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	interp.SetBaseDir(filepath.Dir(path))

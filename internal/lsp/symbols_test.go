@@ -13,9 +13,9 @@ func mustTokenizeAndParse(t *testing.T, src string) (*parser.Program, []lexer.To
 	if err != nil {
 		t.Fatalf("lexer error: %v", err)
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error: %v", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error: %v", errs[0])
 	}
 	return prog, tokens
 }
@@ -39,6 +39,7 @@ func TestBuildSymbols_ClassWithMethods(t *testing.T) {
 class Point {
     var x
     var y
+    class func new(x, y) { }
     func init(x, y) { }
     func distance(other) { }
 }
@@ -52,6 +53,17 @@ class Point {
 	}
 	if cls.Signature != "class Point" {
 		t.Errorf("class signature: got %q, want %q", cls.Signature, "class Point")
+	}
+
+	newMethod := findSymbol(fs, "new", "classMethod")
+	if newMethod == nil {
+		t.Fatal("expected class method symbol 'new'")
+	}
+	if newMethod.Owner != "Point" {
+		t.Errorf("new owner: got %q, want %q", newMethod.Owner, "Point")
+	}
+	if newMethod.Signature != "class func new(x, y)" {
+		t.Errorf("new signature: got %q, want %q", newMethod.Signature, "class func new(x, y)")
 	}
 
 	init := findSymbol(fs, "init", "method")
@@ -419,5 +431,58 @@ func foo(a) { }
 	// Should resolve to the foo defined on line 4.
 	if sym.Pos.Line != 4 {
 		t.Errorf("expected definition on line 4, got line %d", sym.Pos.Line)
+	}
+}
+
+func TestFindMemberAccessAt_AfterDot(t *testing.T) {
+	src := `let x = Math.ab`
+	_, tokens := mustTokenizeAndParse(t, src)
+
+	access := FindMemberAccessAt(tokens, 1, 16)
+	if access == nil {
+		t.Fatal("expected member access")
+	}
+	if access.Receiver != "Math" {
+		t.Fatalf("receiver: got %q, want %q", access.Receiver, "Math")
+	}
+	if access.Member != "ab" {
+		t.Fatalf("member: got %q, want %q", access.Member, "ab")
+	}
+	if access.Prefix != "ab" {
+		t.Fatalf("prefix: got %q, want %q", access.Prefix, "ab")
+	}
+}
+
+func TestFindMemberSymbolAt_ClassMethod(t *testing.T) {
+	src := `
+class Point {
+    class func new(x, y) { }
+}
+let point = Point.new(1, 2)
+`
+	prog, tokens := mustTokenizeAndParse(t, src)
+	fs := BuildSymbols(prog)
+
+	var line, col int
+	for _, tok := range tokens {
+		if tok.Literal == "new" && tok.Pos.Line == 5 {
+			line = tok.Pos.Line
+			col = tok.Pos.Column
+			break
+		}
+	}
+	if line == 0 {
+		t.Fatal("could not locate selector token")
+	}
+
+	sym := FindMemberSymbolAt(tokens, fs, line, col)
+	if sym == nil {
+		t.Fatal("expected class method symbol")
+	}
+	if sym.Kind != "classMethod" {
+		t.Fatalf("kind: got %q, want %q", sym.Kind, "classMethod")
+	}
+	if sym.Owner != "Point" {
+		t.Fatalf("owner: got %q, want %q", sym.Owner, "Point")
 	}
 }

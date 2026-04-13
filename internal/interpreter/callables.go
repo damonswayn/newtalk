@@ -121,9 +121,9 @@ func (interp *Interpreter) rebuildMethod(source string, env *runtime.Env) (*runt
 	if err != nil {
 		return nil, fmt.Errorf("tokenize method source: %w", err)
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		return nil, fmt.Errorf("parse method source: %w", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		return nil, fmt.Errorf("parse method source: %w", errs[0])
 	}
 	if len(prog.Decls) == 0 {
 		return nil, fmt.Errorf("no declarations in method source")

@@ -43,9 +43,9 @@ func formatFile(path string, debug debugOptions, sources *sourceLoader) error {
 		return fmt.Errorf("lexer error: %w", err)
 	}
 
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		return fmt.Errorf("parser error: %w", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		return fmt.Errorf("parser error: %w", errs[0])
 	}
 	maybeDumpAST(debug, prog)
 
@@ -87,9 +87,11 @@ func runCheck(args []string, debug debugOptions) {
 			continue
 		}
 
-		prog, err := parser.Parse(tokens)
-		if err != nil {
-			printCLIError(os.Stderr, "parser error", err, sources)
+		prog, errs := parser.Parse(tokens)
+		if len(errs) > 0 {
+			for _, e := range errs {
+				printCLIError(os.Stderr, "parser error", e, sources)
+			}
 			hasErrors = true
 			continue
 		}

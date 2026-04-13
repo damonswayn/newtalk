@@ -707,9 +707,9 @@ func (interp *Interpreter) runRequiredFile(node *parser.RequireDecl, absPath str
 	if err != nil {
 		return err
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		return err
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		return errs[0]
 	}
 
 	interp.requireStack = append(interp.requireStack, absPath)

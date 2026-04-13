@@ -16,9 +16,9 @@ func mustParseProgram(t *testing.T, source string) *parser.Program {
 		t.Fatalf("Tokenize: %v", err)
 	}
 
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("Parse: %v", errs[0])
 	}
 
 	return prog

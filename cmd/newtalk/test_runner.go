@@ -47,9 +47,11 @@ func runTests(config testCommand, debug debugOptions) {
 			printCLIError(os.Stderr, fmt.Sprintf("lexer error in %s", f), err, sources)
 			os.Exit(1)
 		}
-		prog, err := parser.Parse(tokens)
-		if err != nil {
-			printCLIError(os.Stderr, fmt.Sprintf("parser error in %s", f), err, sources)
+		prog, errs := parser.Parse(tokens)
+		if len(errs) > 0 {
+			for _, e := range errs {
+				printCLIError(os.Stderr, fmt.Sprintf("parser error in %s", f), e, sources)
+			}
 			os.Exit(1)
 		}
 		interp.SetBaseDir(filepath.Dir(absPath))

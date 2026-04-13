@@ -40,9 +40,9 @@ func tryEvalProgram(input string) (runtime.Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		return nil, err
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		return nil, errs[0]
 	}
 	interp, err := New(io.Discard, strings.NewReader(""))
 	if err != nil {
@@ -130,9 +130,9 @@ func captureOutput(t *testing.T, input string) string {
 	if err != nil {
 		t.Fatalf("captureOutput tokenize failed: %v", err)
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		t.Fatalf("captureOutput parse failed: %v", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("captureOutput parse failed: %v", errs[0])
 	}
 	var buf bytes.Buffer
 	interp := newTestInterpreter(t, &buf, strings.NewReader(""))
@@ -438,9 +438,9 @@ func evalProgramError(t *testing.T, source string) error {
 	if err != nil {
 		t.Fatalf("lexer error: %v", err)
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error: %v", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error: %v", errs[0])
 	}
 	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	return interp.Run(prog)
@@ -570,9 +570,9 @@ let x = inc(2)
 	if err != nil {
 		t.Fatalf("lexer error: %v", err)
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error: %v", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error: %v", errs[0])
 	}
 
 	var debug bytes.Buffer
@@ -605,9 +605,9 @@ let x = inc(2)
 	if err != nil {
 		t.Fatalf("lexer error: %v", err)
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error: %v", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error: %v", errs[0])
 	}
 
 	var debug bytes.Buffer
@@ -1676,9 +1676,9 @@ func TestEvalReadLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lex: %v", err)
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parse: %v", errs[0])
 	}
 	interp := newTestInterpreter(t, io.Discard, strings.NewReader("hello from stdin\n"))
 	if err := interp.Run(prog); err != nil {
@@ -2162,9 +2162,9 @@ func TestFutureDebugTraceIncludesIDs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lexer error: %v", err)
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error: %v", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error: %v", errs[0])
 	}
 
 	var debug bytes.Buffer
@@ -2279,9 +2279,9 @@ func TestActorDebugTraceIncludesIDs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lexer error: %v", err)
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error: %v", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error: %v", errs[0])
 	}
 
 	var debug bytes.Buffer
@@ -2338,9 +2338,9 @@ func evalFile(t *testing.T, dir, name string) runtime.Object {
 	if err != nil {
 		t.Fatalf("lexer error: %v", err)
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error: %v", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error: %v", errs[0])
 	}
 	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	interp.SetBaseDir(dir)
@@ -2427,9 +2427,9 @@ func TestRequireFileNotFound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lexer error: %v", err)
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error: %v", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error: %v", errs[0])
 	}
 	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	interp.SetBaseDir(dir)
@@ -2456,9 +2456,9 @@ func TestRequireErrorInFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lexer error: %v", err)
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error: %v", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error: %v", errs[0])
 	}
 	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
 	interp.SetBaseDir(dir)
@@ -2488,9 +2488,9 @@ let _r = recovered
 	if err != nil {
 		t.Fatalf("lexer error: %v", err)
 	}
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error: %v", err)
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error: %v", errs[0])
 	}
 
 	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))

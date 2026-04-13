@@ -35,9 +35,13 @@ func ParseAndDiagnoseFile(filename, source string) ([]Diagnostic, *parser.Progra
 		return []Diagnostic{parseDiagnostic(err.Error())}, nil
 	}
 
-	prog, err := parser.Parse(tokens)
-	if err != nil {
-		return []Diagnostic{parseDiagnostic(err.Error())}, nil
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		diags := make([]Diagnostic, 0, len(errs))
+		for _, e := range errs {
+			diags = append(diags, parseDiagnostic(e.Error()))
+		}
+		return diags, nil
 	}
 
 	semaDiags := sema.Analyze(prog)
