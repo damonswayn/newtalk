@@ -486,3 +486,31 @@ let point = Point.new(1, 2)
 		t.Fatalf("owner: got %q, want %q", sym.Owner, "Point")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// FindIdentifierOccurrences tests
+// ---------------------------------------------------------------------------
+
+func TestFindIdentifierOccurrences(t *testing.T) {
+	tokens, err := lexer.Tokenize(`let x = 1
+let y = x + 2
+println(x)`)
+	if err != nil {
+		t.Fatalf("lex error: %v", err)
+	}
+	locs := FindIdentifierOccurrences(tokens, "x")
+	if len(locs) != 3 {
+		t.Fatalf("expected 3 occurrences of x, got %d", len(locs))
+	}
+}
+
+func TestFindIdentifierOccurrencesNoMatch(t *testing.T) {
+	tokens, err := lexer.Tokenize(`let x = 1`)
+	if err != nil {
+		t.Fatalf("lex error: %v", err)
+	}
+	locs := FindIdentifierOccurrences(tokens, "y")
+	if len(locs) != 0 {
+		t.Fatalf("expected 0 occurrences of y, got %d", len(locs))
+	}
+}

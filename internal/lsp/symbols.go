@@ -11,7 +11,7 @@ import (
 // Symbol represents a named definition in a source file.
 type Symbol struct {
 	Name      string
-	Kind      string         // "class", "actor", "trait", "protocol", "module", "func", "let", "var", "method"
+	Kind      string         // "class", "actor", "trait", "protocol", "module", "func", "let", "var", "method", "classMethod"
 	Signature string         // e.g. "func greet(name)" or "class Point : Iterable"
 	Owner     string         // for methods: owning class/actor/trait name
 	Pos       lexer.Position // definition position (1-based)
@@ -61,9 +61,13 @@ func (fs *FileSymbols) walkDecl(d parser.Decl, owner string) {
 
 	case *parser.MethodDecl:
 		sig := buildMethodSignature(decl)
+		kind := "func"
+		if decl.IsClassFunc {
+			kind = "classMethod"
+		}
 		fs.add(Symbol{
 			Name:      decl.Selector,
-			Kind:      "func",
+			Kind:      kind,
 			Signature: sig,
 			Owner:     owner,
 			Pos:       decl.Pos(),
@@ -78,9 +82,13 @@ func (fs *FileSymbols) walkDecl(d parser.Decl, owner string) {
 		})
 		for i := range decl.Methods {
 			m := &decl.Methods[i]
+			kind := "method"
+			if m.IsClassFunc {
+				kind = "classMethod"
+			}
 			fs.add(Symbol{
 				Name:      m.Selector,
-				Kind:      "method",
+				Kind:      kind,
 				Signature: buildMethodSignature(m),
 				Owner:     decl.Name,
 				Pos:       m.Pos(),
@@ -186,7 +194,11 @@ func buildMethodSignature(m *parser.MethodDecl) string {
 	for i, p := range m.Params {
 		params[i] = p.Name
 	}
-	return fmt.Sprintf("func %s(%s)", m.Selector, strings.Join(params, ", "))
+	prefix := "func"
+	if m.IsClassFunc {
+		prefix = "class func"
+	}
+	return fmt.Sprintf("%s %s(%s)", prefix, m.Selector, strings.Join(params, ", "))
 }
 
 func buildClassSignature(c *parser.ClassDecl) string {
@@ -254,4 +266,141 @@ func FindSymbolAt(tokens []lexer.Token, fs *FileSymbols, line, col int) *Symbol 
 
 	// Fall back to the first definition below the cursor.
 	return &candidates[0]
+}
+
+type memberAccess struct {
+	Receiver string
+	Member   string
+	Prefix   string
+}
+
+func FindMemberAccessAt(tokens []lexer.Token, line, col int) *memberAccess {
+	lastDot := -1
+	for i := range tokens {
+		tok := tokens[i]
+		if tok.Pos.Line != line {
+			continue
+		}
+		if tok.Type != lexer.TokenDot && tok.Type != lexer.TokenQuestionDot {
+			continue
+		}
+		if tok.Pos.Column > col {
+			break
+		}
+		lastDot = i
+	}
+	if lastDot < 1 {
+		return nil
+	}
+
+	receiverTok := tokens[lastDot-1]
+	if receiverTok.Pos.Line != line {
+		return nil
+	}
+	if receiverTok.Type != lexer.TokenIdent && receiverTok.Type != lexer.TokenSelf {
+		return nil
+	}
+
+	member := ""
+	prefix := ""
+	dotEnd := tokens[lastDot].Pos.Column + len(tokens[lastDot].Literal)
+	if col < dotEnd {
+		return nil
+	}
+
+	if lastDot+1 < len(tokens) {
+		nextTok := tokens[lastDot+1]
+		if nextTok.Pos.Line == line && nextTok.Type == lexer.TokenIdent {
+			nextEnd := nextTok.Pos.Column + len(nextTok.Literal)
+			if col >= nextTok.Pos.Column && col <= nextEnd {
+				member = nextTok.Literal
+				prefix = nextTok.Literal[:col-nextTok.Pos.Column]
+			} else if col >= dotEnd && col < nextTok.Pos.Column {
+				member = nextTok.Literal
+			} else if col == nextEnd {
+				member = nextTok.Literal
+				prefix = nextTok.Literal
+			}
+		}
+	}
+
+	if member == "" && col < dotEnd {
+		return nil
+	}
+
+	return &memberAccess{
+		Receiver: receiverTok.Literal,
+		Member:   member,
+		Prefix:   prefix,
+	}
+}
+
+func FindMemberSymbolAt(tokens []lexer.Token, fs *FileSymbols, line, col int) *Symbol {
+	if fs == nil {
+		return nil
+	}
+	access := FindMemberAccessAt(tokens, line, col)
+	if access == nil || access.Member == "" {
+		return nil
+	}
+
+	receiverCandidates := fs.ByName[access.Receiver]
+	if len(receiverCandidates) == 0 {
+		return nil
+	}
+
+	for i := range receiverCandidates {
+		receiver := &receiverCandidates[i]
+		switch receiver.Kind {
+		case "module":
+			if sym := findOwnedSymbol(fs, access.Member, access.Receiver, "func", "let", "var", "class", "actor", "trait", "protocol"); sym != nil {
+				return sym
+			}
+		case "class":
+			if sym := findOwnedSymbol(fs, access.Member, access.Receiver, "classMethod"); sym != nil {
+				return sym
+			}
+		}
+	}
+
+	return nil
+}
+
+func findOwnedSymbol(fs *FileSymbols, name, owner string, kinds ...string) *Symbol {
+	candidates := fs.ByName[name]
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	allowed := make(map[string]struct{}, len(kinds))
+	for _, kind := range kinds {
+		allowed[kind] = struct{}{}
+	}
+
+	for i := range candidates {
+		candidate := &candidates[i]
+		if candidate.Owner != owner {
+			continue
+		}
+		if len(allowed) > 0 {
+			if _, ok := allowed[candidate.Kind]; !ok {
+				continue
+			}
+		}
+		return candidate
+	}
+
+	return nil
+}
+
+// FindIdentifierOccurrences returns the position of every identifier token
+// whose literal matches the given name. Positions are 1-based.
+func FindIdentifierOccurrences(tokens []lexer.Token, name string) []lexer.Position {
+	var positions []lexer.Position
+	for _, tok := range tokens {
+		if tok.Type == lexer.TokenIdent && tok.Literal == name {
+			positions = append(positions, tok.Pos)
+		}
+	}
+	return positions
 }
