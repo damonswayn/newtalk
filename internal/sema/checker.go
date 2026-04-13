@@ -1082,11 +1082,16 @@ func (c *checker) validateRequiredProtocolMethods(node *parser.ClassDecl) {
 	}
 }
 
-func (c *checker) addDiagnostic(pos lexer.Position, message string) {
+func (c *checker) addDiagnosticWithSeverity(pos lexer.Position, severity Severity, message string) {
 	c.diagnostics = append(c.diagnostics, Diagnostic{
-		Pos:     pos,
-		Message: message,
+		Pos:      pos,
+		Message:  message,
+		Severity: severity,
 	})
+}
+
+func (c *checker) addDiagnostic(pos lexer.Position, message string) {
+	c.addDiagnosticWithSeverity(pos, SeverityError, message)
 }
 
 func (c *checker) isAssignable(expected TypeName, actual TypeName) bool {

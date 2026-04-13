@@ -949,3 +949,21 @@ let contents: String = stream.contents
 		t.Fatalf("expected no diagnostics, got %v", diags)
 	}
 }
+
+func TestDiagnosticSeverityOnTypeMismatch(t *testing.T) {
+	prog := mustParseProgram(t, `let x: Integer = "hello"`)
+	diags := Analyze(prog)
+	d := requireSingleDiagnostic(t, diags)
+	if d.Severity != SeverityError {
+		t.Fatalf("expected SeverityError (%d), got %d", SeverityError, d.Severity)
+	}
+}
+
+func TestDiagnosticSeverityOnArityError(t *testing.T) {
+	prog := mustParseProgram(t, `let x = Math.floor(1, 2, 3)`)
+	diags := Analyze(prog)
+	d := requireSingleDiagnostic(t, diags)
+	if d.Severity != SeverityError {
+		t.Fatalf("expected SeverityError (%d), got %d", SeverityError, d.Severity)
+	}
+}

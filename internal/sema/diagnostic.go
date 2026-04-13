@@ -6,10 +6,21 @@ import (
 	"github.com/damonswayn/newtalk/internal/lexer"
 )
 
-// Diagnostic is a semantic analysis error at a source position.
+// Severity indicates the importance of a diagnostic.
+// Values match the LSP DiagnosticSeverity enum.
+type Severity int
+
+const (
+	SeverityError   Severity = 1
+	SeverityWarning Severity = 2
+	SeverityHint    Severity = 4
+)
+
+// Diagnostic is a semantic analysis error or warning at a source position.
 type Diagnostic struct {
-	Pos     lexer.Position
-	Message string
+	Pos      lexer.Position
+	Message  string
+	Severity Severity
 }
 
 func (d Diagnostic) String() string {
