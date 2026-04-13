@@ -52,9 +52,9 @@ func TestParseExampleFiles(t *testing.T) {
 				t.Fatalf("lexer error in %s: %v", tt.file, err)
 			}
 
-			prog, err := Parse(tokens)
-			if err != nil {
-				t.Fatalf("parser error in %s: %v", tt.file, err)
+			prog, errs := Parse(tokens)
+			if len(errs) > 0 {
+				t.Fatalf("parser error in %s: %v", tt.file, errs[0])
 			}
 
 			if len(prog.Decls) != tt.wantDecls {
@@ -79,9 +79,9 @@ func TestParsePointClassStructure(t *testing.T) {
 		t.Fatalf("lexer error: %v", err)
 	}
 
-	prog, err := Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error: %v", err)
+	prog, errs := Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error: %v", errs[0])
 	}
 
 	// First decl should be ClassDecl for Point

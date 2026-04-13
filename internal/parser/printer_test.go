@@ -14,9 +14,9 @@ func parseExprFrom(t *testing.T, source string) Expr {
 	if err != nil {
 		t.Fatalf("lexer error for %q: %v", source, err)
 	}
-	prog, err := Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error for %q: %v", source, err)
+	prog, errs := Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error for %q: %v", source, errs[0])
 	}
 	if len(prog.Decls) != 1 {
 		t.Fatalf("expected 1 decl, got %d", len(prog.Decls))
@@ -36,9 +36,9 @@ func reparseExpr(t *testing.T, printed string) {
 	if err != nil {
 		t.Fatalf("lexer error on reprinted %q: %v", printed, err)
 	}
-	_, err = Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error on reprinted %q: %v", printed, err)
+	_, errs := Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error on reprinted %q: %v", printed, errs[0])
 	}
 }
 
@@ -156,9 +156,9 @@ func parseDeclFrom(t *testing.T, source string) Decl {
 	if err != nil {
 		t.Fatalf("lexer error for %q: %v", source, err)
 	}
-	prog, err := Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error for %q: %v", source, err)
+	prog, errs := Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error for %q: %v", source, errs[0])
 	}
 	if len(prog.Decls) < 1 {
 		t.Fatalf("expected at least 1 decl, got %d", len(prog.Decls))
@@ -172,9 +172,9 @@ func reparseDeclSource(t *testing.T, printed string) {
 	if err != nil {
 		t.Fatalf("lexer error on reprinted %q: %v", printed, err)
 	}
-	_, err = Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error on reprinted %q: %v", printed, err)
+	_, errs := Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error on reprinted %q: %v", printed, errs[0])
 	}
 }
 

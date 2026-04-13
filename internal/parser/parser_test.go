@@ -12,9 +12,9 @@ func mustParse(t *testing.T, input string) *Program {
 	if err != nil {
 		t.Fatalf("lexer error: %v", err)
 	}
-	prog, err := Parse(tokens)
-	if err != nil {
-		t.Fatalf("parser error: %v", err)
+	prog, errs := Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parser error: %v", errs[0])
 	}
 	return prog
 }
@@ -25,8 +25,8 @@ func expectError(t *testing.T, input string) {
 	if err != nil {
 		return // lexer error is fine
 	}
-	_, err = Parse(tokens)
-	if err == nil {
+	_, errs := Parse(tokens)
+	if len(errs) == 0 {
 		t.Fatal("expected parser error, got none")
 	}
 }
@@ -1141,9 +1141,9 @@ func TestParseActorDecl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prog, err := Parse(tokens)
-	if err != nil {
-		t.Fatal(err)
+	prog, errs := Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
 	}
 	if len(prog.Decls) != 1 {
 		t.Fatalf("expected 1 decl, got %d", len(prog.Decls))
@@ -1168,9 +1168,9 @@ func TestParseActorVarNoInit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prog, err := Parse(tokens)
-	if err != nil {
-		t.Fatal(err)
+	prog, errs := Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
 	}
 	ad := prog.Decls[0].(*ActorDecl)
 	if ad.InstanceVars[0].Value != nil {
@@ -1199,9 +1199,9 @@ func TestParseSpawnAndAwait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prog, err := Parse(tokens)
-	if err != nil {
-		t.Fatal(err)
+	prog, errs := Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
 	}
 	if len(prog.Decls) != 2 {
 		t.Fatalf("expected 2 decls, got %d", len(prog.Decls))
@@ -2016,9 +2016,9 @@ func TestParseImportFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prog, err := Parse(tokens)
-	if err != nil {
-		t.Fatal(err)
+	prog, errs := Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
 	}
 	if len(prog.Decls) != 1 {
 		t.Fatalf("expected 1 decl, got %d", len(prog.Decls))
@@ -2040,9 +2040,9 @@ func TestParseImportFromGroup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prog, err := Parse(tokens)
-	if err != nil {
-		t.Fatal(err)
+	prog, errs := Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
 	}
 	ifd, ok := prog.Decls[0].(*ImportFromDecl)
 	if !ok {
@@ -2064,12 +2064,96 @@ func TestParseImportStillWorks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prog, err := Parse(tokens)
-	if err != nil {
-		t.Fatal(err)
+	prog, errs := Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
 	}
 	_, ok := prog.Decls[0].(*ImportDecl)
 	if !ok {
 		t.Fatalf("expected *ImportDecl for regular import, got %T", prog.Decls[0])
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Multi-error collection and recovery
+// ---------------------------------------------------------------------------
+
+func TestMultipleTopLevelErrors(t *testing.T) {
+	input := `let = 1
+let y = 2
+let = 3
+let z = 4
+`
+	tokens, err := lexer.Tokenize(input)
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	prog, errs := Parse(tokens)
+	if len(errs) != 2 {
+		t.Fatalf("expected 2 errors, got %d: %v", len(errs), errs)
+	}
+	if len(prog.Decls) != 2 {
+		t.Fatalf("expected 2 valid decls, got %d", len(prog.Decls))
+	}
+}
+
+func TestErrorInMethodBodyDoesNotKillClass(t *testing.T) {
+	input := `class Foo {
+	func bar() {
+		let = bad
+	}
+	func baz() {
+		let x = 1
+	}
+}
+`
+	tokens, err := lexer.Tokenize(input)
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	prog, errs := Parse(tokens)
+	if len(errs) == 0 {
+		t.Fatal("expected at least one error")
+	}
+	if len(prog.Decls) != 1 {
+		t.Fatalf("expected 1 decl (the class), got %d", len(prog.Decls))
+	}
+}
+
+func TestErrorCapAt10(t *testing.T) {
+	input := ""
+	for i := 0; i < 15; i++ {
+		input += "let = bad\n"
+	}
+	tokens, err := lexer.Tokenize(input)
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	_, errs := Parse(tokens)
+	if len(errs) != 10 {
+		t.Fatalf("expected 10 errors (cap), got %d", len(errs))
+	}
+}
+
+func TestSyncDoesNotEatValidCode(t *testing.T) {
+	input := `let = bad
+func greet() {
+	println("hello")
+}
+`
+	tokens, err := lexer.Tokenize(input)
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	prog, errs := Parse(tokens)
+	if len(errs) != 1 {
+		t.Fatalf("expected 1 error, got %d: %v", len(errs), errs)
+	}
+	if len(prog.Decls) != 1 {
+		t.Fatalf("expected 1 valid decl, got %d", len(prog.Decls))
+	}
+	_, ok := prog.Decls[0].(*MethodDecl)
+	if !ok {
+		t.Fatalf("expected *MethodDecl, got %T", prog.Decls[0])
 	}
 }
