@@ -967,3 +967,29 @@ func TestDiagnosticSeverityOnArityError(t *testing.T) {
 		t.Fatalf("expected SeverityError (%d), got %d", SeverityError, d.Severity)
 	}
 }
+
+func TestNoDiagnosticOnDynamicReceiver(t *testing.T) {
+	prog := mustParseProgram(t, `
+func process(x) {
+	x.unknownMethod()
+}
+`)
+	diags := Analyze(prog)
+	if len(diags) != 0 {
+		t.Fatalf("expected no diagnostics on dynamic receiver, got %d: %v", len(diags), diags)
+	}
+}
+
+func TestDiagnosticOnKnownReceiver(t *testing.T) {
+	prog := mustParseProgram(t, `
+let x: Integer = 42
+x.nonExistentMethod()
+`)
+	diags := Analyze(prog)
+	if len(diags) != 1 {
+		t.Fatalf("expected 1 diagnostic, got %d: %v", len(diags), diags)
+	}
+	if !strings.Contains(diags[0].Message, "does not understand") {
+		t.Fatalf("expected 'does not understand', got %q", diags[0].Message)
+	}
+}
