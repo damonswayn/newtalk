@@ -97,6 +97,31 @@ let c = "bad
 	}
 }
 
+func TestParseAndDiagnoseMultipleErrors(t *testing.T) {
+	source := "let = 1\nlet y = 2\nlet = 3\n"
+	diags, prog := ParseAndDiagnose(source)
+	if len(diags) < 2 {
+		t.Fatalf("expected at least 2 diagnostics, got %d: %v", len(diags), diags)
+	}
+	if prog != nil {
+		t.Fatal("expected nil program when parse errors exist")
+	}
+	if diags[0].Line == diags[1].Line {
+		t.Errorf("expected diagnostics on different lines, both on line %d", diags[0].Line)
+	}
+}
+
+func TestParseAndDiagnoseNoErrorStillRunsSema(t *testing.T) {
+	source := `let x = Math.floor(1, 2, 3)`
+	diags, prog := ParseAndDiagnose(source)
+	if prog == nil {
+		t.Fatal("expected non-nil program for valid parse")
+	}
+	if len(diags) == 0 {
+		t.Fatal("expected sema diagnostic for wrong arity")
+	}
+}
+
 func TestParseDiagnostic_IgnoresFilenamePrefix(t *testing.T) {
 	d := parseDiagnostic("/tmp/test.nt:3:9: unterminated string literal")
 	if d.Line != 2 {
