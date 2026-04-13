@@ -99,7 +99,9 @@ func runCheck(args []string, debug debugOptions) {
 
 		for _, diag := range sema.Analyze(prog) {
 			fmt.Fprintln(os.Stderr, renderSemanticDiagnostic(f, diag, sources))
-			hasErrors = true
+			if diag.Severity == sema.SeverityError {
+				hasErrors = true
+			}
 		}
 	}
 
