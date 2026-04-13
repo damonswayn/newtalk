@@ -54,6 +54,9 @@ func TestHandle_Initialize(t *testing.T) {
 	if !result.Capabilities.ReferencesProvider {
 		t.Error("expected ReferencesProvider to be true")
 	}
+	if !result.Capabilities.RenameProvider {
+		t.Error("expected RenameProvider to be true")
+	}
 }
 
 func TestHandle_Initialized(t *testing.T) {
@@ -889,6 +892,104 @@ func TestHandle_References_NotFound(t *testing.T) {
 	json.Unmarshal(raw, &locs)
 	if len(locs) != 0 {
 		t.Fatalf("expected 0 references, got %d", len(locs))
+	}
+}
+
+// --- Rename tests ---
+
+func TestHandle_Rename_Found(t *testing.T) {
+	var out bytes.Buffer
+	server := NewServer(&out)
+
+	src := `let x = 1
+let y = x + 2`
+	server.Handle(&Request{
+		JSONRPC: "2.0",
+		Method:  "textDocument/didOpen",
+		Params:  json.RawMessage(fmt.Sprintf(`{"textDocument":{"uri":"file:///test.nt","text":%s}}`, jsonStr(src))),
+	})
+
+	resp := server.Handle(&Request{
+		JSONRPC: "2.0",
+		ID:      float64(40),
+		Method:  "textDocument/rename",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///test.nt"},"position":{"line":0,"character":4},"newName":"count"}`),
+	})
+
+	if resp == nil {
+		t.Fatal("expected response")
+	}
+	if resp.Error != nil {
+		t.Fatalf("unexpected error: %v", resp.Error)
+	}
+
+	raw, _ := json.Marshal(resp.Result)
+	var edit WorkspaceEdit
+	if err := json.Unmarshal(raw, &edit); err != nil {
+		t.Fatalf("failed to unmarshal workspace edit: %v", err)
+	}
+	edits, ok := edit.Changes["file:///test.nt"]
+	if !ok {
+		t.Fatal("expected edits for file:///test.nt")
+	}
+	if len(edits) != 2 {
+		t.Fatalf("expected 2 text edits, got %d", len(edits))
+	}
+	for _, e := range edits {
+		if e.NewText != "count" {
+			t.Errorf("expected newText 'count', got %q", e.NewText)
+		}
+	}
+}
+
+func TestHandle_Rename_Builtin(t *testing.T) {
+	var out bytes.Buffer
+	server := NewServer(&out)
+
+	src := `println("hello")`
+	server.Handle(&Request{
+		JSONRPC: "2.0",
+		Method:  "textDocument/didOpen",
+		Params:  json.RawMessage(fmt.Sprintf(`{"textDocument":{"uri":"file:///test.nt","text":%s}}`, jsonStr(src))),
+	})
+
+	resp := server.Handle(&Request{
+		JSONRPC: "2.0",
+		ID:      float64(41),
+		Method:  "textDocument/rename",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///test.nt"},"position":{"line":0,"character":3},"newName":"myPrint"}`),
+	})
+
+	if resp == nil {
+		t.Fatal("expected response")
+	}
+	if resp.Error == nil {
+		t.Fatal("expected error for renaming builtin")
+	}
+}
+
+func TestHandle_Rename_NotFound(t *testing.T) {
+	var out bytes.Buffer
+	server := NewServer(&out)
+
+	server.Handle(&Request{
+		JSONRPC: "2.0",
+		Method:  "textDocument/didOpen",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///test.nt","text":"let x = 1"}}`),
+	})
+
+	resp := server.Handle(&Request{
+		JSONRPC: "2.0",
+		ID:      float64(42),
+		Method:  "textDocument/rename",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///test.nt"},"position":{"line":99,"character":0},"newName":"z"}`),
+	})
+
+	if resp == nil {
+		t.Fatal("expected response")
+	}
+	if resp.Result != nil {
+		t.Fatal("expected nil result for rename at invalid position")
 	}
 }
 

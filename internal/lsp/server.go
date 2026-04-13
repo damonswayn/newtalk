@@ -61,6 +61,7 @@ type ServerCapabilities struct {
 	DocumentSymbolProvider bool `json:"documentSymbolProvider"`
 	CompletionProvider     bool `json:"completionProvider"`
 	ReferencesProvider     bool `json:"referencesProvider"`
+	RenameProvider         bool `json:"renameProvider"`
 }
 
 // DidOpenParams corresponds to textDocument/didOpen.
@@ -127,6 +128,24 @@ type ReferenceParams struct {
 	TextDocument TextDocumentIdentifier `json:"textDocument"`
 	Position     Position               `json:"position"`
 	Context      ReferenceContext        `json:"context"`
+}
+
+// RenameParams identifies a position and new name for renaming.
+type RenameParams struct {
+	TextDocument TextDocumentIdentifier `json:"textDocument"`
+	Position     Position               `json:"position"`
+	NewName      string                 `json:"newName"`
+}
+
+// WorkspaceEdit represents changes to multiple documents.
+type WorkspaceEdit struct {
+	Changes map[string][]TextEdit `json:"changes"`
+}
+
+// TextEdit is a single text replacement within a document.
+type TextEdit struct {
+	Range   Range  `json:"range"`
+	NewText string `json:"newText"`
 }
 
 // Position is a 0-based line/character offset, per LSP spec.
@@ -223,6 +242,7 @@ func (s *Server) Handle(req *Request) *Response {
 				DocumentSymbolProvider: true,
 				CompletionProvider:     true,
 				ReferencesProvider:     true,
+				RenameProvider:         true,
 			},
 		})
 
@@ -314,6 +334,16 @@ func (s *Server) Handle(req *Request) *Response {
 			return nil
 		}
 		return s.handleReferences(req.ID, &params)
+
+	case "textDocument/rename":
+		var params RenameParams
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			if req.ID != nil {
+				return &Response{JSONRPC: "2.0", ID: req.ID, Error: &RPCError{Code: -32602, Message: "invalid params"}}
+			}
+			return nil
+		}
+		return s.handleRename(req.ID, &params)
 
 	default:
 		if req.ID != nil {
@@ -513,6 +543,46 @@ func (s *Server) handleReferences(id interface{}, params *ReferenceParams) *Resp
 		})
 	}
 	return s.respond(id, locs)
+}
+
+func (s *Server) handleRename(id interface{}, params *RenameParams) *Response {
+	s.mu.Lock()
+	tokens := s.allTokens[params.TextDocument.URI]
+	s.mu.Unlock()
+
+	line := params.Position.Line + 1
+	col := params.Position.Character + 1
+
+	tok := FindTokenAt(tokens, line, col)
+	if tok == nil || tok.Type != lexer.TokenIdent {
+		return s.respond(id, nil)
+	}
+
+	if IsBuiltinName(tok.Literal) {
+		return &Response{
+			JSONRPC: "2.0",
+			ID:      id,
+			Error:   &RPCError{Code: -32600, Message: "cannot rename builtin " + tok.Literal},
+		}
+	}
+
+	positions := FindIdentifierOccurrences(tokens, tok.Literal)
+	edits := make([]TextEdit, 0, len(positions))
+	for _, pos := range positions {
+		edits = append(edits, TextEdit{
+			Range: Range{
+				Start: Position{Line: pos.Line - 1, Character: pos.Column - 1},
+				End:   Position{Line: pos.Line - 1, Character: pos.Column - 1 + len(tok.Literal)},
+			},
+			NewText: params.NewName,
+		})
+	}
+
+	return s.respond(id, WorkspaceEdit{
+		Changes: map[string][]TextEdit{
+			params.TextDocument.URI: edits,
+		},
+	})
 }
 
 func symbolLocation(uri string, sym Symbol) Location {
