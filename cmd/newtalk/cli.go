@@ -37,6 +37,7 @@ type debugOptions struct {
 
 type testCommand struct {
 	Verbose bool
+	Filter  string
 	Files   []string
 }
 
@@ -104,7 +105,8 @@ func parseCLIArgs(args []string) (cliConfig, error) {
 
 func parseTestCommand(args []string) (testCommand, error) {
 	flagArgs, files, err := extractKnownFlags(args, map[string]bool{
-		"-v": false,
+		"-v":      false,
+		"-filter": true,
 	})
 	if err != nil {
 		return testCommand{}, err
@@ -113,6 +115,7 @@ func parseTestCommand(args []string) (testCommand, error) {
 	config := testCommand{}
 	testFlags := newFlagSet("test")
 	testFlags.BoolVar(&config.Verbose, "v", false, "")
+	testFlags.StringVar(&config.Filter, "filter", "", "")
 	if err := testFlags.Parse(flagArgs); err != nil {
 		return testCommand{}, err
 	}

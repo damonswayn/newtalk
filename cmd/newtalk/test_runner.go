@@ -61,7 +61,7 @@ func runTests(config testCommand, debug debugOptions) {
 		}
 	}
 
-	failures := interp.RunTests(config.Verbose)
+	failures := interp.RunTests(config.Verbose, config.Filter)
 	if failures > 0 {
 		os.Exit(1)
 	}
