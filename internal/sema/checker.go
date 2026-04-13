@@ -36,15 +36,23 @@ const (
 	TypeIterable   TypeName = "Iterable"
 )
 
+type binding struct {
+	typ     TypeName
+	pos     lexer.Position
+	used    bool
+	isParam bool
+}
+
 type scope struct {
-	parent   *scope
-	bindings map[string]TypeName
+	parent     *scope
+	bindings   map[string]*binding
+	isTopLevel bool
 }
 
 func newScope(parent *scope) *scope {
 	return &scope{
 		parent:   parent,
-		bindings: make(map[string]TypeName),
+		bindings: make(map[string]*binding),
 	}
 }
 
@@ -52,16 +60,46 @@ func (s *scope) define(name string, typ TypeName) {
 	if s == nil {
 		return
 	}
-	s.bindings[name] = typ
+	s.bindings[name] = &binding{typ: typ}
+}
+
+func (s *scope) defineWithPos(name string, typ TypeName, pos lexer.Position) {
+	if s == nil {
+		return
+	}
+	s.bindings[name] = &binding{typ: typ, pos: pos}
+}
+
+func (s *scope) defineParam(name string, typ TypeName) {
+	if s == nil {
+		return
+	}
+	s.bindings[name] = &binding{typ: typ, isParam: true}
 }
 
 func (s *scope) lookup(name string) (TypeName, bool) {
 	for current := s; current != nil; current = current.parent {
-		if typ, ok := current.bindings[name]; ok {
-			return typ, true
+		if b, ok := current.bindings[name]; ok {
+			b.used = true
+			return b.typ, true
 		}
 	}
 	return typeUnknown, false
+}
+
+func (c *checker) reportUnusedBindings(s *scope) {
+	if s == nil || s.isTopLevel {
+		return
+	}
+	for name, b := range s.bindings {
+		if b.used || b.isParam || name == "_" {
+			continue
+		}
+		if b.pos.Line == 0 {
+			continue
+		}
+		c.addDiagnosticWithSeverity(b.pos, SeverityWarning, fmt.Sprintf("%q declared but not used", name))
+	}
 }
 
 type typeScope struct {
@@ -183,6 +221,7 @@ func Analyze(prog *parser.Program) []Diagnostic {
 		},
 	}
 	rootScope := newScope(nil)
+	rootScope.isTopLevel = true
 	c.installBuiltinBindings(rootScope)
 	c.registerMethod(TypeActor, "toString", exactMethod(TypeString))
 	c.registerReflectionMethods(TypeActor)
@@ -650,10 +689,12 @@ func (c *checker) analyzeMethod(node *parser.MethodDecl, valueScope *scope, type
 			}
 		}
 
-		methodScope.define(param.Name, paramType)
+		methodScope.defineParam(param.Name, paramType)
 	}
 
-	c.analyzeStmtList(node.Body, newScope(methodScope), types, methodCtx)
+	bodyScope := newScope(methodScope)
+	c.analyzeStmtList(node.Body, bodyScope, types, methodCtx)
+	c.reportUnusedBindings(bodyScope)
 }
 
 func (c *checker) analyzeStmtList(stmts []parser.Stmt, valueScope *scope, types *typeScope, ctx context) {
@@ -676,26 +717,38 @@ func (c *checker) analyzeStmt(stmt parser.Stmt, valueScope *scope, types *typeSc
 		c.analyzeReturn(node, valueScope, types, ctx)
 	case *parser.IfStmt:
 		c.inferExprType(node.Condition, valueScope, types, ctx)
-		c.analyzeStmtList(node.Then, newScope(valueScope), types, ctx)
-		c.analyzeStmtList(node.Else, newScope(valueScope), types, ctx)
+		thenScope := newScope(valueScope)
+		c.analyzeStmtList(node.Then, thenScope, types, ctx)
+		c.reportUnusedBindings(thenScope)
+		elseScope := newScope(valueScope)
+		c.analyzeStmtList(node.Else, elseScope, types, ctx)
+		c.reportUnusedBindings(elseScope)
 	case *parser.WhileStmt:
 		c.inferExprType(node.Condition, valueScope, types, ctx)
-		c.analyzeStmtList(node.Body, newScope(valueScope), types, ctx)
+		bodyScope := newScope(valueScope)
+		c.analyzeStmtList(node.Body, bodyScope, types, ctx)
+		c.reportUnusedBindings(bodyScope)
 	case *parser.ForStmt:
 		c.inferExprType(node.Collection, valueScope, types, ctx)
 		childScope := newScope(valueScope)
 		childScope.define(node.VarName, TypeDynamic)
 		c.analyzeStmtList(node.Body, childScope, types, ctx)
+		c.reportUnusedBindings(childScope)
 	case *parser.ThrowStmt:
 		c.inferExprType(node.Value, valueScope, types, ctx)
 	case *parser.TryStmt:
-		c.analyzeStmtList(node.Body, newScope(valueScope), types, ctx)
+		tryScope := newScope(valueScope)
+		c.analyzeStmtList(node.Body, tryScope, types, ctx)
+		c.reportUnusedBindings(tryScope)
 		catchScope := newScope(valueScope)
 		if node.CatchName != "" {
 			catchScope.define(node.CatchName, TypeDynamic)
 		}
 		c.analyzeStmtList(node.CatchBody, catchScope, types, ctx)
-		c.analyzeStmtList(node.FinalBody, newScope(valueScope), types, ctx)
+		c.reportUnusedBindings(catchScope)
+		finalScope := newScope(valueScope)
+		c.analyzeStmtList(node.FinalBody, finalScope, types, ctx)
+		c.reportUnusedBindings(finalScope)
 	}
 }
 
@@ -732,7 +785,7 @@ func (c *checker) analyzeBinding(
 			bindingType = TypeDynamic
 		}
 	}
-	valueScope.define(name, bindingType)
+	valueScope.defineWithPos(name, bindingType, pos)
 }
 
 func (c *checker) analyzeAssignment(node *parser.AssignStmt, valueScope *scope, types *typeScope, ctx context) {

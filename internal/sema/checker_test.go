@@ -229,6 +229,7 @@ func TestAnalyzeMethodBindingUsesSelfType(t *testing.T) {
 class Point {
     func bad {
         let name: String = self
+        println(name)
     }
 }
 `)
@@ -991,5 +992,58 @@ x.nonExistentMethod()
 	}
 	if !strings.Contains(diags[0].Message, "does not understand") {
 		t.Fatalf("expected 'does not understand', got %q", diags[0].Message)
+	}
+}
+
+func TestUnusedVariableWarning(t *testing.T) {
+	prog := mustParseProgram(t, `
+func foo() {
+	let x = 1
+}
+`)
+	diags := Analyze(prog)
+	d := requireSingleDiagnostic(t, diags)
+	if d.Severity != SeverityWarning {
+		t.Fatalf("expected SeverityWarning (%d), got %d", SeverityWarning, d.Severity)
+	}
+	if !strings.Contains(d.Message, "declared but not used") {
+		t.Fatalf("expected 'declared but not used', got %q", d.Message)
+	}
+}
+
+func TestUnusedUnderscoreNoWarning(t *testing.T) {
+	prog := mustParseProgram(t, `
+func foo() {
+	let _ = 1
+}
+`)
+	diags := Analyze(prog)
+	if len(diags) != 0 {
+		t.Fatalf("expected no diagnostics for _ variable, got %d: %v", len(diags), diags)
+	}
+}
+
+func TestUnusedParameterNoWarning(t *testing.T) {
+	prog := mustParseProgram(t, `
+func foo(x) {
+	return 1
+}
+`)
+	diags := Analyze(prog)
+	if len(diags) != 0 {
+		t.Fatalf("expected no diagnostics for unused param, got %d: %v", len(diags), diags)
+	}
+}
+
+func TestUsedVariableNoWarning(t *testing.T) {
+	prog := mustParseProgram(t, `
+func foo() {
+	let x = 1
+	println(x)
+}
+`)
+	diags := Analyze(prog)
+	if len(diags) != 0 {
+		t.Fatalf("expected no diagnostics for used variable, got %d: %v", len(diags), diags)
 	}
 }
