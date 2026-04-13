@@ -122,6 +122,31 @@ func TestParseAndDiagnoseNoErrorStillRunsSema(t *testing.T) {
 	}
 }
 
+func TestParseAndDiagnoseSemaSeverity(t *testing.T) {
+	source := `
+func foo() {
+	let x = 1
+}
+`
+	diags, prog := ParseAndDiagnose(source)
+	if prog == nil {
+		t.Fatal("expected non-nil program")
+	}
+	if len(diags) == 0 {
+		t.Fatal("expected unused variable warning")
+	}
+	found := false
+	for _, d := range diags {
+		if d.Severity == 2 {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected severity 2 (warning), got diags: %v", diags)
+	}
+}
+
 func TestParseDiagnostic_IgnoresFilenamePrefix(t *testing.T) {
 	d := parseDiagnostic("/tmp/test.nt:3:9: unterminated string literal")
 	if d.Line != 2 {

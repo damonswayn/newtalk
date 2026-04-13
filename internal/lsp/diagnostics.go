@@ -12,9 +12,10 @@ import (
 // Diagnostic represents a single error or warning at a source location.
 // Line and Col are 0-based following LSP convention.
 type Diagnostic struct {
-	Line    int
-	Col     int
-	Message string
+	Line     int
+	Col      int
+	Message  string
+	Severity int
 }
 
 // errPattern matches error strings of the form "line:col: message".
@@ -32,14 +33,18 @@ func ParseAndDiagnose(source string) ([]Diagnostic, *parser.Program) {
 func ParseAndDiagnoseFile(filename, source string) ([]Diagnostic, *parser.Program) {
 	tokens, err := lexer.TokenizeFile(filename, source)
 	if err != nil {
-		return []Diagnostic{parseDiagnostic(err.Error())}, nil
+		d := parseDiagnostic(err.Error())
+		d.Severity = 1
+		return []Diagnostic{d}, nil
 	}
 
 	prog, errs := parser.Parse(tokens)
 	if len(errs) > 0 {
 		diags := make([]Diagnostic, 0, len(errs))
 		for _, e := range errs {
-			diags = append(diags, parseDiagnostic(e.Error()))
+			d := parseDiagnostic(e.Error())
+			d.Severity = 1
+			diags = append(diags, d)
 		}
 		return diags, nil
 	}
@@ -52,9 +57,10 @@ func ParseAndDiagnoseFile(filename, source string) ([]Diagnostic, *parser.Progra
 	diags := make([]Diagnostic, 0, len(semaDiags))
 	for _, diag := range semaDiags {
 		diags = append(diags, Diagnostic{
-			Line:    diag.Pos.Line - 1,
-			Col:     diag.Pos.Column - 1,
-			Message: diag.Message,
+			Line:     diag.Pos.Line - 1,
+			Col:      diag.Pos.Column - 1,
+			Message:  diag.Message,
+			Severity: int(diag.Severity),
 		})
 	}
 

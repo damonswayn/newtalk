@@ -55,9 +55,11 @@ type InitializeResult struct {
 
 // ServerCapabilities advertises what the server can do.
 type ServerCapabilities struct {
-	TextDocumentSync   int  `json:"textDocumentSync"` // 1 = Full
-	HoverProvider      bool `json:"hoverProvider"`
-	DefinitionProvider bool `json:"definitionProvider"`
+	TextDocumentSync       int  `json:"textDocumentSync"` // 1 = Full
+	HoverProvider          bool `json:"hoverProvider"`
+	DefinitionProvider     bool `json:"definitionProvider"`
+	DocumentSymbolProvider bool `json:"documentSymbolProvider"`
+	CompletionProvider     bool `json:"completionProvider"`
 }
 
 // DidOpenParams corresponds to textDocument/didOpen.
@@ -103,6 +105,17 @@ type TextDocumentPositionParams struct {
 	Position     Position               `json:"position"`
 }
 
+// DocumentSymbolParams identifies a document for symbol listing.
+type DocumentSymbolParams struct {
+	TextDocument TextDocumentIdentifier `json:"textDocument"`
+}
+
+// CompletionParams identifies a document position for completions.
+type CompletionParams struct {
+	TextDocument TextDocumentIdentifier `json:"textDocument"`
+	Position     Position               `json:"position"`
+}
+
 // Position is a 0-based line/character offset, per LSP spec.
 type Position struct {
 	Line      int `json:"line"`
@@ -113,6 +126,21 @@ type Position struct {
 type Location struct {
 	URI   string `json:"uri"`
 	Range Range  `json:"range"`
+}
+
+// SymbolInformation is a flat document symbol result.
+type SymbolInformation struct {
+	Name          string   `json:"name"`
+	Kind          int      `json:"kind"`
+	Location      Location `json:"location"`
+	ContainerName string   `json:"containerName,omitempty"`
+}
+
+// CompletionItem is a single completion candidate.
+type CompletionItem struct {
+	Label  string `json:"label"`
+	Kind   int    `json:"kind,omitempty"`
+	Detail string `json:"detail,omitempty"`
 }
 
 // Range is a pair of positions.
@@ -176,9 +204,11 @@ func (s *Server) Handle(req *Request) *Response {
 	case "initialize":
 		return s.respond(req.ID, InitializeResult{
 			Capabilities: ServerCapabilities{
-				TextDocumentSync:   1,
-				HoverProvider:      true,
-				DefinitionProvider: true,
+				TextDocumentSync:       1,
+				HoverProvider:          true,
+				DefinitionProvider:     true,
+				DocumentSymbolProvider: true,
+				CompletionProvider:     true,
 			},
 		})
 
@@ -241,6 +271,26 @@ func (s *Server) Handle(req *Request) *Response {
 		}
 		return s.handleDefinition(req.ID, &params)
 
+	case "textDocument/documentSymbol":
+		var params DocumentSymbolParams
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			if req.ID != nil {
+				return &Response{JSONRPC: "2.0", ID: req.ID, Error: &RPCError{Code: -32602, Message: "invalid params"}}
+			}
+			return nil
+		}
+		return s.handleDocumentSymbol(req.ID, &params)
+
+	case "textDocument/completion":
+		var params CompletionParams
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			if req.ID != nil {
+				return &Response{JSONRPC: "2.0", ID: req.ID, Error: &RPCError{Code: -32602, Message: "invalid params"}}
+			}
+			return nil
+		}
+		return s.handleCompletion(req.ID, &params)
+
 	default:
 		if req.ID != nil {
 			return &Response{JSONRPC: "2.0", ID: req.ID, Error: &RPCError{Code: -32601, Message: "method not found: " + req.Method}}
@@ -272,12 +322,16 @@ func (s *Server) updateDocument(uri, content string) {
 
 	var lspDiags []LSPDiagnostic
 	for _, d := range diags {
+		severity := d.Severity
+		if severity == 0 {
+			severity = 1
+		}
 		lspDiags = append(lspDiags, LSPDiagnostic{
 			Range: Range{
 				Start: Position{Line: d.Line, Character: d.Col},
 				End:   Position{Line: d.Line, Character: d.Col + 1},
 			},
-			Severity: 1,
+			Severity: severity,
 			Message:  d.Message,
 			Source:   "newtalk",
 		})
@@ -306,17 +360,29 @@ func (s *Server) handleHover(id interface{}, params *TextDocumentPositionParams)
 	col := params.Position.Character + 1
 
 	sym := FindSymbolAt(tokens, syms, line, col)
-	if sym == nil {
+	if sym != nil {
+		value := sym.Signature
+		if sym.Owner != "" {
+			value += " (" + sym.Owner + ")"
+		}
+
+		return s.respond(id, Hover{
+			Contents: MarkupContent{Kind: "plaintext", Value: value},
+		})
+	}
+
+	tok := FindTokenAt(tokens, line, col)
+	if tok == nil {
 		return s.respond(id, nil)
 	}
 
-	value := sym.Signature
-	if sym.Owner != "" {
-		value += " (" + sym.Owner + ")"
+	info, ok := builtinHover(tok.Literal)
+	if !ok {
+		return s.respond(id, nil)
 	}
 
 	return s.respond(id, Hover{
-		Contents: MarkupContent{Kind: "plaintext", Value: value},
+		Contents: MarkupContent{Kind: "plaintext", Value: info},
 	})
 }
 
@@ -333,6 +399,20 @@ func (s *Server) handleDefinition(id interface{}, params *TextDocumentPositionPa
 	line := params.Position.Line + 1
 	col := params.Position.Character + 1
 
+	if access := FindMemberAccessAt(tokens, line, col); access != nil && access.Member != "" {
+		sym := FindMemberSymbolAt(tokens, syms, line, col)
+		if sym == nil {
+			return s.respond(id, nil)
+		}
+		return s.respond(id, Location{
+			URI: params.TextDocument.URI,
+			Range: Range{
+				Start: Position{Line: sym.Pos.Line - 1, Character: sym.Pos.Column - 1},
+				End:   Position{Line: sym.Pos.Line - 1, Character: sym.Pos.Column - 1 + len(sym.Name)},
+			},
+		})
+	}
+
 	sym := FindSymbolAt(tokens, syms, line, col)
 	if sym == nil {
 		return s.respond(id, nil)
@@ -345,6 +425,216 @@ func (s *Server) handleDefinition(id interface{}, params *TextDocumentPositionPa
 			End:   Position{Line: sym.Pos.Line - 1, Character: sym.Pos.Column - 1 + len(sym.Name)},
 		},
 	})
+}
+
+func (s *Server) handleDocumentSymbol(id interface{}, params *DocumentSymbolParams) *Response {
+	s.mu.Lock()
+	syms := s.symbols[params.TextDocument.URI]
+	s.mu.Unlock()
+
+	if syms == nil {
+		return s.respond(id, []SymbolInformation{})
+	}
+
+	result := make([]SymbolInformation, 0, len(syms.Symbols))
+	for _, sym := range syms.Symbols {
+		result = append(result, SymbolInformation{
+			Name:          sym.Name,
+			Kind:          lspSymbolKind(sym.Kind),
+			Location:      symbolLocation(params.TextDocument.URI, sym),
+			ContainerName: sym.Owner,
+		})
+	}
+	return s.respond(id, result)
+}
+
+func (s *Server) handleCompletion(id interface{}, params *CompletionParams) *Response {
+	s.mu.Lock()
+	tokens := s.allTokens[params.TextDocument.URI]
+	syms := s.symbols[params.TextDocument.URI]
+	s.mu.Unlock()
+
+	line := params.Position.Line + 1
+	col := params.Position.Character + 1
+	if access := FindMemberAccessAt(tokens, line, col); access != nil {
+		return s.respond(id, collectMemberCompletionItems(syms, access))
+	}
+
+	prefix := completionPrefix(tokens, line, col)
+	return s.respond(id, collectCompletionItems(syms, prefix))
+}
+
+func symbolLocation(uri string, sym Symbol) Location {
+	start := Position{Line: sym.Pos.Line - 1, Character: sym.Pos.Column - 1}
+	end := Position{Line: sym.Pos.Line - 1, Character: sym.Pos.Column - 1 + len(sym.Name)}
+	return Location{
+		URI:   uri,
+		Range: Range{Start: start, End: end},
+	}
+}
+
+func lspSymbolKind(kind string) int {
+	switch kind {
+	case "module":
+		return 2
+	case "class":
+		return 5
+	case "method", "classMethod":
+		return 6
+	case "trait", "protocol":
+		return 11
+	case "func":
+		return 12
+	case "var":
+		return 13
+	case "let":
+		return 14
+	case "actor":
+		return 5
+	default:
+		return 13
+	}
+}
+
+func completionPrefix(tokens []lexer.Token, line, col int) string {
+	tok := FindTokenAt(tokens, line, col)
+	if tok == nil {
+		for i := range tokens {
+			t := &tokens[i]
+			if t.Pos.Line != line {
+				continue
+			}
+			if t.Pos.Column+len(t.Literal) == col {
+				return t.Literal
+			}
+		}
+		return ""
+	}
+
+	offset := col - tok.Pos.Column
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > len(tok.Literal) {
+		offset = len(tok.Literal)
+	}
+	return tok.Literal[:offset]
+}
+
+func collectCompletionItems(syms *FileSymbols, prefix string) []CompletionItem {
+	items := builtinCompletionItems(prefix)
+	seen := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		seen[item.Label] = struct{}{}
+	}
+
+	if syms == nil {
+		return items
+	}
+
+	for _, sym := range syms.Symbols {
+		if prefix != "" && !strings.HasPrefix(sym.Name, prefix) {
+			continue
+		}
+		if _, ok := seen[sym.Name]; ok {
+			continue
+		}
+		items = append(items, CompletionItem{
+			Label:  sym.Name,
+			Kind:   completionItemKind(sym.Kind),
+			Detail: sym.Signature,
+		})
+		seen[sym.Name] = struct{}{}
+	}
+
+	return items
+}
+
+func collectMemberCompletionItems(syms *FileSymbols, access *memberAccess) []CompletionItem {
+	items := builtinMemberCompletionItems(access.Receiver, access.Prefix)
+	seen := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		seen[item.Label] = struct{}{}
+	}
+
+	if syms == nil {
+		return items
+	}
+
+	receiverSymbols := syms.ByName[access.Receiver]
+	for i := range receiverSymbols {
+		receiver := receiverSymbols[i]
+		switch receiver.Kind {
+		case "module":
+			appendOwnedCompletionItems(&items, seen, syms, access.Prefix, access.Receiver, "func", "let", "var", "class", "actor", "trait", "protocol")
+			return items
+		case "class":
+			appendUniqueCompletionItems(&items, seen, classBrowserMembers, access.Prefix)
+			appendOwnedCompletionItems(&items, seen, syms, access.Prefix, access.Receiver, "classMethod")
+			return items
+		}
+	}
+
+	return items
+}
+
+func appendOwnedCompletionItems(items *[]CompletionItem, seen map[string]struct{}, syms *FileSymbols, prefix, owner string, kinds ...string) {
+	allowed := make(map[string]struct{}, len(kinds))
+	for _, kind := range kinds {
+		allowed[kind] = struct{}{}
+	}
+	for _, sym := range syms.Symbols {
+		if sym.Owner != owner {
+			continue
+		}
+		if _, ok := allowed[sym.Kind]; !ok {
+			continue
+		}
+		if prefix != "" && !strings.HasPrefix(sym.Name, prefix) {
+			continue
+		}
+		if _, ok := seen[sym.Name]; ok {
+			continue
+		}
+		*items = append(*items, CompletionItem{
+			Label:  sym.Name,
+			Kind:   completionItemKind(sym.Kind),
+			Detail: sym.Signature,
+		})
+		seen[sym.Name] = struct{}{}
+	}
+}
+
+func appendUniqueCompletionItems(items *[]CompletionItem, seen map[string]struct{}, candidates []CompletionItem, prefix string) {
+	for _, item := range candidates {
+		if prefix != "" && !strings.HasPrefix(item.Label, prefix) {
+			continue
+		}
+		if _, ok := seen[item.Label]; ok {
+			continue
+		}
+		*items = append(*items, item)
+		seen[item.Label] = struct{}{}
+	}
+}
+
+func completionItemKind(kind string) int {
+	switch kind {
+	case "module":
+		return 9
+	case "class", "actor":
+		return 7
+	case "classMethod":
+		return 3
+	case "trait", "protocol":
+		return 8
+	case "func", "method":
+		return 3
+	case "let", "var":
+		return 6
+	default:
+		return 1
+	}
 }
 
 func (s *Server) notify(method string, params interface{}) {
