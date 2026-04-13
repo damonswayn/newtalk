@@ -60,6 +60,7 @@ type ServerCapabilities struct {
 	DefinitionProvider     bool `json:"definitionProvider"`
 	DocumentSymbolProvider bool `json:"documentSymbolProvider"`
 	CompletionProvider     bool `json:"completionProvider"`
+	ReferencesProvider     bool `json:"referencesProvider"`
 }
 
 // DidOpenParams corresponds to textDocument/didOpen.
@@ -114,6 +115,18 @@ type DocumentSymbolParams struct {
 type CompletionParams struct {
 	TextDocument TextDocumentIdentifier `json:"textDocument"`
 	Position     Position               `json:"position"`
+}
+
+// ReferenceContext contains reference-specific request context.
+type ReferenceContext struct {
+	IncludeDeclaration bool `json:"includeDeclaration"`
+}
+
+// ReferenceParams identifies a position for finding references.
+type ReferenceParams struct {
+	TextDocument TextDocumentIdentifier `json:"textDocument"`
+	Position     Position               `json:"position"`
+	Context      ReferenceContext        `json:"context"`
 }
 
 // Position is a 0-based line/character offset, per LSP spec.
@@ -209,6 +222,7 @@ func (s *Server) Handle(req *Request) *Response {
 				DefinitionProvider:     true,
 				DocumentSymbolProvider: true,
 				CompletionProvider:     true,
+				ReferencesProvider:     true,
 			},
 		})
 
@@ -290,6 +304,16 @@ func (s *Server) Handle(req *Request) *Response {
 			return nil
 		}
 		return s.handleCompletion(req.ID, &params)
+
+	case "textDocument/references":
+		var params ReferenceParams
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			if req.ID != nil {
+				return &Response{JSONRPC: "2.0", ID: req.ID, Error: &RPCError{Code: -32602, Message: "invalid params"}}
+			}
+			return nil
+		}
+		return s.handleReferences(req.ID, &params)
 
 	default:
 		if req.ID != nil {
@@ -462,6 +486,33 @@ func (s *Server) handleCompletion(id interface{}, params *CompletionParams) *Res
 
 	prefix := completionPrefix(tokens, line, col)
 	return s.respond(id, collectCompletionItems(syms, prefix))
+}
+
+func (s *Server) handleReferences(id interface{}, params *ReferenceParams) *Response {
+	s.mu.Lock()
+	tokens := s.allTokens[params.TextDocument.URI]
+	s.mu.Unlock()
+
+	line := params.Position.Line + 1
+	col := params.Position.Character + 1
+
+	tok := FindTokenAt(tokens, line, col)
+	if tok == nil || tok.Type != lexer.TokenIdent {
+		return s.respond(id, []Location{})
+	}
+
+	positions := FindIdentifierOccurrences(tokens, tok.Literal)
+	locs := make([]Location, 0, len(positions))
+	for _, pos := range positions {
+		locs = append(locs, Location{
+			URI: params.TextDocument.URI,
+			Range: Range{
+				Start: Position{Line: pos.Line - 1, Character: pos.Column - 1},
+				End:   Position{Line: pos.Line - 1, Character: pos.Column - 1 + len(tok.Literal)},
+			},
+		})
+	}
+	return s.respond(id, locs)
 }
 
 func symbolLocation(uri string, sym Symbol) Location {

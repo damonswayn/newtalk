@@ -45,6 +45,15 @@ func TestHandle_Initialize(t *testing.T) {
 	if !result.Capabilities.DefinitionProvider {
 		t.Error("expected DefinitionProvider to be true")
 	}
+	if !result.Capabilities.DocumentSymbolProvider {
+		t.Error("expected DocumentSymbolProvider to be true")
+	}
+	if !result.Capabilities.CompletionProvider {
+		t.Error("expected CompletionProvider to be true")
+	}
+	if !result.Capabilities.ReferencesProvider {
+		t.Error("expected ReferencesProvider to be true")
+	}
 }
 
 func TestHandle_Initialized(t *testing.T) {
@@ -370,6 +379,70 @@ func TestHandle_Hover_MethodWithOwner(t *testing.T) {
 	}
 }
 
+func TestHandle_Hover_BuiltinModule(t *testing.T) {
+	var out bytes.Buffer
+	server := NewServer(&out)
+
+	src := `let value = Math.pi`
+	server.Handle(&Request{
+		JSONRPC: "2.0",
+		Method:  "textDocument/didOpen",
+		Params:  json.RawMessage(fmt.Sprintf(`{"textDocument":{"uri":"file:///test.nt","text":%s}}`, jsonStr(src))),
+	})
+
+	resp := server.Handle(&Request{
+		JSONRPC: "2.0",
+		ID:      float64(6),
+		Method:  "textDocument/hover",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///test.nt"},"position":{"line":0,"character":12}}`),
+	})
+
+	if resp == nil || resp.Result == nil {
+		t.Fatal("expected builtin module hover response")
+	}
+
+	raw, _ := json.Marshal(resp.Result)
+	var hover Hover
+	if err := json.Unmarshal(raw, &hover); err != nil {
+		t.Fatalf("failed to unmarshal hover: %v", err)
+	}
+	if !strings.Contains(hover.Contents.Value, "module Math") {
+		t.Errorf("hover value: got %q, want it to contain %q", hover.Contents.Value, "module Math")
+	}
+}
+
+func TestHandle_Hover_ReflectionSelector(t *testing.T) {
+	var out bytes.Buffer
+	server := NewServer(&out)
+
+	src := `let ok = "hello".respondsTo(:toUpper)`
+	server.Handle(&Request{
+		JSONRPC: "2.0",
+		Method:  "textDocument/didOpen",
+		Params:  json.RawMessage(fmt.Sprintf(`{"textDocument":{"uri":"file:///test.nt","text":%s}}`, jsonStr(src))),
+	})
+
+	resp := server.Handle(&Request{
+		JSONRPC: "2.0",
+		ID:      float64(7),
+		Method:  "textDocument/hover",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///test.nt"},"position":{"line":0,"character":18}}`),
+	})
+
+	if resp == nil || resp.Result == nil {
+		t.Fatal("expected reflection selector hover response")
+	}
+
+	raw, _ := json.Marshal(resp.Result)
+	var hover Hover
+	if err := json.Unmarshal(raw, &hover); err != nil {
+		t.Fatalf("failed to unmarshal hover: %v", err)
+	}
+	if !strings.Contains(hover.Contents.Value, "reflection respondsTo(selector) -> Bool") {
+		t.Errorf("hover value: got %q, want it to contain reflection signature", hover.Contents.Value)
+	}
+}
+
 // --- Definition tests ---
 
 func TestHandle_Definition_Found(t *testing.T) {
@@ -435,6 +508,390 @@ func TestHandle_Definition_NotFound(t *testing.T) {
 	}
 }
 
+func TestHandle_Definition_ClassMethodUsesReceiverContext(t *testing.T) {
+	var out bytes.Buffer
+	server := NewServer(&out)
+
+	src := `class Point {
+    class func new(x, y) { }
+}
+let point = Point.new(1, 2)`
+	server.Handle(&Request{
+		JSONRPC: "2.0",
+		Method:  "textDocument/didOpen",
+		Params:  json.RawMessage(fmt.Sprintf(`{"textDocument":{"uri":"file:///test.nt","text":%s}}`, jsonStr(src))),
+	})
+
+	resp := server.Handle(&Request{
+		JSONRPC: "2.0",
+		ID:      float64(18),
+		Method:  "textDocument/definition",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///test.nt"},"position":{"line":3,"character":18}}`),
+	})
+
+	if resp == nil || resp.Error != nil || resp.Result == nil {
+		t.Fatalf("expected definition response, got %+v", resp)
+	}
+
+	raw, _ := json.Marshal(resp.Result)
+	var loc Location
+	if err := json.Unmarshal(raw, &loc); err != nil {
+		t.Fatalf("failed to unmarshal location: %v", err)
+	}
+	if loc.Range.Start.Line != 1 {
+		t.Fatalf("definition line: got %d, want 1", loc.Range.Start.Line)
+	}
+}
+
+func TestHandle_Definition_ModuleMemberUsesReceiverContext(t *testing.T) {
+	var out bytes.Buffer
+	server := NewServer(&out)
+
+	src := `module Geometry {
+    func origin() { }
+}
+let point = Geometry.origin()`
+	server.Handle(&Request{
+		JSONRPC: "2.0",
+		Method:  "textDocument/didOpen",
+		Params:  json.RawMessage(fmt.Sprintf(`{"textDocument":{"uri":"file:///test.nt","text":%s}}`, jsonStr(src))),
+	})
+
+	resp := server.Handle(&Request{
+		JSONRPC: "2.0",
+		ID:      float64(19),
+		Method:  "textDocument/definition",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///test.nt"},"position":{"line":3,"character":22}}`),
+	})
+
+	if resp == nil || resp.Error != nil || resp.Result == nil {
+		t.Fatalf("expected definition response, got %+v", resp)
+	}
+
+	raw, _ := json.Marshal(resp.Result)
+	var loc Location
+	if err := json.Unmarshal(raw, &loc); err != nil {
+		t.Fatalf("failed to unmarshal location: %v", err)
+	}
+	if loc.Range.Start.Line != 1 {
+		t.Fatalf("definition line: got %d, want 1", loc.Range.Start.Line)
+	}
+}
+
+func TestHandle_DocumentSymbol_Found(t *testing.T) {
+	var out bytes.Buffer
+	server := NewServer(&out)
+
+	src := `module Geometry {
+    class Point {
+        func init(x, y) { }
+    }
+    func origin() { }
+}`
+	server.Handle(&Request{
+		JSONRPC: "2.0",
+		Method:  "textDocument/didOpen",
+		Params:  json.RawMessage(fmt.Sprintf(`{"textDocument":{"uri":"file:///test.nt","text":%s}}`, jsonStr(src))),
+	})
+
+	resp := server.Handle(&Request{
+		JSONRPC: "2.0",
+		ID:      float64(12),
+		Method:  "textDocument/documentSymbol",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///test.nt"}}`),
+	})
+
+	if resp == nil {
+		t.Fatal("expected documentSymbol response")
+	}
+	if resp.Error != nil {
+		t.Fatalf("unexpected error: %v", resp.Error)
+	}
+
+	raw, _ := json.Marshal(resp.Result)
+	var symbols []SymbolInformation
+	if err := json.Unmarshal(raw, &symbols); err != nil {
+		t.Fatalf("failed to unmarshal symbols: %v", err)
+	}
+	if len(symbols) == 0 {
+		t.Fatal("expected at least one symbol")
+	}
+
+	var foundModule, foundClassMethod bool
+	for _, sym := range symbols {
+		if sym.Name == "Geometry" && sym.Kind == 2 {
+			foundModule = true
+		}
+		if sym.Name == "init" && sym.ContainerName == "Point" && sym.Kind == 6 {
+			foundClassMethod = true
+		}
+	}
+	if !foundModule {
+		t.Fatal("expected module symbol for Geometry")
+	}
+	if !foundClassMethod {
+		t.Fatal("expected init method symbol owned by Point")
+	}
+}
+
+func TestHandle_DocumentSymbol_UnknownDocument(t *testing.T) {
+	var out bytes.Buffer
+	server := NewServer(&out)
+
+	resp := server.Handle(&Request{
+		JSONRPC: "2.0",
+		ID:      float64(13),
+		Method:  "textDocument/documentSymbol",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///unknown.nt"}}`),
+	})
+
+	if resp == nil {
+		t.Fatal("expected response")
+	}
+	if resp.Error != nil {
+		t.Fatalf("unexpected error: %v", resp.Error)
+	}
+
+	raw, _ := json.Marshal(resp.Result)
+	var symbols []SymbolInformation
+	if err := json.Unmarshal(raw, &symbols); err != nil {
+		t.Fatalf("failed to unmarshal symbols: %v", err)
+	}
+	if len(symbols) != 0 {
+		t.Fatalf("expected no symbols, got %d", len(symbols))
+	}
+}
+
+func TestHandle_Completion_BuiltinModule(t *testing.T) {
+	var out bytes.Buffer
+	server := NewServer(&out)
+
+	src := `let value = Mat`
+	server.Handle(&Request{
+		JSONRPC: "2.0",
+		Method:  "textDocument/didOpen",
+		Params:  json.RawMessage(fmt.Sprintf(`{"textDocument":{"uri":"file:///test.nt","text":%s}}`, jsonStr(src))),
+	})
+
+	resp := server.Handle(&Request{
+		JSONRPC: "2.0",
+		ID:      float64(14),
+		Method:  "textDocument/completion",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///test.nt"},"position":{"line":0,"character":14}}`),
+	})
+
+	if resp == nil || resp.Error != nil {
+		t.Fatalf("expected completion response, got %+v", resp)
+	}
+
+	raw, _ := json.Marshal(resp.Result)
+	var items []CompletionItem
+	if err := json.Unmarshal(raw, &items); err != nil {
+		t.Fatalf("failed to unmarshal completion items: %v", err)
+	}
+
+	for _, item := range items {
+		if item.Label == "Math" {
+			if item.Kind != 9 {
+				t.Fatalf("Math kind: got %d, want 9", item.Kind)
+			}
+			if !strings.Contains(item.Detail, "module Math") {
+				t.Fatalf("Math detail: got %q", item.Detail)
+			}
+			return
+		}
+	}
+	t.Fatal("expected Math completion item")
+}
+
+func TestHandle_Completion_DocumentSymbol(t *testing.T) {
+	var out bytes.Buffer
+	server := NewServer(&out)
+
+	src := `func greet(name) { }
+let value = gre`
+	server.Handle(&Request{
+		JSONRPC: "2.0",
+		Method:  "textDocument/didOpen",
+		Params:  json.RawMessage(fmt.Sprintf(`{"textDocument":{"uri":"file:///test.nt","text":%s}}`, jsonStr(src))),
+	})
+
+	resp := server.Handle(&Request{
+		JSONRPC: "2.0",
+		ID:      float64(15),
+		Method:  "textDocument/completion",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///test.nt"},"position":{"line":1,"character":14}}`),
+	})
+
+	if resp == nil || resp.Error != nil {
+		t.Fatalf("expected completion response, got %+v", resp)
+	}
+
+	raw, _ := json.Marshal(resp.Result)
+	var items []CompletionItem
+	if err := json.Unmarshal(raw, &items); err != nil {
+		t.Fatalf("failed to unmarshal completion items: %v", err)
+	}
+
+	for _, item := range items {
+		if item.Label == "greet" {
+			if item.Kind != 3 {
+				t.Fatalf("greet kind: got %d, want 3", item.Kind)
+			}
+			if !strings.Contains(item.Detail, "func greet(name)") {
+				t.Fatalf("greet detail: got %q", item.Detail)
+			}
+			return
+		}
+	}
+	t.Fatal("expected greet completion item")
+}
+
+func TestHandle_Completion_MemberBuiltinModule(t *testing.T) {
+	var out bytes.Buffer
+	server := NewServer(&out)
+
+	src := `let value = Math.ab`
+	server.Handle(&Request{
+		JSONRPC: "2.0",
+		Method:  "textDocument/didOpen",
+		Params:  json.RawMessage(fmt.Sprintf(`{"textDocument":{"uri":"file:///test.nt","text":%s}}`, jsonStr(src))),
+	})
+
+	resp := server.Handle(&Request{
+		JSONRPC: "2.0",
+		ID:      float64(16),
+		Method:  "textDocument/completion",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///test.nt"},"position":{"line":0,"character":18}}`),
+	})
+
+	if resp == nil || resp.Error != nil {
+		t.Fatalf("expected completion response, got %+v", resp)
+	}
+
+	raw, _ := json.Marshal(resp.Result)
+	var items []CompletionItem
+	if err := json.Unmarshal(raw, &items); err != nil {
+		t.Fatalf("failed to unmarshal completion items: %v", err)
+	}
+
+	for _, item := range items {
+		if item.Label == "abs" {
+			if !strings.Contains(item.Detail, "Math.abs") {
+				t.Fatalf("abs detail: got %q", item.Detail)
+			}
+			return
+		}
+	}
+	t.Fatal("expected abs completion item")
+}
+
+func TestHandle_Completion_MemberClassObject(t *testing.T) {
+	var out bytes.Buffer
+	server := NewServer(&out)
+
+	src := `class Point {
+    class func new(x, y) { }
+}
+let point = Point.met`
+	server.Handle(&Request{
+		JSONRPC: "2.0",
+		Method:  "textDocument/didOpen",
+		Params:  json.RawMessage(fmt.Sprintf(`{"textDocument":{"uri":"file:///test.nt","text":%s}}`, jsonStr(src))),
+	})
+
+	resp := server.Handle(&Request{
+		JSONRPC: "2.0",
+		ID:      float64(17),
+		Method:  "textDocument/completion",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///test.nt"},"position":{"line":3,"character":21}}`),
+	})
+
+	if resp == nil || resp.Error != nil {
+		t.Fatalf("expected completion response, got %+v", resp)
+	}
+
+	raw, _ := json.Marshal(resp.Result)
+	var items []CompletionItem
+	if err := json.Unmarshal(raw, &items); err != nil {
+		t.Fatalf("failed to unmarshal completion items: %v", err)
+	}
+
+	for _, item := range items {
+		if item.Label == "methodSource" {
+			return
+		}
+	}
+	t.Fatal("expected methodSource completion item")
+}
+
+// --- References tests ---
+
+func TestHandle_References_Found(t *testing.T) {
+	var out bytes.Buffer
+	server := NewServer(&out)
+
+	src := `let x = 1
+let y = x + 2
+println(x)`
+	server.Handle(&Request{
+		JSONRPC: "2.0",
+		Method:  "textDocument/didOpen",
+		Params:  json.RawMessage(fmt.Sprintf(`{"textDocument":{"uri":"file:///test.nt","text":%s}}`, jsonStr(src))),
+	})
+
+	resp := server.Handle(&Request{
+		JSONRPC: "2.0",
+		ID:      float64(30),
+		Method:  "textDocument/references",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///test.nt"},"position":{"line":0,"character":4},"context":{"includeDeclaration":true}}`),
+	})
+
+	if resp == nil {
+		t.Fatal("expected response")
+	}
+	if resp.Error != nil {
+		t.Fatalf("unexpected error: %v", resp.Error)
+	}
+
+	raw, _ := json.Marshal(resp.Result)
+	var locs []Location
+	if err := json.Unmarshal(raw, &locs); err != nil {
+		t.Fatalf("failed to unmarshal locations: %v", err)
+	}
+	if len(locs) != 3 {
+		t.Fatalf("expected 3 references, got %d", len(locs))
+	}
+}
+
+func TestHandle_References_NotFound(t *testing.T) {
+	var out bytes.Buffer
+	server := NewServer(&out)
+
+	server.Handle(&Request{
+		JSONRPC: "2.0",
+		Method:  "textDocument/didOpen",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///test.nt","text":"let x = 1"}}`),
+	})
+
+	resp := server.Handle(&Request{
+		JSONRPC: "2.0",
+		ID:      float64(31),
+		Method:  "textDocument/references",
+		Params:  json.RawMessage(`{"textDocument":{"uri":"file:///test.nt"},"position":{"line":99,"character":0},"context":{"includeDeclaration":true}}`),
+	})
+
+	if resp == nil {
+		t.Fatal("expected response")
+	}
+	raw, _ := json.Marshal(resp.Result)
+	var locs []Location
+	json.Unmarshal(raw, &locs)
+	if len(locs) != 0 {
+		t.Fatalf("expected 0 references, got %d", len(locs))
+	}
+}
+
 // --- JSON-RPC transport (Run) tests ---
 
 func TestRun_InitializeShutdownExit(t *testing.T) {
@@ -465,6 +922,12 @@ func TestRun_InitializeShutdownExit(t *testing.T) {
 	output := out.String()
 	if !strings.Contains(output, `"hoverProvider":true`) {
 		t.Error("expected initialize response with hover capability")
+	}
+	if !strings.Contains(output, `"documentSymbolProvider":true`) {
+		t.Error("expected initialize response with documentSymbol capability")
+	}
+	if !strings.Contains(output, `"completionProvider":true`) {
+		t.Error("expected initialize response with completion capability")
 	}
 }
 
