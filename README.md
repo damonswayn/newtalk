@@ -388,6 +388,20 @@ account.withdraw(30)
 println("Balance: #{await account.get()}")  // 120
 ```
 
+### Tail Call Optimization
+
+Functions and methods with a `return` call in tail position are automatically optimized, allowing unbounded recursion:
+
+```newtalk
+func factorial(n, acc = 1) {
+    if (n <= 1) { return acc }
+    return factorial(n - 1, n * acc)   // tail call, no stack growth
+}
+println(factorial(100000))  // works fine
+```
+
+This applies to self-recursion, mutual recursion, and method calls. Non-tail calls (like `return 1 + f(n-1)`) still use the 256-frame stack limit.
+
 ### File I/O
 
 ```newtalk
@@ -469,13 +483,18 @@ Run tests:
 
 ```bash
 newtalk test calculator_test.nt       # run specific file
-newtalk test calculator_test.nt -v    # verbose output
+newtalk test calculator_test.nt -v    # verbose output with per-test timing
 newtalk test                          # discover and run all *_test.nt files
+newtalk test -filter testAdd          # run only tests matching "testAdd"
+newtalk test -filter Calculator       # run only tests in matching class
+newtalk test -filter Calculator.test  # match against "ClassName.methodName"
 ```
 
 Assertions: `assertEqual`, `assertTrue`, `assertFalse`, `assertNil`, `assertThrows`, `assertContains`.
 
 ## Standard Library Reference
+
+For the complete builtin inventory, including runtime-only objects and stdlib reopenings, see [docs/builtin-reference.md](docs/builtin-reference.md).
 
 ### Reflection
 
@@ -662,6 +681,18 @@ Use `await future` to block on the result. If the spawned work threw an exceptio
 | `stream.writeLine(text)` | Write string + newline |
 | `stream.close` | Close the stream |
 
+## Tooling
+
+### Formatting and Checking
+
+```bash
+newtalk fmt                    # format all .nt files in current directory
+newtalk fmt file.nt            # format specific file
+newtalk check file.nt          # check for parse errors and semantic issues
+```
+
+`newtalk check` reports both parse errors (up to 10 per file) and semantic warnings. Parse errors and type mismatches cause a non-zero exit code. Warnings (unused variables, unreachable code) are printed but don't fail the check.
+
 ## Building from Source
 
 Requires Go 1.22+. No external dependencies.
@@ -679,9 +710,13 @@ make test
 
 The `editors/vscode-newtalk/` extension provides:
 - Syntax highlighting (TextMate grammar)
-- Real-time parse error diagnostics via LSP
-- Hover information (function signatures, class names)
+- Real-time diagnostics via LSP (parse errors, type mismatches, unused variables, unreachable code)
+- Hover information (function signatures, class names, builtin docs)
 - Go-to-definition for symbols in the same file
+- Find all references for any identifier
+- Rename symbol across the current file (builtins are protected)
+- Auto-completion for builtins, symbols, and module members
+- Document symbol outline
 
 Setup:
 

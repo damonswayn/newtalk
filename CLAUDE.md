@@ -13,7 +13,8 @@ internal/
     interpreter.go   — Interpreter struct, Run, helpers
     eval.go          — Expression evaluation (literals, binary/unary, messages, blocks, match)
     exec.go          — Declaration and statement execution (classes, traits, control flow)
-    errors.go        — RuntimeError, ReturnSignal
+    errors.go        — RuntimeError, ReturnSignal, ThrowSignal, TailCallSignal
+    callables.go     — Function/method invocation with trampoline for TCO
   runtime/           — Object model (no parser/interpreter dependency)
     object.go        — Object interface, NtInteger, NtFloat, NtString, NtBool, NtNil, NtSymbol
     class.go         — NtClass, NtMethod, NtInstance, NtTrait
@@ -23,6 +24,15 @@ internal/
     filestream.go    — NtFileStream, NtFileStreamClass (file I/O)
     env.go           — Scope chain with immutability tracking
     builtins.go      — print, println, Math module, FileStream, readLine, exit, clock
+  sema/              — Semantic analysis (gradual type checking, unused vars, unreachable code)
+    checker.go       — Checker with scope tracking, type inference, diagnostics
+    diagnostic.go    — Diagnostic type with Severity (Error/Warning/Hint)
+    methods.go       — Builtin method signature registry
+  lsp/               — LSP server (JSON-RPC over stdio)
+    server.go        — Request dispatch, handlers, LSP types
+    diagnostics.go   — Parse + sema diagnostic pipeline
+    symbols.go       — Symbol extraction, token lookup, find references
+    builtins.go      — Builtin hover text and completion items
 examples/            — .nt example programs
 ```
 
@@ -106,8 +116,12 @@ go run ./cmd/newtalk/ examples/hello.nt
 - :save, :load, :clear REPL commands; --image and --no-image CLI flags
 - Serializes classes, traits, instances, closures (via AST printer), actors with state and mailbox
 - SUnit-style testing: TestCase base class, assertEqual/assertTrue/assertThrows assertions
-- newtalk test subcommand with auto-discovery of *_test.nt files, -v for verbose
-- LSP server (newtalk-lsp) with diagnostics, hover, and go-to-definition
+- Tail call optimization: tail-position return calls are trampolined, enabling deep recursion
+- newtalk test subcommand with auto-discovery of *_test.nt files, -v for verbose, -filter for subset
+- Test timing: per-test duration in verbose mode, total duration in summary
+- Parser error recovery: collects up to 10 errors per file with sync at declaration/statement boundaries
+- Semantic analysis: type mismatch errors, arity checking, unused variable warnings, unreachable code warnings
+- LSP server (newtalk-lsp) with diagnostics, hover, go-to-definition, document symbols, completion, find references, rename
 - VS Code extension with LSP client integration
 
 ## Conventions
