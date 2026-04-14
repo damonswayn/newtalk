@@ -426,6 +426,61 @@ func (interp *Interpreter) evalMessageSendWithReceiver(node *parser.MessageSend,
 	return result, nil
 }
 
+// evalMessageSendForTailCall resolves the receiver and args of a MessageSend but
+// returns a TailCallSignal instead of performing the call. The trampoline in
+// invokeCallableWithBindings catches this and re-invokes iteratively.
+func (interp *Interpreter) evalMessageSendForTailCall(node *parser.MessageSend, env *runtime.Env) (runtime.Object, error) {
+	args, err := interp.evalArgs(node.Args, env)
+	if err != nil {
+		return nil, err
+	}
+
+	if node.Receiver == nil {
+		obj, lookupErr := env.Get(node.Selector)
+		if lookupErr != nil {
+			return nil, interp.runtimeError(node.Pos(), lookupErr.Error())
+		}
+		switch fn := obj.(type) {
+		case *runtime.NtBuiltinFunc:
+			return nil, &TailCallSignal{Callable: fn.Fn, Args: args}
+		default:
+			return nil, &TailCallSignal{
+				Callable: func(a []runtime.Object) (runtime.Object, error) {
+					return obj.Send("call", a)
+				},
+				Args: args,
+			}
+		}
+	}
+
+	receiver, err := interp.eval(node.Receiver, env)
+	if err != nil {
+		return nil, err
+	}
+
+	if node.NilSafe {
+		if _, isNil := receiver.(*runtime.NtNil); isNil {
+			return runtime.NtNilValue, nil
+		}
+	}
+
+	if mod, ok := receiver.(*runtime.NtModule); ok && node.HasParens {
+		return nil, &TailCallSignal{
+			Callable: func(a []runtime.Object) (runtime.Object, error) {
+				return mod.Call(node.Selector, a)
+			},
+			Args: args,
+		}
+	}
+
+	return nil, &TailCallSignal{
+		Callable: func(a []runtime.Object) (runtime.Object, error) {
+			return receiver.Send(node.Selector, a)
+		},
+		Args: args,
+	}
+}
+
 // evalMatch evaluates a match expression by comparing the subject against each case.
 func (interp *Interpreter) evalMatch(node *parser.MatchExpr, env *runtime.Env) (runtime.Object, error) {
 	subject, err := interp.eval(node.Subject, env)

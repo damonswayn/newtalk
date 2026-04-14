@@ -77,6 +77,30 @@ func (interp *Interpreter) invokeCallableWithBindings(
 
 	result, err := interp.execBody(body, childEnv)
 	if err != nil {
+		if tc, ok := err.(*TailCallSignal); ok {
+			if interp.inTrampoline {
+				// Already inside a trampoline higher in the call chain.
+				// Propagate the signal so the owning trampoline can bounce.
+				return nil, err
+			}
+			// We own the trampoline. Pop our frame so that each bounce
+			// does not accumulate frames.
+			interp.popFrame()
+			interp.inTrampoline = true
+			for {
+				result, err = tc.Callable(tc.Args)
+				if err == nil {
+					interp.inTrampoline = false
+					return result, nil
+				}
+				tc2, ok := err.(*TailCallSignal)
+				if !ok {
+					interp.inTrampoline = false
+					break
+				}
+				tc = tc2
+			}
+		}
 		if re, ok := err.(*RuntimeError); ok && re.Stack == nil {
 			re.Stack = interp.snapshotStack()
 		}

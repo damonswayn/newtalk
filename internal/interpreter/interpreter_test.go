@@ -447,6 +447,8 @@ func evalProgramError(t *testing.T, source string) error {
 }
 
 func TestStackTraceOnError(t *testing.T) {
+	// outer tail-calls inner, so TCO replaces outer's frame with inner's.
+	// The stack trace shows inner but not outer (standard TCO behavior).
 	src := `
 func inner(x) {
     return x + badVar
@@ -464,15 +466,37 @@ outer()
 	if !strings.Contains(msg, "at inner") {
 		t.Errorf("expected stack trace to contain \"at inner\", got:\n%s", msg)
 	}
+}
+
+func TestStackTraceOnErrorNonTailCall(t *testing.T) {
+	// Non-tail call: outer adds 0 to inner's result, so both frames appear.
+	src := `
+func inner(x) {
+    return x + badVar
+}
+func outer() {
+    return 0 + inner(1)
+}
+outer()
+`
+	err := evalProgramError(t, src)
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "at inner") {
+		t.Errorf("expected stack trace to contain \"at inner\", got:\n%s", msg)
+	}
 	if !strings.Contains(msg, "at outer") {
 		t.Errorf("expected stack trace to contain \"at outer\", got:\n%s", msg)
 	}
 }
 
 func TestStackOverflow(t *testing.T) {
+	// Non-tail recursion: the addition prevents TCO, so we still overflow.
 	src := `
 func recurse() {
-    return recurse()
+    return 1 + recurse()
 }
 recurse()
 `
@@ -3129,7 +3153,7 @@ func TestRunTestsBasic(t *testing.T) {
 			func testSub { self.assertEqual(5 - 3, 2) }
 		}
 	`)
-	failures := interp.RunTests(false)
+	failures := interp.RunTests(false, "")
 	if failures != 0 {
 		t.Errorf("expected 0 failures, got %d\noutput: %s", failures, buf.String())
 	}
@@ -3146,7 +3170,7 @@ func TestRunTestsWithFailure(t *testing.T) {
 			func testWrong { self.assertEqual(1, 2) }
 		}
 	`)
-	failures := interp.RunTests(false)
+	failures := interp.RunTests(false, "")
 	if failures != 1 {
 		t.Errorf("expected 1 failure, got %d", failures)
 	}
@@ -3163,7 +3187,7 @@ func TestRunTestsVerbose(t *testing.T) {
 			func testOne { self.assertTrue(true) }
 		}
 	`)
-	interp.RunTests(true)
+	interp.RunTests(true, "")
 	if !strings.Contains(buf.String(), "PASS") {
 		t.Errorf("expected PASS in verbose output: %s", buf.String())
 	}
@@ -3181,7 +3205,7 @@ func TestRunTestsSetUpTearDown(t *testing.T) {
 			func testB { log.push("testB") }
 		}
 	`)
-	interp.RunTests(false)
+	interp.RunTests(false, "")
 	logVal, _ := interp.Globals().Get("log")
 	arr := logVal.(*runtime.NtArray)
 	if len(arr.Elements) != 6 {
@@ -4241,7 +4265,7 @@ func TestRunTestsSetUpFailure(t *testing.T) {
 			}
 		}
 	`)
-	failures := interp.RunTests(false)
+	failures := interp.RunTests(false, "")
 	if failures == 0 {
 		t.Error("expected failures when setUp throws")
 	}
@@ -4262,7 +4286,7 @@ func TestRunTestsUnexpectedError(t *testing.T) {
 			}
 		}
 	`)
-	failures := interp.RunTests(false)
+	failures := interp.RunTests(false, "")
 	if failures == 0 {
 		t.Error("expected failures for runtime error")
 	}
@@ -4271,7 +4295,7 @@ func TestRunTestsUnexpectedError(t *testing.T) {
 func TestRunTestsNoTestCaseSubclasses(t *testing.T) {
 	var buf bytes.Buffer
 	interp := newTestInterpreter(t, &buf, strings.NewReader(""))
-	failures := interp.RunTests(false)
+	failures := interp.RunTests(false, "")
 	if failures != 0 {
 		t.Error("expected 0 failures when no tests exist")
 	}
@@ -4294,7 +4318,7 @@ func TestRunTestsTearDownAlwaysRuns(t *testing.T) {
 			}
 		}
 	`)
-	interp.RunTests(false)
+	interp.RunTests(false, "")
 	val, _ := interp.Globals().Get("tearDownRan")
 	if val.(*runtime.NtBool).Value != true {
 		t.Error("expected tearDown to run even when test fails")
@@ -4312,7 +4336,7 @@ func TestRunTestsMultipleClasses(t *testing.T) {
 			func testB { self.assertTrue(true) }
 		}
 	`)
-	failures := interp.RunTests(true)
+	failures := interp.RunTests(true, "")
 	if failures != 0 {
 		t.Errorf("expected 0 failures, got %d", failures)
 	}
@@ -4338,7 +4362,7 @@ func TestRunTestsSetUpFailureVerbose(t *testing.T) {
 			}
 		}
 	`)
-	failures := interp.RunTests(true)
+	failures := interp.RunTests(true, "")
 	if failures == 0 {
 		t.Error("expected failures when setUp throws")
 	}
@@ -4358,7 +4382,7 @@ func TestRunTestsUnexpectedErrorVerbose(t *testing.T) {
 			}
 		}
 	`)
-	failures := interp.RunTests(true)
+	failures := interp.RunTests(true, "")
 	if failures == 0 {
 		t.Error("expected failures for unexpected throw")
 	}
@@ -4378,7 +4402,7 @@ func TestRunTestsFailureVerbose(t *testing.T) {
 			}
 		}
 	`)
-	failures := interp.RunTests(true)
+	failures := interp.RunTests(true, "")
 	if failures != 1 {
 		t.Errorf("expected 1 failure, got %d", failures)
 	}
@@ -4456,5 +4480,204 @@ func TestReopenClassNotATraitInTraitList(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "is not a trait") {
 		t.Errorf("unexpected error message: %v", err)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// RunTests filter and timing
+// ---------------------------------------------------------------------------
+
+func setupTestInterpreter(t *testing.T, source string) *Interpreter {
+	t.Helper()
+	interp, err := New(io.Discard, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	tokens, err := lexer.Tokenize(source)
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parse error: %v", errs[0])
+	}
+	if err := interp.Run(prog); err != nil {
+		t.Fatalf("run error: %v", err)
+	}
+	return interp
+}
+
+func TestRunTestsFilterByMethod(t *testing.T) {
+	interp := setupTestInterpreter(t, `
+class MathTest : TestCase {
+	func testAdd() {
+		self.assertEqual(1 + 1, 2)
+	}
+	func testSub() {
+		self.assertEqual(3 - 1, 2)
+	}
+}
+`)
+	failures := interp.RunTests(false, "testAdd")
+	if failures != 0 {
+		t.Fatalf("expected 0 failures, got %d", failures)
+	}
+}
+
+func TestRunTestsFilterByClass(t *testing.T) {
+	interp := setupTestInterpreter(t, `
+class MathTest : TestCase {
+	func testAdd() {
+		self.assertEqual(1 + 1, 2)
+	}
+}
+class StringTest : TestCase {
+	func testLength() {
+		self.assertEqual("hi".length, 2)
+	}
+}
+`)
+	failures := interp.RunTests(true, "MathTest")
+	if failures != 0 {
+		t.Fatalf("expected 0 failures, got %d", failures)
+	}
+}
+
+func TestRunTestsFilterWithDot(t *testing.T) {
+	interp := setupTestInterpreter(t, `
+class MathTest : TestCase {
+	func testAdd() {
+		self.assertEqual(1 + 1, 2)
+	}
+	func testSub() {
+		self.assertEqual(3 - 1, 2)
+	}
+}
+`)
+	failures := interp.RunTests(false, "MathTest.testAdd")
+	if failures != 0 {
+		t.Fatalf("expected 0 failures, got %d", failures)
+	}
+}
+
+func TestRunTestsEmptyFilter(t *testing.T) {
+	interp := setupTestInterpreter(t, `
+class MathTest : TestCase {
+	func testAdd() {
+		self.assertEqual(1 + 1, 2)
+	}
+}
+`)
+	failures := interp.RunTests(false, "")
+	if failures != 0 {
+		t.Fatalf("expected 0 failures, got %d", failures)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Tail call optimization tests
+// ---------------------------------------------------------------------------
+
+func TestTCO_DeepSelfRecursion(t *testing.T) {
+	src := `
+func countdown(n) {
+	if (n <= 0) {
+		return 0
+	}
+	return countdown(n - 1)
+}
+let _result = countdown(10000)
+`
+	result := evalProgram(t, src)
+	if result.String() != "0" {
+		t.Fatalf("expected 0, got %s", result.String())
+	}
+}
+
+func TestTCO_MutualRecursion(t *testing.T) {
+	src := `
+func isEven(n) {
+	if (n == 0) {
+		return true
+	}
+	return isOdd(n - 1)
+}
+
+func isOdd(n) {
+	if (n == 0) {
+		return false
+	}
+	return isEven(n - 1)
+}
+
+let _result = isEven(10000)
+`
+	result := evalProgram(t, src)
+	if result.String() != "true" {
+		t.Fatalf("expected true, got %s", result.String())
+	}
+}
+
+func TestTCO_ReturnValuePreserved(t *testing.T) {
+	src := `
+func factorial(n, acc) {
+	if (n <= 1) {
+		return acc
+	}
+	return factorial(n - 1, n * acc)
+}
+let _result = factorial(10, 1)
+`
+	result := evalProgram(t, src)
+	if result.String() != "3628800" {
+		t.Fatalf("expected 3628800, got %s", result.String())
+	}
+}
+
+func TestTCO_NonTailRecursionStillOverflows(t *testing.T) {
+	src := `
+func nonTail(n) {
+	if (n <= 0) {
+		return 0
+	}
+	return 1 + nonTail(n - 1)
+}
+nonTail(300)
+`
+	tokens, err := lexer.Tokenize(src)
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parse error: %v", errs[0])
+	}
+
+	interp := MustNew(io.Discard, nil)
+	err = interp.Run(prog)
+	if err == nil {
+		t.Fatal("expected stack overflow error, got nil")
+	}
+	if !strings.Contains(err.Error(), "stack overflow") {
+		t.Fatalf("expected stack overflow, got: %v", err)
+	}
+}
+
+func TestTCO_MethodTailCall(t *testing.T) {
+	src := `
+class Counter {
+	func countdown(n) {
+		if (n <= 0) {
+			return 0
+		}
+		return self.countdown(n - 1)
+	}
+}
+let c = Counter.alloc()
+let _result = c.countdown(10000)
+`
+	result := evalProgram(t, src)
+	if result.String() != "0" {
+		t.Fatalf("expected 0, got %s", result.String())
 	}
 }

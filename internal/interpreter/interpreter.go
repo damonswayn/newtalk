@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/damonswayn/newtalk/internal/lexer"
 	"github.com/damonswayn/newtalk/internal/parser"
@@ -37,6 +38,7 @@ type Interpreter struct {
 	requireStack         []string
 	loader               *requireLoader
 	mu                   sync.Mutex
+	inTrampoline         bool
 }
 
 // New creates a new Interpreter with built-in functions registered.
@@ -306,7 +308,15 @@ func isTruthy(obj runtime.Object) bool {
 // is empty or the last statement is not an expression.
 func (interp *Interpreter) execBody(stmts []parser.Stmt, env *runtime.Env) (runtime.Object, error) {
 	var lastVal runtime.Object = runtime.NtNilValue
-	for _, stmt := range stmts {
+	for i, stmt := range stmts {
+		if i == len(stmts)-1 {
+			if ret, ok := stmt.(*parser.ReturnStmt); ok && ret.Value != nil {
+				if msg, ok := ret.Value.(*parser.MessageSend); ok {
+					return interp.evalMessageSendForTailCall(msg, env)
+				}
+			}
+		}
+
 		if es, ok := stmt.(*parser.ExprStmt); ok {
 			val, err := interp.eval(es.Expr, env)
 			if err != nil {
@@ -405,12 +415,14 @@ type TestResult struct {
 	Passed     bool
 	IsError    bool
 	Message    string
+	Duration   time.Duration
 }
 
 // RunTests discovers all TestCase subclasses in globals, runs their test
 // methods through the setUp/test/tearDown lifecycle, and prints results.
-// Returns the number of failures + errors.
-func (interp *Interpreter) RunTests(verbose bool) int {
+// Returns the number of failures + errors. If filter is non-empty, only
+// tests matching the filter string are run.
+func (interp *Interpreter) RunTests(verbose bool, filter string) int {
 	testCaseVal, err := interp.globals.Get("TestCase")
 	if err != nil {
 		fmt.Fprintf(interp.output, "TestCase class not found\n")
@@ -442,7 +454,7 @@ func (interp *Interpreter) RunTests(verbose bool) int {
 	var dotBuf bytes.Buffer
 
 	for _, cls := range testClasses {
-		results := interp.runTestClass(cls, verbose, &dotBuf)
+		results := interp.runTestClass(cls, verbose, filter, &dotBuf)
 		allResults = append(allResults, results...)
 	}
 
@@ -455,6 +467,20 @@ func (interp *Interpreter) RunTests(verbose bool) int {
 		}
 	}
 	return failures
+}
+
+// matchesFilter checks whether a test identified by className and methodName
+// matches the given filter string. An empty filter matches everything. A filter
+// containing "." is matched against "ClassName.methodName". Otherwise the
+// filter is checked against both className and methodName independently.
+func matchesFilter(className, methodName, filter string) bool {
+	if filter == "" {
+		return true
+	}
+	if strings.Contains(filter, ".") {
+		return strings.Contains(className+"."+methodName, filter)
+	}
+	return strings.Contains(className, filter) || strings.Contains(methodName, filter)
 }
 
 // isSubclassOf returns true if cls has ancestor anywhere in its superclass chain.
@@ -470,7 +496,7 @@ func isSubclassOf(cls, ancestor *runtime.NtClass) bool {
 }
 
 // runTestClass runs all test methods on a single test class and returns results.
-func (interp *Interpreter) runTestClass(cls *runtime.NtClass, verbose bool, dotBuf *bytes.Buffer) []TestResult {
+func (interp *Interpreter) runTestClass(cls *runtime.NtClass, verbose bool, filter string, dotBuf *bytes.Buffer) []TestResult {
 	// Collect test method names from this class only (not inherited).
 	var testNames []string
 	for name := range cls.Methods {
@@ -479,6 +505,19 @@ func (interp *Interpreter) runTestClass(cls *runtime.NtClass, verbose bool, dotB
 		}
 	}
 	sort.Strings(testNames)
+
+	if filter != "" {
+		var filtered []string
+		for _, name := range testNames {
+			if matchesFilter(cls.Name, name, filter) {
+				filtered = append(filtered, name)
+			}
+		}
+		testNames = filtered
+	}
+	if len(testNames) == 0 {
+		return nil
+	}
 
 	// Call setUpAll on metaclass if defined.
 	if cls.MetaClass != nil {
@@ -521,15 +560,18 @@ func (interp *Interpreter) runSingleTest(cls *runtime.NtClass, methodName string
 		MethodName: methodName,
 		Passed:     true,
 	}
+	start := time.Now()
 
 	// Create instance via alloc.
 	inst, allocErr := cls.Send("alloc", nil)
 	if allocErr != nil {
+		result.Duration = time.Since(start)
 		result.Passed = false
 		result.IsError = true
 		result.Message = fmt.Sprintf("alloc failed: %v", allocErr)
 		if verbose {
-			fmt.Fprintf(interp.output, "  ERROR %s.%s - %s\n", cls.Name, methodName, result.Message)
+			dur := fmt.Sprintf("(%.3fs)", result.Duration.Seconds())
+			fmt.Fprintf(interp.output, "  ERROR %s.%s %s - %s\n", cls.Name, methodName, dur, result.Message)
 		}
 		return result
 	}
@@ -573,13 +615,16 @@ func (interp *Interpreter) runSingleTest(cls *runtime.NtClass, methodName string
 		tearDown.Fn(inst, nil) //nolint:errcheck
 	}
 
+	result.Duration = time.Since(start)
+
 	if verbose {
+		dur := fmt.Sprintf("(%.3fs)", result.Duration.Seconds())
 		if result.IsError {
-			fmt.Fprintf(interp.output, "  ERROR %s.%s - %s\n", cls.Name, methodName, result.Message)
+			fmt.Fprintf(interp.output, "  ERROR %s.%s %s - %s\n", cls.Name, methodName, dur, result.Message)
 		} else if !result.Passed {
-			fmt.Fprintf(interp.output, "  FAIL  %s.%s - %s\n", cls.Name, methodName, result.Message)
+			fmt.Fprintf(interp.output, "  FAIL  %s.%s %s - %s\n", cls.Name, methodName, dur, result.Message)
 		} else {
-			fmt.Fprintf(interp.output, "  PASS  %s.%s\n", cls.Name, methodName)
+			fmt.Fprintf(interp.output, "  PASS  %s.%s %s\n", cls.Name, methodName, dur)
 		}
 	}
 
@@ -625,6 +670,11 @@ func (interp *Interpreter) printTestSummary(results []TestResult, verbose bool, 
 		}
 	}
 
+	var totalDuration time.Duration
+	for _, r := range results {
+		totalDuration += r.Duration
+	}
+
 	total := len(results)
 	parts := []string{fmt.Sprintf("%d passed", passed)}
 	if failed > 0 {
@@ -633,5 +683,5 @@ func (interp *Interpreter) printTestSummary(results []TestResult, verbose bool, 
 	if errors > 0 {
 		parts = append(parts, fmt.Sprintf("%d error", errors))
 	}
-	fmt.Fprintf(interp.output, "%s (%d tests)\n", strings.Join(parts, ", "), total)
+	fmt.Fprintf(interp.output, "%s (%d tests) in %.3fs\n", strings.Join(parts, ", "), total, totalDuration.Seconds())
 }

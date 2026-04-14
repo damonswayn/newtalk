@@ -181,12 +181,15 @@ func TestE2ERuntimeError(t *testing.T) {
 func TestE2ERuntimeErrorIncludesStackTrace(t *testing.T) {
 	bin := buildBinary(t)
 	tmpFile := filepath.Join(t.TempDir(), "stack.nt")
+	// Use a non-tail call (0 + inner(1)) so that outer's frame is preserved
+	// in the stack trace. A bare "return inner(1)" would be optimized by TCO
+	// and outer's frame would be replaced.
 	source := `
 func inner(x) {
     return x + badVar
 }
 func outer() {
-    return inner(1)
+    return 0 + inner(1)
 }
 outer()
 `
