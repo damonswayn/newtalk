@@ -62,3 +62,15 @@ type ThrowSignal struct {
 func (t *ThrowSignal) Error() string {
 	return fmt.Sprintf("%s: uncaught exception: %s", t.Pos, t.Value.String())
 }
+
+// TailCallSignal is returned from execBody when a tail-position call is
+// detected. The trampoline in invokeCallableWithBindings catches it and
+// re-invokes the callable without growing the Go stack.
+type TailCallSignal struct {
+	Callable func([]runtime.Object) (runtime.Object, error)
+	Args     []runtime.Object
+}
+
+func (t *TailCallSignal) Error() string {
+	return "tail call signal (should be caught by trampoline)"
+}
