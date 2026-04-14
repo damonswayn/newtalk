@@ -3,4 +3,6 @@
 editors/vscode-newtalk/node_modules/
 editors/vscode-newtalk/out/
 mutation-reports/
+docs/superpowers/
+docs/builtin-reference.md
 .DS_Store
