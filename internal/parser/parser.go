@@ -3,9 +3,15 @@ package parser
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/damonswayn/newtalk/internal/lexer"
 )
+
+// maxParseErrors bounds how many diagnostics a single Parse call will
+// collect before bailing. Large enough to surface a page of typos without
+// drowning the user in a cascade triggered by one bad token.
+const maxParseErrors = 10
 
 // Parser is a recursive descent parser for Newtalk.
 type Parser struct {
@@ -17,7 +23,14 @@ type Parser struct {
 
 var errTooManyErrors = fmt.Errorf("too many errors")
 
+// addError records a parse error and returns errTooManyErrors once the cap
+// is reached so callers can unwind. Accepts the sentinel itself as input
+// (the inner parser already bailed) and returns it without double-recording,
+// letting outer callers drop their own "is it the sentinel?" pre-check.
 func (p *Parser) addError(err error) error {
+	if err == errTooManyErrors {
+		return errTooManyErrors
+	}
 	p.errors = append(p.errors, err)
 	if len(p.errors) >= p.maxErrors {
 		return errTooManyErrors
@@ -57,7 +70,7 @@ func (p *Parser) syncToStmt() {
 
 // Parse parses a token slice into a Program AST.
 func Parse(tokens []lexer.Token) (*Program, []error) {
-	p := &Parser{tokens: tokens, maxErrors: 10}
+	p := &Parser{tokens: tokens, maxErrors: maxParseErrors}
 	prog := p.parseProgram()
 	return prog, p.errors
 }
@@ -108,6 +121,37 @@ func (p *Parser) match(tt lexer.TokenType) bool {
 	return false
 }
 
+// parseMorePlusIdents reads zero-or-more "+ Ident" pairs and appends each
+// identifier's literal to dst. Used for trailing class trait and protocol
+// lists (e.g. ": Base + Trait1 + Trait2").
+func (p *Parser) parseMorePlusIdents(dst []string) ([]string, error) {
+	for p.match(lexer.TokenPlus) {
+		tok, err := p.expect(lexer.TokenIdent)
+		if err != nil {
+			return dst, err
+		}
+		dst = append(dst, tok.Literal)
+	}
+	return dst, nil
+}
+
+// parseDottedPath reads "first.second.third" and returns the concatenated
+// path with dot separators. Starts at the first identifier token, which
+// must already be consumed by the caller.
+func (p *Parser) parseDottedPath(first lexer.Token) (string, error) {
+	var b strings.Builder
+	b.WriteString(first.Literal)
+	for p.match(lexer.TokenDot) {
+		next, err := p.expect(lexer.TokenIdent)
+		if err != nil {
+			return "", err
+		}
+		b.WriteByte('.')
+		b.WriteString(next.Literal)
+	}
+	return b.String(), nil
+}
+
 // isStatementTerminator returns true if the current token cannot begin an expression,
 // meaning a preceding 'return' should be treated as a bare return.
 func (p *Parser) isStatementTerminator() bool {
@@ -136,10 +180,7 @@ func (p *Parser) parseProgram() *Program {
 	for !p.check(lexer.TokenEOF) {
 		decl, err := p.parseTopLevel()
 		if err != nil {
-			if err == errTooManyErrors {
-				break
-			}
-			if cap := p.addError(err); cap != nil {
+			if p.addError(err) != nil {
 				break
 			}
 			p.syncToDecl()
@@ -294,10 +335,7 @@ func (p *Parser) parseActorDecl() (*ActorDecl, error) {
 			bodyErr = p.errorf("unexpected %s in actor body (expected 'var' or 'func')", p.current().Type)
 		}
 		if bodyErr != nil {
-			if bodyErr == errTooManyErrors {
-				return nil, bodyErr
-			}
-			if cap := p.addError(bodyErr); cap != nil {
+			if p.addError(bodyErr) != nil {
 				return nil, errTooManyErrors
 			}
 			p.syncToStmt()
@@ -537,12 +575,9 @@ func (p *Parser) parseClassDecl() (*ClassDecl, error) {
 		}
 		superclass = superName.Literal
 
-		for p.match(lexer.TokenPlus) {
-			traitName, err := p.expect(lexer.TokenIdent)
-			if err != nil {
-				return nil, err
-			}
-			traits = append(traits, traitName.Literal)
+		traits, err = p.parseMorePlusIdents(traits)
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -552,12 +587,9 @@ func (p *Parser) parseClassDecl() (*ClassDecl, error) {
 			return nil, err
 		}
 		protocols = append(protocols, protoName.Literal)
-		for p.match(lexer.TokenPlus) {
-			protoName, err := p.expect(lexer.TokenIdent)
-			if err != nil {
-				return nil, err
-			}
-			protocols = append(protocols, protoName.Literal)
+		protocols, err = p.parseMorePlusIdents(protocols)
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -596,10 +628,7 @@ func (p *Parser) parseClassDecl() (*ClassDecl, error) {
 			bodyErr = p.errorf("unexpected %s in class body (expected 'let', 'var', 'func', or 'class func')", p.current().Type)
 		}
 		if bodyErr != nil {
-			if bodyErr == errTooManyErrors {
-				return nil, bodyErr
-			}
-			if cap := p.addError(bodyErr); cap != nil {
+			if p.addError(bodyErr) != nil {
 				return nil, errTooManyErrors
 			}
 			p.syncToStmt()
@@ -696,10 +725,7 @@ func (p *Parser) parseTraitDecl() (*TraitDecl, error) {
 			bodyErr = p.errorf("unexpected %s in trait body (expected 'require func' or 'func')", p.current().Type)
 		}
 		if bodyErr != nil {
-			if bodyErr == errTooManyErrors {
-				return nil, bodyErr
-			}
-			if cap := p.addError(bodyErr); cap != nil {
+			if p.addError(bodyErr) != nil {
 				return nil, errTooManyErrors
 			}
 			p.syncToStmt()
@@ -733,12 +759,9 @@ func (p *Parser) parseProtocolDecl() (*ProtocolDecl, error) {
 			return nil, err
 		}
 		protocols = append(protocols, protoName.Literal)
-		for p.match(lexer.TokenPlus) {
-			protoName, err := p.expect(lexer.TokenIdent)
-			if err != nil {
-				return nil, err
-			}
-			protocols = append(protocols, protoName.Literal)
+		protocols, err = p.parseMorePlusIdents(protocols)
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -762,10 +785,7 @@ func (p *Parser) parseProtocolDecl() (*ProtocolDecl, error) {
 			}
 		}
 		if bodyErr != nil {
-			if bodyErr == errTooManyErrors {
-				return nil, bodyErr
-			}
-			if cap := p.addError(bodyErr); cap != nil {
+			if p.addError(bodyErr) != nil {
 				return nil, errTooManyErrors
 			}
 			p.syncToStmt()
@@ -800,10 +820,7 @@ func (p *Parser) parseModuleDecl() (*ModuleDecl, error) {
 	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
 		d, err := p.parseTopLevel()
 		if err != nil {
-			if err == errTooManyErrors {
-				return nil, err
-			}
-			if cap := p.addError(err); cap != nil {
+			if p.addError(err) != nil {
 				return nil, errTooManyErrors
 			}
 			p.syncToStmt()
@@ -837,13 +854,9 @@ func (p *Parser) parseImportDecl() (Decl, error) {
 		return nil, err
 	}
 
-	path := first.Literal
-	for p.match(lexer.TokenDot) {
-		next, err := p.expect(lexer.TokenIdent)
-		if err != nil {
-			return nil, err
-		}
-		path += "." + next.Literal
+	path, err := p.parseDottedPath(first)
+	if err != nil {
+		return nil, err
 	}
 
 	// Check for "from" keyword — composite import
@@ -875,13 +888,9 @@ func (p *Parser) parseImportFromGroup(tok lexer.Token) (*ImportFromDecl, error) 
 		if err != nil {
 			return nil, err
 		}
-		path := first.Literal
-		for p.match(lexer.TokenDot) {
-			next, err := p.expect(lexer.TokenIdent)
-			if err != nil {
-				return nil, err
-			}
-			path += "." + next.Literal
+		path, err := p.parseDottedPath(first)
+		if err != nil {
+			return nil, err
 		}
 		names = append(names, path)
 		if !p.match(lexer.TokenComma) {
@@ -944,10 +953,7 @@ func (p *Parser) parseBlock() ([]Stmt, error) {
 	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
 		s, err := p.parseStmt()
 		if err != nil {
-			if err == errTooManyErrors {
-				return stmts, err
-			}
-			if cap := p.addError(err); cap != nil {
+			if p.addError(err) != nil {
 				return stmts, errTooManyErrors
 			}
 			p.syncToStmt()
