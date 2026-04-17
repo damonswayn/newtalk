@@ -257,16 +257,16 @@ func (s *Server) Handle(req *Request) *Response {
 
 	case "textDocument/didOpen":
 		var params DidOpenParams
-		if err := json.Unmarshal(req.Params, &params); err != nil {
-			return nil
+		if resp, bail := s.unmarshalParams(req, &params); bail {
+			return resp
 		}
 		s.updateDocument(params.TextDocument.URI, params.TextDocument.Text)
 		return nil
 
 	case "textDocument/didChange":
 		var params DidChangeParams
-		if err := json.Unmarshal(req.Params, &params); err != nil {
-			return nil
+		if resp, bail := s.unmarshalParams(req, &params); bail {
+			return resp
 		}
 		if len(params.ContentChanges) > 0 {
 			s.updateDocument(params.TextDocument.URI, params.ContentChanges[len(params.ContentChanges)-1].Text)
@@ -275,8 +275,8 @@ func (s *Server) Handle(req *Request) *Response {
 
 	case "textDocument/didClose":
 		var params DidCloseParams
-		if err := json.Unmarshal(req.Params, &params); err != nil {
-			return nil
+		if resp, bail := s.unmarshalParams(req, &params); bail {
+			return resp
 		}
 		s.mu.Lock()
 		delete(s.documents, params.TextDocument.URI)
@@ -287,61 +287,43 @@ func (s *Server) Handle(req *Request) *Response {
 
 	case "textDocument/hover":
 		var params TextDocumentPositionParams
-		if err := json.Unmarshal(req.Params, &params); err != nil {
-			if req.ID != nil {
-				return &Response{JSONRPC: "2.0", ID: req.ID, Error: &RPCError{Code: -32602, Message: "invalid params"}}
-			}
-			return nil
+		if resp, bail := s.unmarshalParams(req, &params); bail {
+			return resp
 		}
 		return s.handleHover(req.ID, &params)
 
 	case "textDocument/definition":
 		var params TextDocumentPositionParams
-		if err := json.Unmarshal(req.Params, &params); err != nil {
-			if req.ID != nil {
-				return &Response{JSONRPC: "2.0", ID: req.ID, Error: &RPCError{Code: -32602, Message: "invalid params"}}
-			}
-			return nil
+		if resp, bail := s.unmarshalParams(req, &params); bail {
+			return resp
 		}
 		return s.handleDefinition(req.ID, &params)
 
 	case "textDocument/documentSymbol":
 		var params DocumentSymbolParams
-		if err := json.Unmarshal(req.Params, &params); err != nil {
-			if req.ID != nil {
-				return &Response{JSONRPC: "2.0", ID: req.ID, Error: &RPCError{Code: -32602, Message: "invalid params"}}
-			}
-			return nil
+		if resp, bail := s.unmarshalParams(req, &params); bail {
+			return resp
 		}
 		return s.handleDocumentSymbol(req.ID, &params)
 
 	case "textDocument/completion":
 		var params CompletionParams
-		if err := json.Unmarshal(req.Params, &params); err != nil {
-			if req.ID != nil {
-				return &Response{JSONRPC: "2.0", ID: req.ID, Error: &RPCError{Code: -32602, Message: "invalid params"}}
-			}
-			return nil
+		if resp, bail := s.unmarshalParams(req, &params); bail {
+			return resp
 		}
 		return s.handleCompletion(req.ID, &params)
 
 	case "textDocument/references":
 		var params ReferenceParams
-		if err := json.Unmarshal(req.Params, &params); err != nil {
-			if req.ID != nil {
-				return &Response{JSONRPC: "2.0", ID: req.ID, Error: &RPCError{Code: -32602, Message: "invalid params"}}
-			}
-			return nil
+		if resp, bail := s.unmarshalParams(req, &params); bail {
+			return resp
 		}
 		return s.handleReferences(req.ID, &params)
 
 	case "textDocument/rename":
 		var params RenameParams
-		if err := json.Unmarshal(req.Params, &params); err != nil {
-			if req.ID != nil {
-				return &Response{JSONRPC: "2.0", ID: req.ID, Error: &RPCError{Code: -32602, Message: "invalid params"}}
-			}
-			return nil
+		if resp, bail := s.unmarshalParams(req, &params); bail {
+			return resp
 		}
 		return s.handleRename(req.ID, &params)
 
@@ -355,6 +337,29 @@ func (s *Server) Handle(req *Request) *Response {
 
 func (s *Server) respond(id interface{}, result interface{}) *Response {
 	return &Response{JSONRPC: "2.0", ID: id, Result: result}
+}
+
+// unmarshalParams decodes req.Params into dst. When decoding fails it
+// returns (resp, true) — resp is an invalid-params error Response for
+// requests, or nil for notifications. Callers must return resp immediately
+// when the boolean is true. On success it returns (nil, false).
+func (s *Server) unmarshalParams(req *Request, dst any) (*Response, bool) {
+	if err := json.Unmarshal(req.Params, dst); err != nil {
+		if req.ID != nil {
+			return &Response{JSONRPC: "2.0", ID: req.ID, Error: &RPCError{Code: -32602, Message: "invalid params"}}, true
+		}
+		return nil, true
+	}
+	return nil, false
+}
+
+// documentSnapshot returns the lexed tokens and symbol table cached for
+// the given document URI. Holds s.mu for the minimum time needed to read
+// both maps so handler methods do not have to open-code the locking.
+func (s *Server) documentSnapshot(uri string) ([]lexer.Token, *FileSymbols) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.allTokens[uri], s.symbols[uri]
 }
 
 func (s *Server) updateDocument(uri, content string) {
@@ -401,10 +406,7 @@ func (s *Server) updateDocument(uri, content string) {
 }
 
 func (s *Server) handleHover(id interface{}, params *TextDocumentPositionParams) *Response {
-	s.mu.Lock()
-	tokens := s.allTokens[params.TextDocument.URI]
-	syms := s.symbols[params.TextDocument.URI]
-	s.mu.Unlock()
+	tokens, syms := s.documentSnapshot(params.TextDocument.URI)
 
 	if syms == nil {
 		return s.respond(id, nil)
@@ -441,10 +443,7 @@ func (s *Server) handleHover(id interface{}, params *TextDocumentPositionParams)
 }
 
 func (s *Server) handleDefinition(id interface{}, params *TextDocumentPositionParams) *Response {
-	s.mu.Lock()
-	tokens := s.allTokens[params.TextDocument.URI]
-	syms := s.symbols[params.TextDocument.URI]
-	s.mu.Unlock()
+	tokens, syms := s.documentSnapshot(params.TextDocument.URI)
 
 	if syms == nil {
 		return s.respond(id, nil)
@@ -482,9 +481,7 @@ func (s *Server) handleDefinition(id interface{}, params *TextDocumentPositionPa
 }
 
 func (s *Server) handleDocumentSymbol(id interface{}, params *DocumentSymbolParams) *Response {
-	s.mu.Lock()
-	syms := s.symbols[params.TextDocument.URI]
-	s.mu.Unlock()
+	_, syms := s.documentSnapshot(params.TextDocument.URI)
 
 	if syms == nil {
 		return s.respond(id, []SymbolInformation{})
@@ -503,10 +500,7 @@ func (s *Server) handleDocumentSymbol(id interface{}, params *DocumentSymbolPara
 }
 
 func (s *Server) handleCompletion(id interface{}, params *CompletionParams) *Response {
-	s.mu.Lock()
-	tokens := s.allTokens[params.TextDocument.URI]
-	syms := s.symbols[params.TextDocument.URI]
-	s.mu.Unlock()
+	tokens, syms := s.documentSnapshot(params.TextDocument.URI)
 
 	line := params.Position.Line + 1
 	col := params.Position.Character + 1
@@ -519,9 +513,7 @@ func (s *Server) handleCompletion(id interface{}, params *CompletionParams) *Res
 }
 
 func (s *Server) handleReferences(id interface{}, params *ReferenceParams) *Response {
-	s.mu.Lock()
-	tokens := s.allTokens[params.TextDocument.URI]
-	s.mu.Unlock()
+	tokens, _ := s.documentSnapshot(params.TextDocument.URI)
 
 	line := params.Position.Line + 1
 	col := params.Position.Character + 1
@@ -546,9 +538,7 @@ func (s *Server) handleReferences(id interface{}, params *ReferenceParams) *Resp
 }
 
 func (s *Server) handleRename(id interface{}, params *RenameParams) *Response {
-	s.mu.Lock()
-	tokens := s.allTokens[params.TextDocument.URI]
-	s.mu.Unlock()
+	tokens, _ := s.documentSnapshot(params.TextDocument.URI)
 
 	line := params.Position.Line + 1
 	col := params.Position.Character + 1
