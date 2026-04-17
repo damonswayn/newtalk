@@ -2,6 +2,8 @@ package sema
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/damonswayn/newtalk/internal/lexer"
@@ -352,9 +354,9 @@ func (c *checker) collectModuleMembers(moduleType TypeName, decls []parser.Decl,
 		case *parser.MethodDecl:
 			c.registerModuleCallable(moduleType, displayTypeName(moduleType)+"."+node.Selector, node.Selector, c.signatureFromMethodDecl(node, types, ""))
 		case *parser.LetDecl:
-			c.registerModuleValue(moduleType, node.Name, c.bindingTypeForDecl(node.TypeAnno, node.Value, node.Pos(), moduleScope, types))
+			c.registerModuleValue(moduleType, node.Name, c.bindingTypeForDecl(node.TypeAnno, node.Value, moduleScope, types))
 		case *parser.VarDecl:
-			c.registerModuleValue(moduleType, node.Name, c.bindingTypeForDecl(node.TypeAnno, node.Value, node.Pos(), moduleScope, types))
+			c.registerModuleValue(moduleType, node.Name, c.bindingTypeForDecl(node.TypeAnno, node.Value, moduleScope, types))
 		case *parser.ModuleDecl:
 			c.registerModuleMethods(moduleTypeName(node.Name))
 			c.registerModuleValue(moduleType, node.Name, moduleTypeName(node.Name))
@@ -545,7 +547,7 @@ func (c *checker) signatureFromMethodDecl(node *parser.MethodDecl, types *typeSc
 	return exactMethod(result, params...)
 }
 
-func (c *checker) bindingTypeForDecl(typeAnno string, value parser.Expr, pos lexer.Position, valueScope *scope, types *typeScope) TypeName {
+func (c *checker) bindingTypeForDecl(typeAnno string, value parser.Expr, valueScope *scope, types *typeScope) TypeName {
 	if typeAnno != "" {
 		resolved := c.resolveTypeQuiet(typeAnno, types)
 		if resolved != typeInvalid {
@@ -1324,15 +1326,6 @@ func numericResultType(left TypeName, right TypeName) TypeName {
 	}
 }
 
-func (c *checker) canMergeBuiltinMethods(typ TypeName) bool {
-	switch typ {
-	case TypeInteger, TypeFloat, TypeArray, TypeRange:
-		return true
-	default:
-		return false
-	}
-}
-
 func (c *checker) registerMethod(receiverType TypeName, selector string, sig methodSignature) {
 	if c.methods[receiverType] == nil {
 		c.methods[receiverType] = make(map[string]methodSignature)
@@ -1508,13 +1501,9 @@ func (c *checker) protocolMethodSetWithVisited(protocolType TypeName, visited ma
 
 	methods := make(map[string]methodSignature)
 	for _, parent := range info.protocols {
-		for selector, sig := range c.protocolMethodSetWithVisited(parent, visited) {
-			methods[selector] = sig
-		}
+		maps.Copy(methods, c.protocolMethodSetWithVisited(parent, visited))
 	}
-	for selector, sig := range info.methods {
-		methods[selector] = sig
-	}
+	maps.Copy(methods, info.methods)
 	return methods
 }
 
@@ -1600,19 +1589,15 @@ func (c *checker) instanceTypeForClassObject(receiverType TypeName) (TypeName, b
 }
 
 func appendUniqueType(types []TypeName, name TypeName) []TypeName {
-	for _, existing := range types {
-		if existing == name {
-			return types
-		}
+	if slices.Contains(types, name) {
+		return types
 	}
 	return append(types, name)
 }
 
 func appendUniqueString(values []string, value string) []string {
-	for _, existing := range values {
-		if existing == value {
-			return values
-		}
+	if slices.Contains(values, value) {
+		return values
 	}
 	return append(values, value)
 }

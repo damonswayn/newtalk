@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/damonswayn/newtalk/internal/lexer"
@@ -270,10 +271,8 @@ func (interp *Interpreter) defineClassMethods(
 }
 
 func appendUniqueRuntimeString(values []string, value string) []string {
-	for _, existing := range values {
-		if existing == value {
-			return values
-		}
+	if slices.Contains(values, value) {
+		return values
 	}
 	return append(values, value)
 }
