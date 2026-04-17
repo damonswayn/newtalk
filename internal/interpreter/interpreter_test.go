@@ -4719,6 +4719,79 @@ wrapper()
 	}
 }
 
+// A throw raised inside a user-defined operator overload, match comparator,
+// for-in iterator, or subscript assignment must propagate as a ThrowSignal
+// so try/catch can handle it. A Send call site that wraps such signals into
+// RuntimeError would make catches silently miss.
+func TestThrowFromOverloadedOperatorIsCatchable(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+	}{
+		{
+			"binary operator",
+			`
+class Box { func +(other) { throw "binop-boom" } }
+let b = Box.alloc()
+var _r = "missed"
+try { let _ = b + 1 } catch (e) { _r = e }
+`,
+		},
+		{
+			"match equality",
+			`
+class Box { func ==(other) { throw "match-boom" } }
+let b = Box.alloc()
+var _r = "missed"
+try {
+  let _ = match (b) {
+    case 1 => "one"
+    case let x => "other"
+  }
+} catch (e) { _r = e }
+`,
+		},
+		{
+			"for-in iterator",
+			`
+class BadIter { func next { throw "iter-boom" } }
+class BadIterable { func iterator { return BadIter.alloc() } }
+var _r = "missed"
+try {
+  for (x in BadIterable.alloc()) {
+    println(x)
+  }
+} catch (e) { _r = e }
+`,
+		},
+		{
+			"subscript assignment",
+			`
+class Box { func atPut(i, v) { throw "atPut-boom" } }
+let b = Box.alloc()
+var _r = "missed"
+try { b[0] = 1 } catch (e) { _r = e }
+`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			obj, err := tryEvalProgram(tc.source)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			s, ok := obj.(*runtime.NtString)
+			if !ok {
+				t.Fatalf("expected *NtString, got %T", obj)
+			}
+			if s.Value == "missed" {
+				t.Errorf("catch did not run — ThrowSignal was swallowed")
+			}
+		})
+	}
+}
+
 // After a TCO call returns via the trampoline, the interpreter's callStack
 // must return to its prior depth. A premature manual pop inside the
 // trampoline double-pops once the deferred popFrame also fires on return.

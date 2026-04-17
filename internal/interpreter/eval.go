@@ -36,14 +36,14 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 	case *parser.Ident:
 		val, err := env.Get(node.Name)
 		if err != nil {
-			return nil, &RuntimeError{Pos: node.Pos(), Message: err.Error()}
+			return nil, interp.runtimeError(node.Pos(), err.Error())
 		}
 		return val, nil
 
 	case *parser.SelfExpr:
 		val, err := env.Get("self")
 		if err != nil {
-			return nil, &RuntimeError{Pos: node.Pos(), Message: err.Error()}
+			return nil, interp.runtimeError(node.Pos(), err.Error())
 		}
 		return val, nil
 
@@ -87,10 +87,7 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 		return interp.evalAwaitExpr(node, env)
 
 	default:
-		return nil, &RuntimeError{
-			Pos:     expr.Pos(),
-			Message: fmt.Sprintf("not yet implemented: %T", expr),
-		}
+		return nil, interp.runtimeError(expr.Pos(), fmt.Sprintf("not yet implemented: %T", expr))
 	}
 }
 
@@ -180,7 +177,7 @@ func (interp *Interpreter) evalBinaryExpr(node *parser.BinaryExpr, env *runtime.
 	interp.tracef("send", "send %q to %s with %d arg(s) at %s", node.Op, debugNodeName(left), 1, node.Pos())
 	result, sendErr := left.Send(node.Op, []runtime.Object{right})
 	if sendErr != nil {
-		return nil, interp.runtimeError(node.Pos(), sendErr.Error())
+		return nil, interp.wrapSendError(node.Pos(), sendErr)
 	}
 
 	return result, nil
@@ -197,7 +194,7 @@ func (interp *Interpreter) evalUnaryExpr(node *parser.UnaryExpr, env *runtime.En
 		interp.tracef("send", "send %q to %s with %d arg(s) at %s", node.Op, debugNodeName(operand), 0, node.Pos())
 		result, sendErr := operand.Send("!", nil)
 		if sendErr != nil {
-			return nil, interp.runtimeError(node.Pos(), sendErr.Error())
+			return nil, interp.wrapSendError(node.Pos(), sendErr)
 		}
 		return result, nil
 	case "-":
@@ -496,7 +493,7 @@ func (interp *Interpreter) evalMatch(node *parser.MatchExpr, env *runtime.Env) (
 			}
 			result, sendErr := subject.Send("==", []runtime.Object{pattern})
 			if sendErr != nil {
-				return nil, &RuntimeError{Pos: node.Pos(), Message: sendErr.Error()}
+				return nil, interp.wrapSendError(node.Pos(), sendErr)
 			}
 			boolResult, ok := result.(*runtime.NtBool)
 			if !ok || !boolResult.Value {
