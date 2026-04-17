@@ -245,7 +245,7 @@ func registerJSONBuiltins(env *Env, builtins *Builtins) {
 		if !ok {
 			return nil, expectTypeAt("JSON.parse", args[0], "string")
 		}
-		var raw interface{}
+		var raw any
 		if err := json.Unmarshal([]byte(s.Value), &raw); err != nil {
 			return nil, fmt.Errorf("JSON.parse: %v", err)
 		}
@@ -426,11 +426,11 @@ func registerProcessBuiltins(env *Env, builtins *Builtins, services RuntimeServi
 // JSON conversion helpers
 // ---------------------------------------------------------------------------
 
-func jsonToNewtalk(val interface{}) (Object, error) {
+func jsonToNewtalk(val any) (Object, error) {
 	return jsonToNewtalkWithBuiltins(val, DefaultBuiltins())
 }
 
-func jsonToNewtalkWithBuiltins(val interface{}, builtins *Builtins) (Object, error) {
+func jsonToNewtalkWithBuiltins(val any, builtins *Builtins) (Object, error) {
 	builtins = normalizeBuiltins(builtins)
 	switch v := val.(type) {
 	case nil:
@@ -444,7 +444,7 @@ func jsonToNewtalkWithBuiltins(val interface{}, builtins *Builtins) (Object, err
 		return builtins.NewFloat(v), nil
 	case string:
 		return builtins.NewString(v), nil
-	case []interface{}:
+	case []any:
 		elems := make([]Object, len(v))
 		for i, item := range v {
 			obj, err := jsonToNewtalkWithBuiltins(item, builtins)
@@ -454,7 +454,7 @@ func jsonToNewtalkWithBuiltins(val interface{}, builtins *Builtins) (Object, err
 			elems[i] = obj
 		}
 		return builtins.NewArray(elems), nil
-	case map[string]interface{}:
+	case map[string]any:
 		entries := make([]NtDictEntry, 0, len(v))
 		for key, item := range v {
 			obj, err := jsonToNewtalkWithBuiltins(item, builtins)
@@ -469,7 +469,7 @@ func jsonToNewtalkWithBuiltins(val interface{}, builtins *Builtins) (Object, err
 	}
 }
 
-func newtalkToGo(obj Object) interface{} {
+func newtalkToGo(obj Object) any {
 	switch v := obj.(type) {
 	case *NtNil:
 		return nil
@@ -482,13 +482,13 @@ func newtalkToGo(obj Object) interface{} {
 	case *NtString:
 		return v.Value
 	case *NtArray:
-		arr := make([]interface{}, len(v.Elements))
+		arr := make([]any, len(v.Elements))
 		for i, el := range v.Elements {
 			arr[i] = newtalkToGo(el)
 		}
 		return arr
 	case *NtDict:
-		m := make(map[string]interface{})
+		m := make(map[string]any)
 		for _, e := range v.Entries {
 			key := e.Key.String()
 			m[key] = newtalkToGo(e.Value)

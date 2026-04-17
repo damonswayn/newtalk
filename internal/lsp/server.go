@@ -17,7 +17,7 @@ import (
 // Request represents an incoming JSON-RPC 2.0 request or notification.
 type Request struct {
 	JSONRPC string          `json:"jsonrpc"`
-	ID      interface{}     `json:"id,omitempty"`
+	ID      any     `json:"id,omitempty"`
 	Method  string          `json:"method"`
 	Params  json.RawMessage `json:"params,omitempty"`
 }
@@ -25,8 +25,8 @@ type Request struct {
 // Response represents an outgoing JSON-RPC 2.0 response.
 type Response struct {
 	JSONRPC string      `json:"jsonrpc"`
-	ID      interface{} `json:"id"`
-	Result  interface{} `json:"result,omitempty"`
+	ID      any `json:"id"`
+	Result  any `json:"result,omitempty"`
 	Error   *RPCError   `json:"error,omitempty"`
 }
 
@@ -40,7 +40,7 @@ type RPCError struct {
 type Notification struct {
 	JSONRPC string      `json:"jsonrpc"`
 	Method  string      `json:"method"`
-	Params  interface{} `json:"params,omitempty"`
+	Params  any `json:"params,omitempty"`
 }
 
 // --- LSP parameter types (minimal subset) ---
@@ -339,7 +339,7 @@ func (s *Server) Handle(req *Request) *Response {
 	return nil
 }
 
-func (s *Server) respond(id interface{}, result interface{}) *Response {
+func (s *Server) respond(id any, result any) *Response {
 	return &Response{JSONRPC: "2.0", ID: id, Result: result}
 }
 
@@ -409,7 +409,7 @@ func (s *Server) updateDocument(uri, content string) {
 	})
 }
 
-func (s *Server) handleHover(id interface{}, params *TextDocumentPositionParams) *Response {
+func (s *Server) handleHover(id any, params *TextDocumentPositionParams) *Response {
 	tokens, syms := s.documentSnapshot(params.TextDocument.URI)
 
 	if syms == nil {
@@ -446,7 +446,7 @@ func (s *Server) handleHover(id interface{}, params *TextDocumentPositionParams)
 	})
 }
 
-func (s *Server) handleDefinition(id interface{}, params *TextDocumentPositionParams) *Response {
+func (s *Server) handleDefinition(id any, params *TextDocumentPositionParams) *Response {
 	tokens, syms := s.documentSnapshot(params.TextDocument.URI)
 
 	if syms == nil {
@@ -484,7 +484,7 @@ func (s *Server) handleDefinition(id interface{}, params *TextDocumentPositionPa
 	})
 }
 
-func (s *Server) handleDocumentSymbol(id interface{}, params *DocumentSymbolParams) *Response {
+func (s *Server) handleDocumentSymbol(id any, params *DocumentSymbolParams) *Response {
 	_, syms := s.documentSnapshot(params.TextDocument.URI)
 
 	if syms == nil {
@@ -503,7 +503,7 @@ func (s *Server) handleDocumentSymbol(id interface{}, params *DocumentSymbolPara
 	return s.respond(id, result)
 }
 
-func (s *Server) handleCompletion(id interface{}, params *CompletionParams) *Response {
+func (s *Server) handleCompletion(id any, params *CompletionParams) *Response {
 	tokens, syms := s.documentSnapshot(params.TextDocument.URI)
 
 	line := params.Position.Line + 1
@@ -516,7 +516,7 @@ func (s *Server) handleCompletion(id interface{}, params *CompletionParams) *Res
 	return s.respond(id, collectCompletionItems(syms, prefix))
 }
 
-func (s *Server) handleReferences(id interface{}, params *ReferenceParams) *Response {
+func (s *Server) handleReferences(id any, params *ReferenceParams) *Response {
 	tokens, _ := s.documentSnapshot(params.TextDocument.URI)
 
 	line := params.Position.Line + 1
@@ -541,7 +541,7 @@ func (s *Server) handleReferences(id interface{}, params *ReferenceParams) *Resp
 	return s.respond(id, locs)
 }
 
-func (s *Server) handleRename(id interface{}, params *RenameParams) *Response {
+func (s *Server) handleRename(id any, params *RenameParams) *Response {
 	tokens, _ := s.documentSnapshot(params.TextDocument.URI)
 
 	line := params.Position.Line + 1
@@ -626,13 +626,8 @@ func completionPrefix(tokens []lexer.Token, line, col int) string {
 		return ""
 	}
 
-	offset := col - tok.Pos.Column
-	if offset < 0 {
-		offset = 0
-	}
-	if offset > len(tok.Literal) {
-		offset = len(tok.Literal)
-	}
+	offset := max(col-tok.Pos.Column, 0)
+	offset = min(offset, len(tok.Literal))
 	return tok.Literal[:offset]
 }
 
@@ -752,7 +747,7 @@ func completionItemKind(kind string) int {
 	}
 }
 
-func (s *Server) notify(method string, params interface{}) {
+func (s *Server) notify(method string, params any) {
 	msg := Notification{JSONRPC: "2.0", Method: method, Params: params}
 	data, err := json.Marshal(msg)
 	if err != nil {
@@ -818,8 +813,8 @@ func readHeader(reader *bufio.Reader) (int, error) {
 		if line == "" {
 			break
 		}
-		if strings.HasPrefix(line, "Content-Length: ") {
-			val, err := strconv.Atoi(strings.TrimPrefix(line, "Content-Length: "))
+		if rest, ok := strings.CutPrefix(line, "Content-Length: "); ok {
+			val, err := strconv.Atoi(rest)
 			if err != nil {
 				return 0, fmt.Errorf("bad Content-Length value: %w", err)
 			}

@@ -1353,7 +1353,7 @@ func TestJsonToNewtalkString(t *testing.T) {
 }
 
 func TestJsonToNewtalkArray(t *testing.T) {
-	input := []interface{}{float64(1), "two", true}
+	input := []any{float64(1), "two", true}
 	obj, err := jsonToNewtalk(input)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -1377,7 +1377,7 @@ func TestJsonToNewtalkArray(t *testing.T) {
 }
 
 func TestJsonToNewtalkDict(t *testing.T) {
-	input := map[string]interface{}{
+	input := map[string]any{
 		"name": "Alice",
 		"age":  float64(30),
 	}
@@ -1407,10 +1407,10 @@ func TestJsonToNewtalkDict(t *testing.T) {
 }
 
 func TestJsonToNewtalkNestedStructure(t *testing.T) {
-	input := map[string]interface{}{
-		"items": []interface{}{
-			map[string]interface{}{"id": float64(1), "name": "first"},
-			map[string]interface{}{"id": float64(2), "name": "second"},
+	input := map[string]any{
+		"items": []any{
+			map[string]any{"id": float64(1), "name": "first"},
+			map[string]any{"id": float64(2), "name": "second"},
 		},
 		"total": float64(2),
 	}
@@ -1535,9 +1535,9 @@ func TestNewtalkToGoString(t *testing.T) {
 func TestNewtalkToGoArray(t *testing.T) {
 	arr := NewArray([]Object{NewInteger(1), NewString("two"), NewBool(true)})
 	result := newtalkToGo(arr)
-	goArr, ok := result.([]interface{})
+	goArr, ok := result.([]any)
 	if !ok {
-		t.Fatalf("expected []interface{}, got %T", result)
+		t.Fatalf("expected []any, got %T", result)
 	}
 	if len(goArr) != 3 {
 		t.Fatalf("expected 3 elements, got %d", len(goArr))
@@ -1559,9 +1559,9 @@ func TestNewtalkToGoDict(t *testing.T) {
 		{Key: NewString("age"), Value: NewInteger(30)},
 	})
 	result := newtalkToGo(d)
-	goMap, ok := result.(map[string]interface{})
+	goMap, ok := result.(map[string]any)
 	if !ok {
-		t.Fatalf("expected map[string]interface{}, got %T", result)
+		t.Fatalf("expected map[string]any, got %T", result)
 	}
 	if goMap["name"].(string) != "Alice" {
 		t.Errorf("name: got %v, want Alice", goMap["name"])

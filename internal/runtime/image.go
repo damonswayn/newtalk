@@ -10,21 +10,21 @@ import (
 // back-references for circular structures.
 type Serializer struct {
 	nextID int
-	seen   map[interface{}]int
+	seen   map[any]int
 }
 
 // NewSerializer creates a Serializer ready to use.
 func NewSerializer() *Serializer {
 	return &Serializer{
 		nextID: 1,
-		seen:   make(map[interface{}]int),
+		seen:   make(map[any]int),
 	}
 }
 
 // assignID checks whether a reference-type object has already been serialized.
 // If so, it returns the existing ID and true (meaning "emit a back-ref").
 // Otherwise it assigns a new ID, records it, and returns (id, false).
-func (s *Serializer) assignID(ptr interface{}) (int, bool) {
+func (s *Serializer) assignID(ptr any) (int, bool) {
 	if id, ok := s.seen[ptr]; ok {
 		return id, true
 	}
