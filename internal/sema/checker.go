@@ -640,7 +640,7 @@ func (c *checker) analyzeActorDecl(node *parser.ActorDecl, valueScope *scope, ty
 		actual := typeUnknown
 		if iv.Value != nil {
 			actual = c.inferExprType(iv.Value, actorScope, types, context{selfType: TypeName(node.Name)})
-			if !c.isAssignable(resolved, actual) {
+			if !c.isAssignable(resolved, actual, nil) {
 				c.addDiagnostic(iv.Value.Pos(), fmt.Sprintf("cannot assign %s to %s", displayTypeName(actual), displayTypeName(resolved)))
 			}
 		}
@@ -680,7 +680,7 @@ func (c *checker) analyzeMethod(node *parser.MethodDecl, valueScope *scope, type
 			}
 			if param.Default != nil {
 				defaultType := c.inferExprType(param.Default, methodScope, types, methodCtx)
-				if !c.isAssignable(paramType, defaultType) {
+				if !c.isAssignable(paramType, defaultType, nil) {
 					c.addDiagnostic(
 						param.Default.Pos(),
 						fmt.Sprintf("default value for parameter %q cannot assign %s to %s", param.Name, displayTypeName(defaultType), param.TypeAnno),
@@ -786,7 +786,7 @@ func (c *checker) analyzeBinding(
 		actual = c.inferExprType(value, valueScope, types, ctx)
 	}
 
-	if typeAnno != "" && !c.isAssignable(resolved, actual) {
+	if typeAnno != "" && !c.isAssignable(resolved, actual, nil) {
 		c.addDiagnostic(pos, fmt.Sprintf("cannot assign %s to %s", displayTypeName(actual), typeAnno))
 	}
 
@@ -806,7 +806,7 @@ func (c *checker) analyzeAssignment(node *parser.AssignStmt, valueScope *scope, 
 	switch target := node.Target.(type) {
 	case *parser.Ident:
 		expected, ok := valueScope.lookup(target.Name)
-		if ok && !c.isAssignable(expected, actual) {
+		if ok && !c.isAssignable(expected, actual, nil) {
 			c.addDiagnostic(node.Pos(), fmt.Sprintf("cannot assign %s to %s", displayTypeName(actual), displayTypeName(expected)))
 		}
 	case *parser.MessageSend:
@@ -819,13 +819,13 @@ func (c *checker) analyzeAssignment(node *parser.AssignStmt, valueScope *scope, 
 func (c *checker) analyzeReturn(node *parser.ReturnStmt, valueScope *scope, types *typeScope, ctx context) {
 	if node.Value != nil {
 		actual := c.inferExprType(node.Value, valueScope, types, ctx)
-		if ctx.returnType != "" && !c.isAssignable(ctx.returnType, actual) {
+		if ctx.returnType != "" && !c.isAssignable(ctx.returnType, actual, nil) {
 			c.addDiagnostic(node.Pos(), fmt.Sprintf("cannot return %s from %s function", displayTypeName(actual), displayTypeName(ctx.returnType)))
 		}
 		return
 	}
 
-	if ctx.returnType != "" && !c.isAssignable(ctx.returnType, TypeNil) {
+	if ctx.returnType != "" && !c.isAssignable(ctx.returnType, TypeNil, nil) {
 		c.addDiagnostic(node.Pos(), fmt.Sprintf("cannot return %s from %s function", displayTypeName(TypeNil), displayTypeName(ctx.returnType)))
 	}
 }
@@ -966,7 +966,7 @@ func (c *checker) inferMessageSendType(node *parser.MessageSend, valueScope *sco
 		if !ok || callableType == TypeDynamic || callableType == typeUnknown {
 			return TypeDynamic
 		}
-		sig, ok := c.lookupMethod(callableType, "call")
+		sig, ok := c.lookupMethod(callableType, "call", nil)
 		if !ok {
 			c.addDiagnostic(node.Pos(), fmt.Sprintf("%s is not callable", displayTypeName(callableType)))
 			return TypeDynamic
@@ -1008,7 +1008,7 @@ func (c *checker) inferSendOnReceiverType(node *parser.MessageSend, receiverType
 		memberType, ok := c.lookupMember(receiverType, node.Selector)
 		if ok {
 			if node.HasParens || len(argTypes) > 0 {
-				sig, ok := c.lookupMethod(memberType, "call")
+				sig, ok := c.lookupMethod(memberType, "call", nil)
 				if !ok {
 					c.addDiagnostic(node.Pos(), fmt.Sprintf("%s member %q is not callable", displayTypeName(receiverType), node.Selector))
 					return TypeDynamic
@@ -1019,7 +1019,7 @@ func (c *checker) inferSendOnReceiverType(node *parser.MessageSend, receiverType
 		}
 	}
 
-	sig, ok := c.lookupMethod(receiverType, node.Selector)
+	sig, ok := c.lookupMethod(receiverType, node.Selector, nil)
 	if !ok {
 		c.addDiagnostic(node.Pos(), fmt.Sprintf("%s does not understand %q", displayTypeName(receiverType), node.Selector))
 		return TypeDynamic
@@ -1111,7 +1111,7 @@ func (c *checker) validateRequiredTraitMethods(node *parser.ClassDecl) {
 			continue
 		}
 		for _, selector := range trait.required {
-			if _, found := c.lookupMethod(TypeName(node.Name), selector); !found {
+			if _, found := c.lookupMethod(TypeName(node.Name), selector, nil); !found {
 				c.addDiagnostic(
 					node.Pos(),
 					fmt.Sprintf("class %q does not implement required method %q from trait %q", node.Name, selector, traitName),
@@ -1129,7 +1129,7 @@ func (c *checker) validateRequiredProtocolMethods(node *parser.ClassDecl) {
 
 	for _, protocolName := range info.protocols {
 		for selector, requiredSig := range c.protocolMethodSet(protocolName) {
-			actualSig, found := c.lookupMethod(TypeName(node.Name), selector)
+			actualSig, found := c.lookupMethod(TypeName(node.Name), selector, nil)
 			if !found {
 				c.addDiagnostic(
 					node.Pos(),
@@ -1137,7 +1137,7 @@ func (c *checker) validateRequiredProtocolMethods(node *parser.ClassDecl) {
 				)
 				continue
 			}
-			if !c.protocolMethodCompatible(actualSig, requiredSig) {
+			if !c.protocolMethodCompatible(actualSig, requiredSig, nil) {
 				c.addDiagnostic(
 					node.Pos(),
 					fmt.Sprintf("class %q method %q does not satisfy protocol %q", node.Name, selector, protocolName),
@@ -1159,11 +1159,14 @@ func (c *checker) addDiagnostic(pos lexer.Position, message string) {
 	c.addDiagnosticWithSeverity(pos, SeverityError, message)
 }
 
-func (c *checker) isAssignable(expected TypeName, actual TypeName) bool {
-	return c.isAssignableWithVisited(expected, actual, make(map[protocolConformanceKey]struct{}))
-}
-
-func (c *checker) isAssignableWithVisited(expected TypeName, actual TypeName, visited map[protocolConformanceKey]struct{}) bool {
+// isAssignable reports whether a value of type actual is assignable to a
+// slot expecting expected. visited tracks in-flight protocol-conformance
+// checks to break recursion through self-referencing protocols; pass nil
+// for a fresh call and the map is created on demand.
+func (c *checker) isAssignable(expected TypeName, actual TypeName, visited map[protocolConformanceKey]struct{}) bool {
+	if visited == nil {
+		visited = make(map[protocolConformanceKey]struct{})
+	}
 	switch {
 	case expected == typeInvalid || actual == typeInvalid:
 		return true
@@ -1171,7 +1174,7 @@ func (c *checker) isAssignableWithVisited(expected TypeName, actual TypeName, vi
 		return true
 	case expected == actual:
 		return true
-	case c.isProtocolName(expected) && c.conformsToProtocolWithVisited(actual, expected, visited):
+	case c.isProtocolName(expected) && c.conformsToProtocol(actual, expected, visited):
 		return true
 	case expected == TypeNumber && isNumericType(actual):
 		return true
@@ -1186,11 +1189,12 @@ func (c *checker) isAssignableWithVisited(expected TypeName, actual TypeName, vi
 	}
 }
 
-func (c *checker) conformsToProtocol(actual TypeName, protocol TypeName) bool {
-	return c.conformsToProtocolWithVisited(actual, protocol, make(map[protocolConformanceKey]struct{}))
-}
-
-func (c *checker) conformsToProtocolWithVisited(actual TypeName, protocol TypeName, visited map[protocolConformanceKey]struct{}) bool {
+// conformsToProtocol reports whether actual satisfies the given protocol.
+// visited breaks recursive self-referencing protocols; pass nil to start.
+func (c *checker) conformsToProtocol(actual TypeName, protocol TypeName, visited map[protocolConformanceKey]struct{}) bool {
+	if visited == nil {
+		visited = make(map[protocolConformanceKey]struct{})
+	}
 	if actual == protocol {
 		return true
 	}
@@ -1220,27 +1224,29 @@ func (c *checker) conformsToProtocolWithVisited(actual TypeName, protocol TypeNa
 
 	methods := c.protocolMethodSet(protocol)
 	for selector, requiredSig := range methods {
-		actualSig, found := c.lookupMethod(actual, selector)
+		actualSig, found := c.lookupMethod(actual, selector, nil)
 		if !found {
 			return false
 		}
-		if !c.protocolMethodCompatibleWithVisited(actualSig, requiredSig, visited) {
+		if !c.protocolMethodCompatible(actualSig, requiredSig, visited) {
 			return false
 		}
 	}
 	return true
 }
 
-func (c *checker) protocolMethodCompatible(actual methodSignature, required methodSignature) bool {
-	return c.protocolMethodCompatibleWithVisited(actual, required, make(map[protocolConformanceKey]struct{}))
-}
-
-func (c *checker) protocolMethodCompatibleWithVisited(actual methodSignature, required methodSignature, visited map[protocolConformanceKey]struct{}) bool {
+// protocolMethodCompatible reports whether actual's signature can stand in
+// for the protocol's required signature. visited breaks recursive protocol
+// return-type checks; pass nil to start.
+func (c *checker) protocolMethodCompatible(actual methodSignature, required methodSignature, visited map[protocolConformanceKey]struct{}) bool {
+	if visited == nil {
+		visited = make(map[protocolConformanceKey]struct{})
+	}
 	if actual.anyArity != required.anyArity {
 		return false
 	}
 	if required.anyArity {
-		return c.protocolReturnCompatibleWithVisited(actual.result, required.result, visited)
+		return c.protocolReturnCompatible(actual.result, required.result, visited)
 	}
 
 	for _, requiredCase := range required.cases {
@@ -1253,7 +1259,7 @@ func (c *checker) protocolMethodCompatibleWithVisited(actual methodSignature, re
 				return false
 			}
 		}
-		if !c.protocolReturnCompatibleWithVisited(actualCase.result, requiredCase.result, visited) {
+		if !c.protocolReturnCompatible(actualCase.result, requiredCase.result, visited) {
 			return false
 		}
 	}
@@ -1280,18 +1286,17 @@ func protocolParamCompatible(actual TypeName, required TypeName) bool {
 	}
 }
 
-func (c *checker) protocolReturnCompatible(actual TypeName, required TypeName) bool {
-	return c.protocolReturnCompatibleWithVisited(actual, required, make(map[protocolConformanceKey]struct{}))
-}
-
-func (c *checker) protocolReturnCompatibleWithVisited(actual TypeName, required TypeName, visited map[protocolConformanceKey]struct{}) bool {
+// protocolReturnCompatible reports whether a method's actual return type
+// satisfies a protocol's required return type. visited propagates the
+// outer conformance chain; pass nil to start.
+func (c *checker) protocolReturnCompatible(actual TypeName, required TypeName, visited map[protocolConformanceKey]struct{}) bool {
 	if required == TypeDynamic {
 		return true
 	}
 	if actual == TypeDynamic {
 		return false
 	}
-	return c.isAssignableWithVisited(required, actual, visited)
+	return c.isAssignable(required, actual, visited)
 }
 
 func isNumericType(typ TypeName) bool {
@@ -1331,11 +1336,13 @@ func (c *checker) registerMethod(receiverType TypeName, selector string, sig met
 	c.methods[receiverType][selector] = sig
 }
 
-func (c *checker) lookupMethod(receiverType TypeName, selector string) (methodSignature, bool) {
-	return c.lookupMethodWithVisited(receiverType, selector, make(map[TypeName]struct{}))
-}
-
-func (c *checker) lookupMethodWithVisited(receiverType TypeName, selector string, visited map[TypeName]struct{}) (methodSignature, bool) {
+// lookupMethod resolves a method selector against the receiver's own table,
+// its protocols, its trait mixins, and up through its superclass chain.
+// visited breaks cycles in the superclass/protocol graph; pass nil to start.
+func (c *checker) lookupMethod(receiverType TypeName, selector string, visited map[TypeName]struct{}) (methodSignature, bool) {
+	if visited == nil {
+		visited = make(map[TypeName]struct{})
+	}
 	if _, seen := visited[receiverType]; seen {
 		return methodSignature{}, false
 	}
@@ -1356,7 +1363,7 @@ func (c *checker) lookupMethodWithVisited(receiverType TypeName, selector string
 		if !ok || info.superclass == "" {
 			return methodSignature{}, false
 		}
-		return c.lookupMethodWithVisited(classObjectTypeName(string(info.superclass)), selector, visited)
+		return c.lookupMethod(classObjectTypeName(string(info.superclass)), selector, visited)
 	}
 
 	info, ok := c.classes[receiverType]
@@ -1375,7 +1382,7 @@ func (c *checker) lookupMethodWithVisited(receiverType TypeName, selector string
 	}
 
 	if info.superclass != "" {
-		return c.lookupMethodWithVisited(info.superclass, selector, visited)
+		return c.lookupMethod(info.superclass, selector, visited)
 	}
 
 	return methodSignature{}, false
@@ -1418,7 +1425,7 @@ func (c *checker) validateMethodCall(
 
 	for i, actual := range argTypes {
 		expected := candidate.params[i]
-		if !c.isAssignable(expected, actual) {
+		if !c.isAssignable(expected, actual, nil) {
 			c.addDiagnostic(
 				pos,
 				fmt.Sprintf("%s %q argument %d expects %s, got %s", receiver, selector, i+1, displayTypeName(expected), displayTypeName(actual)),
@@ -1472,7 +1479,7 @@ func (c *checker) lookupProtocolMethod(protocolType TypeName, selector string, v
 		return sig, true
 	}
 	for _, parent := range info.protocols {
-		sig, ok := c.lookupMethodWithVisited(parent, selector, visited)
+		sig, ok := c.lookupMethod(parent, selector, visited)
 		if ok {
 			return sig, true
 		}

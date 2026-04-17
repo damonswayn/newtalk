@@ -87,7 +87,7 @@ func TestCollectDeclBindingsRegistersTopLevelCallable(t *testing.T) {
 		t.Fatalf("unexpected callable type: %q", callableType)
 	}
 
-	sig, ok := c.lookupMethod(callableType, "call")
+	sig, ok := c.lookupMethod(callableType, "call", nil)
 	if !ok {
 		t.Fatal("expected greet.call signature")
 	}
@@ -160,7 +160,7 @@ class Point {
 		t.Fatalf("unexpected class object type: %q", classObjectType)
 	}
 
-	newSig, ok := c.lookupMethod(classObjectType, "new")
+	newSig, ok := c.lookupMethod(classObjectType, "new", nil)
 	if !ok {
 		t.Fatal("expected Point.new signature")
 	}
@@ -168,7 +168,7 @@ class Point {
 		t.Fatal("expected Point.new to accept 2 args")
 	}
 
-	allocSig, ok := c.lookupMethod(classObjectType, "alloc")
+	allocSig, ok := c.lookupMethod(classObjectType, "alloc", nil)
 	if !ok {
 		t.Fatal("expected Point.alloc signature")
 	}
@@ -176,7 +176,7 @@ class Point {
 		t.Fatal("expected Point.alloc to accept 0 args")
 	}
 
-	distanceSig, ok := c.lookupMethod(TypeName("Point"), "distanceTo:other:")
+	distanceSig, ok := c.lookupMethod(TypeName("Point"), "distanceTo:other:", nil)
 	if !ok {
 		t.Fatal("expected Point instance method signature")
 	}
