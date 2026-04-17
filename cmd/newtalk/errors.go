@@ -11,8 +11,35 @@ import (
 
 	"github.com/damonswayn/newtalk/internal/interpreter"
 	"github.com/damonswayn/newtalk/internal/lexer"
+	"github.com/damonswayn/newtalk/internal/parser"
 	"github.com/damonswayn/newtalk/internal/sema"
 )
+
+// parsedFile bundles the results of the read → tokenize → parse pipeline.
+// ParseErrors may be non-empty even when Program is not nil: the parser
+// recovers from many errors and returns partial ASTs.
+type parsedFile struct {
+	Program     *parser.Program
+	ParseErrors []error
+}
+
+// loadAndParseFile reads path, registers its source with the loader, runs
+// the lexer, and runs the parser. The outer error is non-nil only if the
+// read or lexer step failed. Parser errors (which can be multiple per file)
+// are returned inside parsedFile.ParseErrors.
+func loadAndParseFile(path string, sources *sourceLoader) (*parsedFile, error) {
+	source, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	sources.Add(path, string(source))
+	tokens, err := lexer.TokenizeFile(path, string(source))
+	if err != nil {
+		return nil, err
+	}
+	prog, parseErrs := parser.Parse(tokens)
+	return &parsedFile{Program: prog, ParseErrors: parseErrs}, nil
+}
 
 var cliErrorPattern = regexp.MustCompile(`^(?:(.+):)?(\d+):(\d+):\s*(.+)$`)
 

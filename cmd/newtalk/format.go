@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/damonswayn/newtalk/internal/lexer"
 	"github.com/damonswayn/newtalk/internal/parser"
 	"github.com/damonswayn/newtalk/internal/sema"
 )
@@ -32,26 +31,18 @@ func runFormat(args []string, debug debugOptions) {
 }
 
 func formatFile(path string, debug debugOptions, sources *sourceLoader) error {
-	source, err := os.ReadFile(path)
+	pf, err := loadAndParseFile(path, sources)
 	if err != nil {
 		return err
 	}
-	sources.Add(path, string(source))
-
-	tokens, err := lexer.TokenizeFile(path, string(source))
-	if err != nil {
-		return fmt.Errorf("lexer error: %w", err)
+	if len(pf.ParseErrors) > 0 {
+		return fmt.Errorf("parser error: %w", pf.ParseErrors[0])
 	}
+	maybeDumpAST(debug, pf.Program)
 
-	prog, errs := parser.Parse(tokens)
-	if len(errs) > 0 {
-		return fmt.Errorf("parser error: %w", errs[0])
-	}
-	maybeDumpAST(debug, prog)
-
-	formatted := parser.PrintProgram(prog)
-
-	if string(source) == formatted {
+	original, _ := sources.Source(path)
+	formatted := parser.PrintProgram(pf.Program)
+	if original == formatted {
 		return nil // already formatted
 	}
 
@@ -71,33 +62,23 @@ func runCheck(args []string, debug debugOptions) {
 
 	hasErrors := false
 	for _, f := range args {
-		source, err := os.ReadFile(f)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s: %v\n", f, err)
-			hasErrors = true
-			continue
-		}
 		sources := newSourceLoader()
-		sources.Add(f, string(source))
-
-		tokens, err := lexer.TokenizeFile(f, string(source))
+		pf, err := loadAndParseFile(f, sources)
 		if err != nil {
-			printCLIError(os.Stderr, "lexer error", err, sources)
+			printCLIError(os.Stderr, "error", err, sources)
 			hasErrors = true
 			continue
 		}
-
-		prog, errs := parser.Parse(tokens)
-		if len(errs) > 0 {
-			for _, e := range errs {
+		if len(pf.ParseErrors) > 0 {
+			for _, e := range pf.ParseErrors {
 				printCLIError(os.Stderr, "parser error", e, sources)
 			}
 			hasErrors = true
 			continue
 		}
-		maybeDumpAST(debug, prog)
+		maybeDumpAST(debug, pf.Program)
 
-		for _, diag := range sema.Analyze(prog) {
+		for _, diag := range sema.Analyze(pf.Program) {
 			fmt.Fprintln(os.Stderr, renderSemanticDiagnostic(f, diag, sources))
 			if diag.Severity == sema.SeverityError {
 				hasErrors = true

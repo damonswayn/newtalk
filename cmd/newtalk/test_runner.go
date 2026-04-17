@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 
 	"github.com/damonswayn/newtalk/internal/interpreter"
-	"github.com/damonswayn/newtalk/internal/lexer"
-	"github.com/damonswayn/newtalk/internal/parser"
 )
 
 func runTests(config testCommand, debug debugOptions) {
@@ -36,26 +34,19 @@ func runTests(config testCommand, debug debugOptions) {
 			os.Exit(1)
 		}
 		sources := newSourceLoader()
-		source, err := os.ReadFile(absPath)
+		pf, err := loadAndParseFile(absPath, sources)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error reading %s: %v\n", f, err)
+			printCLIError(os.Stderr, fmt.Sprintf("error in %s", f), err, sources)
 			os.Exit(1)
 		}
-		sources.Add(absPath, string(source))
-		tokens, err := lexer.TokenizeFile(absPath, string(source))
-		if err != nil {
-			printCLIError(os.Stderr, fmt.Sprintf("lexer error in %s", f), err, sources)
-			os.Exit(1)
-		}
-		prog, errs := parser.Parse(tokens)
-		if len(errs) > 0 {
-			for _, e := range errs {
+		if len(pf.ParseErrors) > 0 {
+			for _, e := range pf.ParseErrors {
 				printCLIError(os.Stderr, fmt.Sprintf("parser error in %s", f), e, sources)
 			}
 			os.Exit(1)
 		}
 		interp.SetBaseDir(filepath.Dir(absPath))
-		if err := interp.Run(prog); err != nil {
+		if err := interp.Run(pf.Program); err != nil {
 			printCLIError(os.Stderr, fmt.Sprintf("error in %s", f), err, sources)
 			os.Exit(1)
 		}
