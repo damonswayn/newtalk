@@ -883,23 +883,7 @@ func (c *checker) inferExprType(expr parser.Expr, valueScope *scope, types *type
 	case *parser.CascadeExpr:
 		return c.inferCascadeExprType(node, valueScope, types, ctx)
 	case *parser.MatchExpr:
-		c.inferExprType(node.Subject, valueScope, types, ctx)
-		for _, matchCase := range node.Cases {
-			caseScope := newScope(valueScope)
-			if matchCase.Binding != "" {
-				bindingType := TypeDynamic
-				if matchCase.BindingType != "" {
-					bindingType = c.resolveType(matchCase.BindingType, node.Pos(), types)
-					if bindingType == typeInvalid {
-						bindingType = TypeDynamic
-					}
-				}
-				caseScope.define(matchCase.Binding, bindingType)
-			}
-			c.analyzeStmtList(matchCase.Body, caseScope, types, ctx)
-		}
-		c.analyzeStmtList(node.ElseBody, newScope(valueScope), types, ctx)
-		return TypeDynamic
+		return c.inferMatchExprType(node, valueScope, types, ctx)
 	case *parser.SpawnExpr:
 		c.inferExprType(node.Value, valueScope, types, ctx)
 		return TypeFuture
@@ -916,6 +900,26 @@ func (c *checker) inferExprType(expr parser.Expr, valueScope *scope, types *type
 	default:
 		return TypeDynamic
 	}
+}
+
+func (c *checker) inferMatchExprType(node *parser.MatchExpr, valueScope *scope, types *typeScope, ctx context) TypeName {
+	c.inferExprType(node.Subject, valueScope, types, ctx)
+	for _, matchCase := range node.Cases {
+		caseScope := newScope(valueScope)
+		if matchCase.Binding != "" {
+			bindingType := TypeDynamic
+			if matchCase.BindingType != "" {
+				bindingType = c.resolveType(matchCase.BindingType, node.Pos(), types)
+				if bindingType == typeInvalid {
+					bindingType = TypeDynamic
+				}
+			}
+			caseScope.define(matchCase.Binding, bindingType)
+		}
+		c.analyzeStmtList(matchCase.Body, caseScope, types, ctx)
+	}
+	c.analyzeStmtList(node.ElseBody, newScope(valueScope), types, ctx)
+	return TypeDynamic
 }
 
 func (c *checker) inferUnaryExprType(node *parser.UnaryExpr, valueScope *scope, types *typeScope, ctx context) TypeName {
