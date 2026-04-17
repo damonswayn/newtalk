@@ -143,27 +143,75 @@ func captureOutput(t *testing.T, input string) string {
 }
 
 // ---------------------------------------------------------------------------
-// Literal evaluation
+// Literal evaluation, arithmetic, and string concatenation
 // ---------------------------------------------------------------------------
 
-func TestEvalIntLiteral(t *testing.T) {
-	assertInt(t, evalProgram(t, "let x = 42"), 42)
+func TestEvalIntExpressions(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+		want   int64
+	}{
+		{"literal", "let x = 42", 42},
+		{"arithmetic", "let x = 3 + 4 * 2", 11},
+		{"subtraction", "let x = 10 - 3", 7},
+		{"division", "let x = 10 / 3", 3},
+		{"modulo", "let x = 10 % 3", 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertInt(t, evalProgram(t, tc.source), tc.want)
+		})
+	}
 }
 
-func TestEvalFloatLiteral(t *testing.T) {
-	assertFloat(t, evalProgram(t, "let x = 3.14"), 3.14)
+func TestEvalFloatExpressions(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+		want   float64
+	}{
+		{"literal", "let x = 3.14", 3.14},
+		{"arithmetic", "let x = 1.5 + 2.5", 4.0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertFloat(t, evalProgram(t, tc.source), tc.want)
+		})
+	}
 }
 
-func TestEvalStringLiteral(t *testing.T) {
-	assertString(t, evalProgram(t, `let x = "hello"`), "hello")
+func TestEvalStringExpressions(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+		want   string
+	}{
+		{"literal", `let x = "hello"`, "hello"},
+		{"concat", `let x = "hello" ++ " world"`, "hello world"},
+		{"mixed_concat", `let x = "val=" ++ 42`, "val=42"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertString(t, evalProgram(t, tc.source), tc.want)
+		})
+	}
 }
 
-func TestEvalBoolLiteral(t *testing.T) {
-	assertBool(t, evalProgram(t, "let x = true"), true)
-}
-
-func TestEvalBoolFalseLiteral(t *testing.T) {
-	assertBool(t, evalProgram(t, "let x = false"), false)
+func TestEvalBoolExpressions(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+		want   bool
+	}{
+		{"true_literal", "let x = true", true},
+		{"false_literal", "let x = false", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertBool(t, evalProgram(t, tc.source), tc.want)
+		})
+	}
 }
 
 func TestEvalNilLiteral(t *testing.T) {
@@ -179,42 +227,6 @@ func TestEvalSymbolLiteral(t *testing.T) {
 	if sym.Name != "foo" {
 		t.Errorf("got %q, want %q", sym.Name, "foo")
 	}
-}
-
-// ---------------------------------------------------------------------------
-// Arithmetic
-// ---------------------------------------------------------------------------
-
-func TestEvalArithmetic(t *testing.T) {
-	assertInt(t, evalProgram(t, "let x = 3 + 4 * 2"), 11)
-}
-
-func TestEvalIntSubtraction(t *testing.T) {
-	assertInt(t, evalProgram(t, "let x = 10 - 3"), 7)
-}
-
-func TestEvalIntDivision(t *testing.T) {
-	assertInt(t, evalProgram(t, "let x = 10 / 3"), 3)
-}
-
-func TestEvalIntModulo(t *testing.T) {
-	assertInt(t, evalProgram(t, "let x = 10 % 3"), 1)
-}
-
-func TestEvalFloatArithmetic(t *testing.T) {
-	assertFloat(t, evalProgram(t, "let x = 1.5 + 2.5"), 4.0)
-}
-
-// ---------------------------------------------------------------------------
-// String concatenation
-// ---------------------------------------------------------------------------
-
-func TestEvalStringConcat(t *testing.T) {
-	assertString(t, evalProgram(t, `let x = "hello" ++ " world"`), "hello world")
-}
-
-func TestEvalMixedConcat(t *testing.T) {
-	assertString(t, evalProgram(t, `let x = "val=" ++ 42`), "val=42")
 }
 
 // ---------------------------------------------------------------------------
@@ -282,63 +294,58 @@ func TestStringInterpolationEval(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Unary operators
+// Unary, comparison, logic, precedence
 // ---------------------------------------------------------------------------
 
-func TestEvalNegation(t *testing.T) {
-	assertBool(t, evalProgram(t, "let x = !false"), true)
+func TestEvalUnaryOperators(t *testing.T) {
+	t.Run("not_false", func(t *testing.T) {
+		assertBool(t, evalProgram(t, "let x = !false"), true)
+	})
+	t.Run("not_true", func(t *testing.T) {
+		assertBool(t, evalProgram(t, "let x = !true"), false)
+	})
+	t.Run("minus_int", func(t *testing.T) {
+		assertInt(t, evalProgram(t, "let x = -42"), -42)
+	})
+	t.Run("minus_float", func(t *testing.T) {
+		assertFloat(t, evalProgram(t, "let x = -3.14"), -3.14)
+	})
 }
 
-func TestEvalNegationTrue(t *testing.T) {
-	assertBool(t, evalProgram(t, "let x = !true"), false)
+func TestEvalComparisonAndLogic(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+		want   bool
+	}{
+		{"greater_than", "let x = 3 > 2", true},
+		{"less_than_false", "let x = 3 < 2", false},
+		{"equal_true", "let x = 5 == 5", true},
+		{"not_equal_true", "let x = 5 != 3", true},
+		{"and_false", "let x = true && false", false},
+		{"or_true", "let x = true || false", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertBool(t, evalProgram(t, tc.source), tc.want)
+		})
+	}
 }
 
-func TestEvalUnaryMinus(t *testing.T) {
-	assertInt(t, evalProgram(t, "let x = -42"), -42)
-}
-
-func TestEvalUnaryMinusFloat(t *testing.T) {
-	assertFloat(t, evalProgram(t, "let x = -3.14"), -3.14)
-}
-
-// ---------------------------------------------------------------------------
-// Comparison and logic
-// ---------------------------------------------------------------------------
-
-func TestEvalComparison(t *testing.T) {
-	assertBool(t, evalProgram(t, "let x = 3 > 2"), true)
-}
-
-func TestEvalComparisonLess(t *testing.T) {
-	assertBool(t, evalProgram(t, "let x = 3 < 2"), false)
-}
-
-func TestEvalComparisonEqual(t *testing.T) {
-	assertBool(t, evalProgram(t, "let x = 5 == 5"), true)
-}
-
-func TestEvalComparisonNotEqual(t *testing.T) {
-	assertBool(t, evalProgram(t, "let x = 5 != 3"), true)
-}
-
-func TestEvalLogicalAnd(t *testing.T) {
-	assertBool(t, evalProgram(t, "let x = true && false"), false)
-}
-
-func TestEvalLogicalOr(t *testing.T) {
-	assertBool(t, evalProgram(t, "let x = true || false"), true)
-}
-
-// ---------------------------------------------------------------------------
-// Precedence and parentheses
-// ---------------------------------------------------------------------------
-
-func TestEvalPrecedence(t *testing.T) {
-	assertInt(t, evalProgram(t, "let x = 1 + 2 * 3"), 7)
-}
-
-func TestEvalParens(t *testing.T) {
-	assertInt(t, evalProgram(t, "let x = (1 + 2) * 3"), 9)
+func TestEvalPrecedenceAndParens(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+		want   int64
+	}{
+		{"precedence", "let x = 1 + 2 * 3", 7},
+		{"parens", "let x = (1 + 2) * 3", 9},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertInt(t, evalProgram(t, tc.source), tc.want)
+		})
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1563,96 +1570,84 @@ func TestEvalImportUnknownMember(t *testing.T) {
 // String methods (split, trim, contains, toUpper, toLower)
 // ---------------------------------------------------------------------------
 
-func TestEvalStringSplit(t *testing.T) {
-	assertInt(t, evalProgram(t, `let _r = "a,b,c".split(",").length`), 3)
-}
-
-func TestEvalStringTrim(t *testing.T) {
-	assertString(t, evalProgram(t, `let _r = "  hello  ".trim`), "hello")
-}
-
-func TestEvalStringContains(t *testing.T) {
-	assertBool(t, evalProgram(t, `let _r = "hello world".contains("world")`), true)
-}
-
-func TestEvalStringToUpper(t *testing.T) {
-	assertString(t, evalProgram(t, `let _r = "hello".toUpper`), "HELLO")
+func TestEvalStringMethods(t *testing.T) {
+	t.Run("split_length", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `let _r = "a,b,c".split(",").length`), 3)
+	})
+	t.Run("trim", func(t *testing.T) {
+		assertString(t, evalProgram(t, `let _r = "  hello  ".trim`), "hello")
+	})
+	t.Run("contains", func(t *testing.T) {
+		assertBool(t, evalProgram(t, `let _r = "hello world".contains("world")`), true)
+	})
+	t.Run("to_upper", func(t *testing.T) {
+		assertString(t, evalProgram(t, `let _r = "hello".toUpper`), "HELLO")
+	})
 }
 
 // ---------------------------------------------------------------------------
 // Array higher-order methods
 // ---------------------------------------------------------------------------
 
-func TestEvalArrayMap(t *testing.T) {
-	assertInt(t, evalProgram(t, "let _r = [1, 2, 3].map((x) => x * 2).at(1)"), 4)
-}
-
-func TestEvalArrayFilter(t *testing.T) {
-	assertInt(t, evalProgram(t, "let _r = [1, 2, 3, 4].filter((x) => x % 2 == 0).length"), 2)
-}
-
-func TestEvalArrayReduce(t *testing.T) {
-	assertInt(t, evalProgram(t, "let _r = [1, 2, 3, 4].reduce(0, (acc, x) => acc + x)"), 10)
-}
-
-func TestEvalArrayFirst(t *testing.T) {
-	assertInt(t, evalProgram(t, "let _r = [10, 20, 30].first"), 10)
-}
-
-func TestEvalArrayIsEmpty(t *testing.T) {
-	assertBool(t, evalProgram(t, "let _r = [].isEmpty"), true)
-}
-
-func TestEvalArrayIsEmptyNonEmpty(t *testing.T) {
-	assertBool(t, evalProgram(t, "let _r = [1].isEmpty"), false)
-}
-
-func TestEvalArrayLast(t *testing.T) {
-	assertInt(t, evalProgram(t, "let _r = [10, 20, 30].last"), 30)
-}
-
-func TestEvalArrayFirstEmpty(t *testing.T) {
-	assertNil(t, evalProgram(t, "let _r = [].first"))
-}
-
-func TestEvalArrayLastEmpty(t *testing.T) {
-	assertNil(t, evalProgram(t, "let _r = [].last"))
+func TestEvalArrayHigherOrder(t *testing.T) {
+	t.Run("map", func(t *testing.T) {
+		assertInt(t, evalProgram(t, "let _r = [1, 2, 3].map((x) => x * 2).at(1)"), 4)
+	})
+	t.Run("filter", func(t *testing.T) {
+		assertInt(t, evalProgram(t, "let _r = [1, 2, 3, 4].filter((x) => x % 2 == 0).length"), 2)
+	})
+	t.Run("reduce", func(t *testing.T) {
+		assertInt(t, evalProgram(t, "let _r = [1, 2, 3, 4].reduce(0, (acc, x) => acc + x)"), 10)
+	})
+	t.Run("first", func(t *testing.T) {
+		assertInt(t, evalProgram(t, "let _r = [10, 20, 30].first"), 10)
+	})
+	t.Run("last", func(t *testing.T) {
+		assertInt(t, evalProgram(t, "let _r = [10, 20, 30].last"), 30)
+	})
+	t.Run("is_empty_true", func(t *testing.T) {
+		assertBool(t, evalProgram(t, "let _r = [].isEmpty"), true)
+	})
+	t.Run("is_empty_false", func(t *testing.T) {
+		assertBool(t, evalProgram(t, "let _r = [1].isEmpty"), false)
+	})
+	t.Run("first_empty_is_nil", func(t *testing.T) {
+		assertNil(t, evalProgram(t, "let _r = [].first"))
+	})
+	t.Run("last_empty_is_nil", func(t *testing.T) {
+		assertNil(t, evalProgram(t, "let _r = [].last"))
+	})
 }
 
 // ---------------------------------------------------------------------------
-// Integer abs/min/max
+// Integer and Float abs/min/max
 // ---------------------------------------------------------------------------
 
-func TestEvalIntegerAbs(t *testing.T) {
-	assertInt(t, evalProgram(t, "let x = -5\nlet _r = x.abs"), 5)
+func TestEvalIntegerNumericMethods(t *testing.T) {
+	t.Run("abs_negative", func(t *testing.T) {
+		assertInt(t, evalProgram(t, "let x = -5\nlet _r = x.abs"), 5)
+	})
+	t.Run("abs_positive", func(t *testing.T) {
+		assertInt(t, evalProgram(t, "let _r = 5.abs"), 5)
+	})
+	t.Run("min", func(t *testing.T) {
+		assertInt(t, evalProgram(t, "let _r = 3.min(7)"), 3)
+	})
+	t.Run("max", func(t *testing.T) {
+		assertInt(t, evalProgram(t, "let _r = 3.max(7)"), 7)
+	})
 }
 
-func TestEvalIntegerAbsPositive(t *testing.T) {
-	assertInt(t, evalProgram(t, "let _r = 5.abs"), 5)
-}
-
-func TestEvalIntegerMin(t *testing.T) {
-	assertInt(t, evalProgram(t, "let _r = 3.min(7)"), 3)
-}
-
-func TestEvalIntegerMax(t *testing.T) {
-	assertInt(t, evalProgram(t, "let _r = 3.max(7)"), 7)
-}
-
-// ---------------------------------------------------------------------------
-// Float abs/min/max
-// ---------------------------------------------------------------------------
-
-func TestEvalFloatAbs(t *testing.T) {
-	assertFloat(t, evalProgram(t, "let x = -3.14\nlet _r = x.abs"), 3.14)
-}
-
-func TestEvalFloatMin(t *testing.T) {
-	assertFloat(t, evalProgram(t, "let _r = 1.5.min(2.5)"), 1.5)
-}
-
-func TestEvalFloatMax(t *testing.T) {
-	assertFloat(t, evalProgram(t, "let _r = 1.5.max(2.5)"), 2.5)
+func TestEvalFloatNumericMethods(t *testing.T) {
+	t.Run("abs", func(t *testing.T) {
+		assertFloat(t, evalProgram(t, "let x = -3.14\nlet _r = x.abs"), 3.14)
+	})
+	t.Run("min", func(t *testing.T) {
+		assertFloat(t, evalProgram(t, "let _r = 1.5.min(2.5)"), 1.5)
+	})
+	t.Run("max", func(t *testing.T) {
+		assertFloat(t, evalProgram(t, "let _r = 1.5.max(2.5)"), 2.5)
+	})
 }
 
 // ---------------------------------------------------------------------------
