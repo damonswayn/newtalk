@@ -40,19 +40,21 @@ func (e *Env) IsDefined(name string) bool {
 }
 
 // Get looks up a variable by name, walking the scope chain toward the root.
+// Each scope's mutex is held only while its own bindings map is read; because
+// parent pointers are immutable after construction, iterating the chain
+// without holding ancestor locks is safe.
 func (e *Env) Get(name string) (Object, error) {
-	e.mu.RLock()
-	b, ok := e.bindings[name]
-	var val Object
-	if ok {
-		val = b.value
-	}
-	e.mu.RUnlock()
-	if ok {
-		return val, nil
-	}
-	if e.parent != nil {
-		return e.parent.Get(name)
+	for current := e; current != nil; current = current.parent {
+		current.mu.RLock()
+		b, ok := current.bindings[name]
+		var val Object
+		if ok {
+			val = b.value
+		}
+		current.mu.RUnlock()
+		if ok {
+			return val, nil
+		}
 	}
 	return nil, fmt.Errorf("undefined variable %q", name)
 }
@@ -88,22 +90,24 @@ func (e *Env) ExportBindings() []ExportedBinding {
 }
 
 // Set updates an existing mutable binding, walking the scope chain.
-// Returns an error if the variable is undefined or immutable.
+// Returns an error if the variable is undefined or immutable. Each scope's
+// mutex is held only while its own bindings map is inspected or mutated;
+// because parent pointers are immutable after construction, iterating the
+// chain without holding ancestor locks is safe.
 func (e *Env) Set(name string, val Object) error {
-	e.mu.Lock()
-	b, ok := e.bindings[name]
-	if ok {
-		if !b.mutable {
-			e.mu.Unlock()
-			return fmt.Errorf("cannot assign to immutable variable %q", name)
+	for current := e; current != nil; current = current.parent {
+		current.mu.Lock()
+		b, ok := current.bindings[name]
+		if ok {
+			if !b.mutable {
+				current.mu.Unlock()
+				return fmt.Errorf("cannot assign to immutable variable %q", name)
+			}
+			b.value = val
+			current.mu.Unlock()
+			return nil
 		}
-		b.value = val
-		e.mu.Unlock()
-		return nil
-	}
-	e.mu.Unlock()
-	if e.parent != nil {
-		return e.parent.Set(name, val)
+		current.mu.Unlock()
 	}
 	return fmt.Errorf("undefined variable %q", name)
 }

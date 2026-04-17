@@ -218,6 +218,54 @@ func TestEnvAllBindingsEmptyScope(t *testing.T) {
 	}
 }
 
+func TestEnvConcurrentSetAcrossScopeChain(t *testing.T) {
+	// Parent contains mutable bindings that child envs update from multiple
+	// goroutines. Verifies that walking the parent chain under concurrent
+	// Set is race-free and always produces a valid, defined value.
+	outer := NewEnv(nil)
+	for i := 0; i < 10; i++ {
+		outer.Define(fmt.Sprintf("var%d", i), NewInteger(-1), true)
+	}
+
+	var wg sync.WaitGroup
+	for w := 0; w < 10; w++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			child := NewEnv(outer)
+			key := fmt.Sprintf("var%d", id)
+			for n := 0; n < 500; n++ {
+				if err := child.Set(key, NewInteger(int64(n))); err != nil {
+					t.Errorf("Set via child(%q) failed: %v", key, err)
+					return
+				}
+				val, err := child.Get(key)
+				if err != nil {
+					t.Errorf("Get via child(%q) failed: %v", key, err)
+					return
+				}
+				if _, ok := val.(*NtInteger); !ok {
+					t.Errorf("unexpected type %T from Get(%q)", val, key)
+					return
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+
+	// After all writers finish, final values should be defined and valid.
+	for i := 0; i < 10; i++ {
+		val, err := outer.Get(fmt.Sprintf("var%d", i))
+		if err != nil {
+			t.Errorf("final Get failed for var%d: %v", i, err)
+			continue
+		}
+		if _, ok := val.(*NtInteger); !ok {
+			t.Errorf("final value for var%d not NtInteger: %T", i, val)
+		}
+	}
+}
+
 func TestEnvConcurrentAccess(t *testing.T) {
 	env := NewEnv(nil)
 
