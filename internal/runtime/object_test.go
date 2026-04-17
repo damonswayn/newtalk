@@ -1991,123 +1991,39 @@ func TestStringReplaceRegexSecondArgWrongType(t *testing.T) {
 	}
 }
 
-func TestStringReplaceSecondArgWrongType(t *testing.T) {
-	s := NewString("hello world")
-	_, err := s.Send("replace", []Object{NewString("world"), NewInteger(42)})
-	if err == nil {
-		t.Fatal("expected error for replace with integer as replacement arg")
+// TestStringMethodWrongArgType exercises the argument-type checks on every
+// NtString method that rejects a non-matching argument. Each case sends a
+// deliberately-typed-wrong argument and asserts an error is returned.
+func TestStringMethodWrongArgType(t *testing.T) {
+	cases := []struct {
+		name     string
+		receiver string
+		method   string
+		args     []Object
+	}{
+		{"replace_second_arg", "hello world", "replace", []Object{NewString("world"), NewInteger(42)}},
+		{"replace_first_arg", "hello world", "replace", []Object{NewInteger(1), NewString("world")}},
+		{"padLeft_second_arg", "42", "padLeft", []Object{NewInteger(5), NewInteger(0)}},
+		{"padLeft_first_arg", "42", "padLeft", []Object{NewString("5"), NewString("0")}},
+		{"padRight_second_arg", "hi", "padRight", []Object{NewInteger(5), NewInteger(46)}},
+		{"padRight_first_arg", "hi", "padRight", []Object{NewString("5"), NewString(".")}},
+		{"contains", "hello", "contains", []Object{NewInteger(1)}},
+		{"split", "a,b,c", "split", []Object{NewInteger(1)}},
+		{"startsWith", "hello", "startsWith", []Object{NewInteger(1)}},
+		{"endsWith", "hello", "endsWith", []Object{NewInteger(1)}},
+		{"repeat", "ha", "repeat", []Object{NewString("3")}},
+		{"matchesRegex", "hello", "matchesRegex", []Object{NewInteger(1)}},
+		{"findRegex", "hello", "findRegex", []Object{NewInteger(1)}},
+		{"findAllRegex", "hello", "findAllRegex", []Object{NewInteger(1)}},
+		{"replaceRegex_first_arg", "hello", "replaceRegex", []Object{NewInteger(1), NewString("x")}},
 	}
-}
-
-func TestStringReplaceFirstArgWrongType(t *testing.T) {
-	s := NewString("hello world")
-	_, err := s.Send("replace", []Object{NewInteger(1), NewString("world")})
-	if err == nil {
-		t.Fatal("expected error for replace with integer as old arg")
-	}
-}
-
-func TestStringPadLeftSecondArgWrongType(t *testing.T) {
-	s := NewString("42")
-	_, err := s.Send("padLeft", []Object{NewInteger(5), NewInteger(0)})
-	if err == nil {
-		t.Fatal("expected error for padLeft with integer as pad char")
-	}
-}
-
-func TestStringPadLeftFirstArgWrongType(t *testing.T) {
-	s := NewString("42")
-	_, err := s.Send("padLeft", []Object{NewString("5"), NewString("0")})
-	if err == nil {
-		t.Fatal("expected error for padLeft with string as width arg")
-	}
-}
-
-func TestStringPadRightSecondArgWrongType(t *testing.T) {
-	s := NewString("hi")
-	_, err := s.Send("padRight", []Object{NewInteger(5), NewInteger(46)})
-	if err == nil {
-		t.Fatal("expected error for padRight with integer as pad char")
-	}
-}
-
-func TestStringPadRightFirstArgWrongType(t *testing.T) {
-	s := NewString("hi")
-	_, err := s.Send("padRight", []Object{NewString("5"), NewString(".")})
-	if err == nil {
-		t.Fatal("expected error for padRight with string as width arg")
-	}
-}
-
-func TestStringContainsWrongArgType(t *testing.T) {
-	s := NewString("hello")
-	_, err := s.Send("contains", []Object{NewInteger(1)})
-	if err == nil {
-		t.Fatal("expected error for contains with non-string arg")
-	}
-}
-
-func TestStringSplitWrongArgType(t *testing.T) {
-	s := NewString("a,b,c")
-	_, err := s.Send("split", []Object{NewInteger(1)})
-	if err == nil {
-		t.Fatal("expected error for split with non-string separator")
-	}
-}
-
-func TestStringStartsWithWrongArgType(t *testing.T) {
-	s := NewString("hello")
-	_, err := s.Send("startsWith", []Object{NewInteger(1)})
-	if err == nil {
-		t.Fatal("expected error for startsWith with non-string arg")
-	}
-}
-
-func TestStringEndsWithWrongArgType(t *testing.T) {
-	s := NewString("hello")
-	_, err := s.Send("endsWith", []Object{NewInteger(1)})
-	if err == nil {
-		t.Fatal("expected error for endsWith with non-string arg")
-	}
-}
-
-func TestStringRepeatWrongArgType(t *testing.T) {
-	s := NewString("ha")
-	_, err := s.Send("repeat", []Object{NewString("3")})
-	if err == nil {
-		t.Fatal("expected error for repeat with non-integer arg")
-	}
-}
-
-func TestStringMatchesRegexWrongArgType(t *testing.T) {
-	s := NewString("hello")
-	_, err := s.Send("matchesRegex", []Object{NewInteger(1)})
-	if err == nil {
-		t.Fatal("expected error for matchesRegex with non-string pattern")
-	}
-}
-
-func TestStringFindRegexWrongArgType(t *testing.T) {
-	s := NewString("hello")
-	_, err := s.Send("findRegex", []Object{NewInteger(1)})
-	if err == nil {
-		t.Fatal("expected error for findRegex with non-string pattern")
-	}
-}
-
-func TestStringFindAllRegexWrongArgType(t *testing.T) {
-	s := NewString("hello")
-	_, err := s.Send("findAllRegex", []Object{NewInteger(1)})
-	if err == nil {
-		t.Fatal("expected error for findAllRegex with non-string pattern")
-	}
-}
-
-func TestStringReplaceRegexFirstArgWrongType(t *testing.T) {
-	s := NewString("hello")
-	_, err := s.Send("replaceRegex", []Object{NewInteger(1), NewString("x")})
-	if err == nil {
-		t.Fatal("expected error for replaceRegex with integer pattern")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewString(tc.receiver).Send(tc.method, tc.args)
+			if err == nil {
+				t.Fatalf("expected error for %s with mismatched arg types", tc.method)
+			}
+		})
 	}
 }
 
