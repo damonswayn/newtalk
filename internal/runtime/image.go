@@ -158,17 +158,29 @@ func (s *Serializer) serializeClass(c *NtClass) imageValue {
 	}
 }
 
-func (s *Serializer) serializeMethodTable(methods map[string]*NtMethod) map[string]imageMethod {
-	result := make(map[string]imageMethod, len(methods))
-	// Sort keys for deterministic output.
-	keys := make([]string, 0, len(methods))
-	for k := range methods {
+// sortedStringMapKeys returns the keys of a map[string]V in ascending order.
+// Used by serialization helpers to produce deterministic output.
+func sortedStringMapKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	for _, k := range keys {
-		m := methods[k]
-		result[k] = imageMethod{Source: m.Source}
+	return keys
+}
+
+// sortBindingsByName orders an ExportedBinding slice in place by Name so
+// serialization produces a stable ordering regardless of map iteration.
+func sortBindingsByName(bindings []ExportedBinding) {
+	sort.Slice(bindings, func(i, j int) bool {
+		return bindings[i].Name < bindings[j].Name
+	})
+}
+
+func (s *Serializer) serializeMethodTable(methods map[string]*NtMethod) map[string]imageMethod {
+	result := make(map[string]imageMethod, len(methods))
+	for _, k := range sortedStringMapKeys(methods) {
+		result[k] = imageMethod{Source: methods[k].Source}
 	}
 	return result
 }
@@ -197,13 +209,7 @@ func (s *Serializer) serializeModule(m *NtModule) imageValue {
 	}
 
 	members := make(map[string]imageValue, len(m.Members))
-	// Sort keys for deterministic output.
-	keys := make([]string, 0, len(m.Members))
-	for k := range m.Members {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range sortedStringMapKeys(m.Members) {
 		members[k] = s.Serialize(m.Members[k])
 	}
 
@@ -217,13 +223,7 @@ func (s *Serializer) serializeInstance(inst *NtInstance) imageValue {
 	}
 
 	fields := make(map[string]imageValue, len(inst.Fields))
-	// Sort keys for deterministic output.
-	keys := make([]string, 0, len(inst.Fields))
-	for k := range inst.Fields {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range sortedStringMapKeys(inst.Fields) {
 		fields[k] = s.Serialize(inst.Fields[k])
 	}
 
@@ -239,10 +239,7 @@ func (s *Serializer) serializeBlock(b *NtBlock) imageValue {
 	captures := map[string]imageValue{}
 	if b.Closure != nil {
 		bindings := b.Closure.ExportBindings()
-		// Sort by name for deterministic output.
-		sort.Slice(bindings, func(i, j int) bool {
-			return bindings[i].Name < bindings[j].Name
-		})
+		sortBindingsByName(bindings)
 		for _, eb := range bindings {
 			captures[eb.Name] = s.Serialize(eb.Value)
 		}
@@ -283,9 +280,7 @@ func (s *Serializer) serializeActorRef(ref *NtActorRef) imageValue {
 	state := map[string]imageValue{}
 	if ref.Env != nil {
 		bindings := ref.Env.ExportBindings()
-		sort.Slice(bindings, func(i, j int) bool {
-			return bindings[i].Name < bindings[j].Name
-		})
+		sortBindingsByName(bindings)
 		for _, eb := range bindings {
 			state[eb.Name] = s.Serialize(eb.Value)
 		}
@@ -306,11 +301,7 @@ func (s *Serializer) serializeFileStream(fs *NtFileStream) imageValue {
 func SerializeGlobals(env *Env, builtinNames map[string]bool) ([]byte, error) {
 	ser := NewSerializer()
 	bindings := env.ExportBindings()
-
-	// Sort by name for deterministic output.
-	sort.Slice(bindings, func(i, j int) bool {
-		return bindings[i].Name < bindings[j].Name
-	})
+	sortBindingsByName(bindings)
 
 	globals := make([]imageBinding, 0, len(bindings))
 	for _, eb := range bindings {
