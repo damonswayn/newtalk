@@ -752,24 +752,24 @@ func TestRegisterBuiltinsMathErrorsDirect(t *testing.T) {
 		args     []Object
 		wantErr  string
 	}{
-		{"floor arity", "floor", nil, "Math.floor expects 1 argument"},
+		{"floor arity", "floor", nil, "Math.floor expects exactly 1 argument"},
 		{"floor type", "floor", []Object{NewString("bad")}, "Math.floor expects NtFloat"},
-		{"ceil arity", "ceil", nil, "Math.ceil expects 1 argument"},
+		{"ceil arity", "ceil", nil, "Math.ceil expects exactly 1 argument"},
 		{"ceil type", "ceil", []Object{NewString("bad")}, "Math.ceil expects NtFloat"},
-		{"round arity", "round", nil, "Math.round expects 1 argument"},
+		{"round arity", "round", nil, "Math.round expects exactly 1 argument"},
 		{"round type", "round", []Object{NewString("bad")}, "Math.round expects NtFloat"},
-		{"abs arity", "abs", nil, "Math.abs expects 1 argument"},
+		{"abs arity", "abs", nil, "Math.abs expects exactly 1 argument"},
 		{"abs type", "abs", []Object{NewString("bad")}, "Math.abs expects a number"},
-		{"min arity", "min", []Object{NewInteger(1)}, "Math.min expects 2 arguments"},
+		{"min arity", "min", []Object{NewInteger(1)}, "Math.min expects exactly 2 arguments"},
 		{"min mixed", "min", []Object{NewInteger(1), NewFloat(2)}, "Math.min: both arguments must be the same type"},
 		{"min float mixed", "min", []Object{NewFloat(1.5), NewInteger(2)}, "Math.min: both arguments must be the same type"},
-		{"max arity", "max", []Object{NewInteger(1)}, "Math.max expects 2 arguments"},
+		{"max arity", "max", []Object{NewInteger(1)}, "Math.max expects exactly 2 arguments"},
 		{"max mixed", "max", []Object{NewInteger(1), NewFloat(2)}, "Math.max: both arguments must be the same type"},
 		{"max float mixed", "max", []Object{NewFloat(2.5), NewInteger(2)}, "Math.max: both arguments must be the same type"},
-		{"max bad type", "max", []Object{NewString("bad"), NewString("worse")}, "Math.max expects numbers"},
-		{"pow arity", "pow", []Object{NewInteger(2)}, "Math.pow expects 2 arguments"},
-		{"pow bad base", "pow", []Object{NewString("bad"), NewInteger(2)}, "Math.pow expects numbers"},
-		{"pow bad exponent", "pow", []Object{NewInteger(2), NewString("bad")}, "Math.pow expects numbers"},
+		{"max bad type", "max", []Object{NewString("bad"), NewString("worse")}, "Math.max expects a number"},
+		{"pow arity", "pow", []Object{NewInteger(2)}, "Math.pow expects exactly 2 arguments"},
+		{"pow bad base", "pow", []Object{NewString("bad"), NewInteger(2)}, "Math.pow expects a number"},
+		{"pow bad exponent", "pow", []Object{NewInteger(2), NewString("bad")}, "Math.pow expects a number"},
 	}
 
 	for _, tc := range tests {
@@ -820,11 +820,11 @@ func TestRegisterBuiltinsJSONErrorsDirect(t *testing.T) {
 		args     []Object
 		wantErr  string
 	}{
-		{"parse arity", "parse", nil, "JSON.parse expects 1 argument"},
+		{"parse arity", "parse", nil, "JSON.parse expects exactly 1 argument"},
 		{"parse type", "parse", []Object{NewInteger(42)}, "JSON.parse expects string"},
 		{"parse invalid", "parse", []Object{NewString("not json")}, "JSON.parse:"},
-		{"stringify arity", "stringify", nil, "JSON.stringify expects 1 argument"},
-		{"stringify too many", "stringify", []Object{NewInteger(1), NewInteger(2)}, "JSON.stringify expects 1 argument"},
+		{"stringify arity", "stringify", nil, "JSON.stringify expects exactly 1 argument"},
+		{"stringify too many", "stringify", []Object{NewInteger(1), NewInteger(2)}, "JSON.stringify expects exactly 1 argument"},
 	}
 
 	for _, tc := range tests {
@@ -908,9 +908,9 @@ func TestRegisterBuiltinsEnvErrorsDirect(t *testing.T) {
 		args     []Object
 		wantErr  string
 	}{
-		{"get arity", "get", nil, "Env.get expects 1 argument"},
+		{"get arity", "get", nil, "Env.get expects exactly 1 argument"},
 		{"get type", "get", []Object{NewInteger(42)}, "Env.get expects string"},
-		{"set arity", "set", []Object{NewString("X")}, "Env.set expects 2 arguments"},
+		{"set arity", "set", []Object{NewString("X")}, "Env.set expects exactly 2 arguments"},
 		{"set bad name", "set", []Object{NewInteger(42), NewString("value")}, "Env.set expects string name"},
 		{"set bad value", "set", []Object{NewString("X"), NewInteger(42)}, "Env.set expects string value"},
 		{"set invalid env name", "set", []Object{NewString("A=B"), NewString("value")}, "Env.set:"},
@@ -1221,7 +1221,7 @@ func TestRegisterBuiltinsProcessErrorsDirect(t *testing.T) {
 			args    []Object
 			wantErr string
 		}{
-			{name: "no args", args: nil, wantErr: "Process.exec expects 1 argument"},
+			{name: "no args", args: nil, wantErr: "Process.exec expects exactly 1 argument"},
 			{name: "bad type", args: []Object{NewInteger(1)}, wantErr: "Process.exec expects string command"},
 			{name: "runner error", runner: &fakeProcessRunner{err: fmt.Errorf("boom")}, args: []Object{NewString("echo hello")}, wantErr: "Process.exec: boom"},
 		}

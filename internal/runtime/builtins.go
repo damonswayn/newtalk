@@ -110,31 +110,31 @@ func registerMathBuiltins(env *Env, builtins *Builtins, services RuntimeServices
 	mathMod.Define("e", builtins.NewFloat(2.718281828459045))
 	mathMod.Define("floor", NewBuiltinFunc("Math.floor", func(args []Object) (Object, error) {
 		if len(args) != 1 {
-			return nil, fmt.Errorf("Math.floor expects 1 argument, got %d", len(args))
+			return nil, expectExactArityAt("Math.floor", args, 1)
 		}
 		f, ok := args[0].(*NtFloat)
 		if !ok {
-			return nil, fmt.Errorf("Math.floor expects NtFloat, got %T", args[0])
+			return nil, expectTypeAt("Math.floor", args[0], "NtFloat")
 		}
 		return builtins.NewInteger(int64(gomath.Floor(f.Value))), nil
 	}))
 	mathMod.Define("ceil", NewBuiltinFunc("Math.ceil", func(args []Object) (Object, error) {
 		if len(args) != 1 {
-			return nil, fmt.Errorf("Math.ceil expects 1 argument, got %d", len(args))
+			return nil, expectExactArityAt("Math.ceil", args, 1)
 		}
 		f, ok := args[0].(*NtFloat)
 		if !ok {
-			return nil, fmt.Errorf("Math.ceil expects NtFloat, got %T", args[0])
+			return nil, expectTypeAt("Math.ceil", args[0], "NtFloat")
 		}
 		return builtins.NewInteger(int64(gomath.Ceil(f.Value))), nil
 	}))
 	mathMod.Define("round", NewBuiltinFunc("Math.round", func(args []Object) (Object, error) {
 		if len(args) != 1 {
-			return nil, fmt.Errorf("Math.round expects 1 argument, got %d", len(args))
+			return nil, expectExactArityAt("Math.round", args, 1)
 		}
 		f, ok := args[0].(*NtFloat)
 		if !ok {
-			return nil, fmt.Errorf("Math.round expects NtFloat, got %T", args[0])
+			return nil, expectTypeAt("Math.round", args[0], "NtFloat")
 		}
 		return builtins.NewInteger(int64(gomath.Round(f.Value))), nil
 	}))
@@ -143,7 +143,7 @@ func registerMathBuiltins(env *Env, builtins *Builtins, services RuntimeServices
 	}))
 	mathMod.Define("abs", NewBuiltinFunc("Math.abs", func(args []Object) (Object, error) {
 		if len(args) != 1 {
-			return nil, fmt.Errorf("Math.abs expects 1 argument")
+			return nil, expectExactArityAt("Math.abs", args, 1)
 		}
 		switch v := args[0].(type) {
 		case *NtInteger:
@@ -154,12 +154,12 @@ func registerMathBuiltins(env *Env, builtins *Builtins, services RuntimeServices
 		case *NtFloat:
 			return builtins.NewFloat(gomath.Abs(v.Value)), nil
 		default:
-			return nil, fmt.Errorf("Math.abs expects a number, got %T", args[0])
+			return nil, expectTypeAt("Math.abs", args[0], "a number")
 		}
 	}))
 	mathMod.Define("min", NewBuiltinFunc("Math.min", func(args []Object) (Object, error) {
 		if len(args) != 2 {
-			return nil, fmt.Errorf("Math.min expects 2 arguments")
+			return nil, expectExactArityAt("Math.min", args, 2)
 		}
 		switch a := args[0].(type) {
 		case *NtInteger:
@@ -178,12 +178,12 @@ func registerMathBuiltins(env *Env, builtins *Builtins, services RuntimeServices
 			}
 			return builtins.NewFloat(gomath.Min(a.Value, b.Value)), nil
 		default:
-			return nil, fmt.Errorf("Math.min expects numbers")
+			return nil, expectTypeAt("Math.min", args[0], "a number")
 		}
 	}))
 	mathMod.Define("max", NewBuiltinFunc("Math.max", func(args []Object) (Object, error) {
 		if len(args) != 2 {
-			return nil, fmt.Errorf("Math.max expects 2 arguments")
+			return nil, expectExactArityAt("Math.max", args, 2)
 		}
 		switch a := args[0].(type) {
 		case *NtInteger:
@@ -202,12 +202,12 @@ func registerMathBuiltins(env *Env, builtins *Builtins, services RuntimeServices
 			}
 			return builtins.NewFloat(gomath.Max(a.Value, b.Value)), nil
 		default:
-			return nil, fmt.Errorf("Math.max expects numbers")
+			return nil, expectTypeAt("Math.max", args[0], "a number")
 		}
 	}))
 	mathMod.Define("pow", NewBuiltinFunc("Math.pow", func(args []Object) (Object, error) {
 		if len(args) != 2 {
-			return nil, fmt.Errorf("Math.pow expects 2 arguments")
+			return nil, expectExactArityAt("Math.pow", args, 2)
 		}
 		var base float64
 		switch v := args[0].(type) {
@@ -216,7 +216,7 @@ func registerMathBuiltins(env *Env, builtins *Builtins, services RuntimeServices
 		case *NtFloat:
 			base = v.Value
 		default:
-			return nil, fmt.Errorf("Math.pow expects numbers")
+			return nil, expectTypeAt("Math.pow", args[0], "a number")
 		}
 
 		var exp float64
@@ -226,7 +226,7 @@ func registerMathBuiltins(env *Env, builtins *Builtins, services RuntimeServices
 		case *NtFloat:
 			exp = v.Value
 		default:
-			return nil, fmt.Errorf("Math.pow expects numbers")
+			return nil, expectTypeAt("Math.pow", args[1], "a number")
 		}
 
 		return builtins.NewFloat(gomath.Pow(base, exp)), nil
@@ -239,11 +239,11 @@ func registerJSONBuiltins(env *Env, builtins *Builtins) {
 
 	jsonMod.Define("parse", NewBuiltinFunc("JSON.parse", func(args []Object) (Object, error) {
 		if len(args) != 1 {
-			return nil, fmt.Errorf("JSON.parse expects 1 argument")
+			return nil, expectExactArityAt("JSON.parse", args, 1)
 		}
 		s, ok := args[0].(*NtString)
 		if !ok {
-			return nil, fmt.Errorf("JSON.parse expects string, got %T", args[0])
+			return nil, expectTypeAt("JSON.parse", args[0], "string")
 		}
 		var raw interface{}
 		if err := json.Unmarshal([]byte(s.Value), &raw); err != nil {
@@ -254,7 +254,7 @@ func registerJSONBuiltins(env *Env, builtins *Builtins) {
 
 	jsonMod.Define("stringify", NewBuiltinFunc("JSON.stringify", func(args []Object) (Object, error) {
 		if len(args) != 1 {
-			return nil, fmt.Errorf("JSON.stringify expects 1 argument")
+			return nil, expectExactArityAt("JSON.stringify", args, 1)
 		}
 		goVal := newtalkToGo(args[0])
 		data, err := json.Marshal(goVal)
@@ -272,11 +272,11 @@ func registerHTTPBuiltins(env *Env, builtins *Builtins, services RuntimeServices
 
 	httpMod.Define("get", NewBuiltinFunc("HTTP.get", func(args []Object) (Object, error) {
 		if len(args) < 1 {
-			return nil, fmt.Errorf("HTTP.get expects at least 1 argument (url)")
+			return nil, expectArityAt("HTTP.get", args, "at least 1 argument (url)")
 		}
 		url, ok := args[0].(*NtString)
 		if !ok {
-			return nil, fmt.Errorf("HTTP.get expects string url, got %T", args[0])
+			return nil, expectTypeAt("HTTP.get", args[0], "string url")
 		}
 		req, err := newHTTPRequest("GET", url.Value, nil, "")
 		if err != nil {
@@ -299,15 +299,15 @@ func registerHTTPBuiltins(env *Env, builtins *Builtins, services RuntimeServices
 
 	httpMod.Define("post", NewBuiltinFunc("HTTP.post", func(args []Object) (Object, error) {
 		if len(args) < 2 {
-			return nil, fmt.Errorf("HTTP.post expects at least 2 arguments (url, body)")
+			return nil, expectArityAt("HTTP.post", args, "at least 2 arguments (url, body)")
 		}
 		url, ok := args[0].(*NtString)
 		if !ok {
-			return nil, fmt.Errorf("HTTP.post expects string url")
+			return nil, expectTypeAt("HTTP.post", args[0], "string url")
 		}
 		bodyStr, ok := args[1].(*NtString)
 		if !ok {
-			return nil, fmt.Errorf("HTTP.post expects string body")
+			return nil, expectTypeAt("HTTP.post", args[1], "string body")
 		}
 		contentType := "application/json"
 		if len(args) >= 3 {
@@ -343,11 +343,11 @@ func registerEnvBuiltins(env *Env, builtins *Builtins) {
 
 	envMod.Define("get", NewBuiltinFunc("Env.get", func(args []Object) (Object, error) {
 		if len(args) != 1 {
-			return nil, fmt.Errorf("Env.get expects 1 argument")
+			return nil, expectExactArityAt("Env.get", args, 1)
 		}
 		name, ok := args[0].(*NtString)
 		if !ok {
-			return nil, fmt.Errorf("Env.get expects string, got %T", args[0])
+			return nil, expectTypeAt("Env.get", args[0], "string")
 		}
 		val, exists := os.LookupEnv(name.Value)
 		if !exists {
@@ -358,15 +358,15 @@ func registerEnvBuiltins(env *Env, builtins *Builtins) {
 
 	envMod.Define("set", NewBuiltinFunc("Env.set", func(args []Object) (Object, error) {
 		if len(args) != 2 {
-			return nil, fmt.Errorf("Env.set expects 2 arguments")
+			return nil, expectExactArityAt("Env.set", args, 2)
 		}
 		name, ok := args[0].(*NtString)
 		if !ok {
-			return nil, fmt.Errorf("Env.set expects string name")
+			return nil, expectTypeAt("Env.set", args[0], "string name")
 		}
 		value, ok := args[1].(*NtString)
 		if !ok {
-			return nil, fmt.Errorf("Env.set expects string value")
+			return nil, expectTypeAt("Env.set", args[1], "string value")
 		}
 		if err := os.Setenv(name.Value, value.Value); err != nil {
 			return nil, fmt.Errorf("Env.set: %v", err)
@@ -393,11 +393,11 @@ func registerProcessBuiltins(env *Env, builtins *Builtins, services RuntimeServi
 
 	processMod.Define("exec", NewBuiltinFunc("Process.exec", func(args []Object) (Object, error) {
 		if len(args) != 1 {
-			return nil, fmt.Errorf("Process.exec expects 1 argument")
+			return nil, expectExactArityAt("Process.exec", args, 1)
 		}
 		cmdStr, ok := args[0].(*NtString)
 		if !ok {
-			return nil, fmt.Errorf("Process.exec expects string command")
+			return nil, expectTypeAt("Process.exec", args[0], "string command")
 		}
 		result, err := services.ProcessRunner.Run(cmdStr.Value)
 		if err != nil {
