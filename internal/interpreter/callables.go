@@ -83,9 +83,10 @@ func (interp *Interpreter) invokeCallableWithBindings(
 				// Propagate the signal so the owning trampoline can bounce.
 				return nil, err
 			}
-			// We own the trampoline. Pop our frame so that each bounce
-			// does not accumulate frames.
-			interp.popFrame()
+			// We own the trampoline. Each bounce pushes and pops its own
+			// frame inside tc.Callable, so stack depth stays bounded without
+			// touching the current frame. The deferred popFrame above still
+			// fires on exit, which keeps the caller's frame intact.
 			interp.inTrampoline = true
 			for {
 				result, err = tc.Callable(tc.Args)

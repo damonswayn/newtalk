@@ -4681,3 +4681,72 @@ let _result = c.countdown(10000)
 		t.Fatalf("expected 0, got %s", result.String())
 	}
 }
+
+// After a TCO call returns, the caller's frame must still be on the call stack.
+// If the trampoline prematurely pops the caller's frame, a subsequent runtime
+// error reports a stack trace missing the true calling function.
+func TestTCO_CallerFrameSurvivesAfterTrampoline(t *testing.T) {
+	src := `
+func countdown(n) {
+	if (n <= 0) {
+		return 0
+	}
+	return countdown(n - 1)
+}
+func wrapper {
+	let _ = countdown(50)
+	return notDefined
+}
+wrapper()
+`
+	_, err := tryEvalProgram(src)
+	if err == nil {
+		t.Fatal("expected runtime error for undefined name")
+	}
+	re, ok := err.(*RuntimeError)
+	if !ok {
+		t.Fatalf("expected *RuntimeError, got %T: %v", err, err)
+	}
+	found := false
+	for _, f := range re.Stack {
+		if f.Name == "wrapper" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Errorf("stack trace missing 'wrapper' frame after trampoline returned; got: %v", re.Stack)
+	}
+}
+
+// After a TCO call returns via the trampoline, the interpreter's callStack
+// must return to its prior depth. A premature manual pop inside the
+// trampoline double-pops once the deferred popFrame also fires on return.
+func TestTCO_CallStackDepthRestoredAfterTrampoline(t *testing.T) {
+	src := `
+func countdown(n) {
+	if (n <= 0) {
+		return 0
+	}
+	return countdown(n - 1)
+}
+let _result = countdown(20)
+`
+	tokens, err := lexer.Tokenize(src)
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	prog, errs := parser.Parse(tokens)
+	if len(errs) > 0 {
+		t.Fatalf("parse error: %v", errs[0])
+	}
+	interp := MustNew(io.Discard, nil)
+	before := len(interp.callStack)
+	if err := interp.Run(prog); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	after := len(interp.callStack)
+	if after != before {
+		t.Errorf("callStack depth changed after TCO run: before=%d after=%d", before, after)
+	}
+}
