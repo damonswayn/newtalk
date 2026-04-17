@@ -247,14 +247,14 @@ func (interp *Interpreter) EvalNamed(filename string, source string) (runtime.Ob
 	return runtime.NtNilValue, nil
 }
 
-// execDeclChecked runs a declaration and converts signal errors.
-func (interp *Interpreter) execDeclChecked(decl parser.Decl) error {
-	err := interp.execDecl(decl, interp.globals)
+// convertTopLevelSignal turns interpreter signals that escaped to the top
+// level into user-facing RuntimeErrors. Other errors pass through unchanged.
+func (interp *Interpreter) convertTopLevelSignal(err error, pos lexer.Position) error {
 	if err == nil {
 		return nil
 	}
 	if _, ok := err.(*ReturnSignal); ok {
-		return interp.runtimeError(decl.Pos(), "return statement outside of function or block")
+		return interp.runtimeError(pos, "return statement outside of function or block")
 	}
 	if ts, ok := err.(*ThrowSignal); ok {
 		return &RuntimeError{
@@ -266,25 +266,17 @@ func (interp *Interpreter) execDeclChecked(decl parser.Decl) error {
 	return err
 }
 
+// execDeclChecked runs a declaration and converts signal errors.
+func (interp *Interpreter) execDeclChecked(decl parser.Decl) error {
+	return interp.convertTopLevelSignal(interp.execDecl(decl, interp.globals), decl.Pos())
+}
+
 // Run executes a parsed program by evaluating each top-level declaration.
 func (interp *Interpreter) Run(prog *parser.Program) error {
 	interp.dumpAST(prog)
 	for _, decl := range prog.Decls {
 		if err := interp.execDecl(decl, interp.globals); err != nil {
-			if _, ok := err.(*ReturnSignal); ok {
-				return &RuntimeError{
-					Pos:     decl.Pos(),
-					Message: "return statement outside of function or block",
-				}
-			}
-			if ts, ok := err.(*ThrowSignal); ok {
-				return &RuntimeError{
-					Pos:     ts.Pos,
-					Message: fmt.Sprintf("uncaught exception: %s", ts.Value.String()),
-					Stack:   ts.Stack,
-				}
-			}
-			return err
+			return interp.convertTopLevelSignal(err, decl.Pos())
 		}
 	}
 	return nil
