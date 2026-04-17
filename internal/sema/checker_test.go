@@ -4,24 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/damonswayn/newtalk/internal/lexer"
 	"github.com/damonswayn/newtalk/internal/parser"
+	"github.com/damonswayn/newtalk/internal/testutil"
 )
 
 func mustParseProgram(t *testing.T, source string) *parser.Program {
 	t.Helper()
-
-	tokens, err := lexer.Tokenize(source)
-	if err != nil {
-		t.Fatalf("Tokenize: %v", err)
-	}
-
-	prog, errs := parser.Parse(tokens)
-	if len(errs) > 0 {
-		t.Fatalf("Parse: %v", errs[0])
-	}
-
-	return prog
+	return testutil.MustParse(t, source)
 }
 
 func requireSingleDiagnostic(t *testing.T, diags []Diagnostic) Diagnostic {
