@@ -43,7 +43,7 @@ func (interp *Interpreter) eval(expr parser.Expr, env *runtime.Env) (runtime.Obj
 	case *parser.SelfExpr:
 		val, err := env.Get("self")
 		if err != nil {
-			return nil, interp.runtimeError(node.Pos(), err.Error())
+			return nil, interp.runtimeError(node.Pos(), "'self' is only available inside instance methods")
 		}
 		return val, nil
 

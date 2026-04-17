@@ -4719,6 +4719,19 @@ wrapper()
 	}
 }
 
+// Using 'self' outside an instance-method context is a specific mistake
+// that deserves a targeted diagnostic, not the generic "undefined variable"
+// message env.Get would otherwise produce.
+func TestSelfOutsideInstanceMethodHasTargetedError(t *testing.T) {
+	_, err := tryEvalProgram(`let x = self`)
+	if err == nil {
+		t.Fatal("expected error for self at top level")
+	}
+	if !strings.Contains(err.Error(), "'self' is only available inside instance methods") {
+		t.Errorf("unexpected error message: %v", err)
+	}
+}
+
 // A throw raised inside a user-defined operator overload, match comparator,
 // for-in iterator, or subscript assignment must propagate as a ThrowSignal
 // so try/catch can handle it. A Send call site that wraps such signals into
