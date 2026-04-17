@@ -231,9 +231,15 @@ func NewServer(w io.Writer) *Server {
 // Handle dispatches a single JSON-RPC request to the appropriate handler.
 // It returns a Response for requests (those with an ID) and nil for
 // notifications.
-func (s *Server) Handle(req *Request) *Response {
-	switch req.Method {
-	case "initialize":
+// lspMethod is a handler that produces a JSON-RPC response (or nil for
+// notifications). Handlers own their own params unmarshalling via
+// Server.unmarshalParams.
+type lspMethod func(s *Server, req *Request) *Response
+
+// lspMethods is the dispatch table walked by Handle. Adding a new LSP
+// request or notification is a matter of adding one entry here.
+var lspMethods = map[string]lspMethod{
+	"initialize": func(s *Server, req *Request) *Response {
 		return s.respond(req.ID, InitializeResult{
 			Capabilities: ServerCapabilities{
 				TextDocumentSync:       1,
@@ -245,25 +251,19 @@ func (s *Server) Handle(req *Request) *Response {
 				RenameProvider:         true,
 			},
 		})
-
-	case "initialized":
-		return nil
-
-	case "shutdown":
-		return s.respond(req.ID, nil)
-
-	case "exit":
-		return nil
-
-	case "textDocument/didOpen":
+	},
+	"initialized": func(s *Server, req *Request) *Response { return nil },
+	"shutdown":    func(s *Server, req *Request) *Response { return s.respond(req.ID, nil) },
+	"exit":        func(s *Server, req *Request) *Response { return nil },
+	"textDocument/didOpen": func(s *Server, req *Request) *Response {
 		var params DidOpenParams
 		if resp, bail := s.unmarshalParams(req, &params); bail {
 			return resp
 		}
 		s.updateDocument(params.TextDocument.URI, params.TextDocument.Text)
 		return nil
-
-	case "textDocument/didChange":
+	},
+	"textDocument/didChange": func(s *Server, req *Request) *Response {
 		var params DidChangeParams
 		if resp, bail := s.unmarshalParams(req, &params); bail {
 			return resp
@@ -272,8 +272,8 @@ func (s *Server) Handle(req *Request) *Response {
 			s.updateDocument(params.TextDocument.URI, params.ContentChanges[len(params.ContentChanges)-1].Text)
 		}
 		return nil
-
-	case "textDocument/didClose":
+	},
+	"textDocument/didClose": func(s *Server, req *Request) *Response {
 		var params DidCloseParams
 		if resp, bail := s.unmarshalParams(req, &params); bail {
 			return resp
@@ -284,55 +284,59 @@ func (s *Server) Handle(req *Request) *Response {
 		delete(s.allTokens, params.TextDocument.URI)
 		s.mu.Unlock()
 		return nil
-
-	case "textDocument/hover":
+	},
+	"textDocument/hover": func(s *Server, req *Request) *Response {
 		var params TextDocumentPositionParams
 		if resp, bail := s.unmarshalParams(req, &params); bail {
 			return resp
 		}
 		return s.handleHover(req.ID, &params)
-
-	case "textDocument/definition":
+	},
+	"textDocument/definition": func(s *Server, req *Request) *Response {
 		var params TextDocumentPositionParams
 		if resp, bail := s.unmarshalParams(req, &params); bail {
 			return resp
 		}
 		return s.handleDefinition(req.ID, &params)
-
-	case "textDocument/documentSymbol":
+	},
+	"textDocument/documentSymbol": func(s *Server, req *Request) *Response {
 		var params DocumentSymbolParams
 		if resp, bail := s.unmarshalParams(req, &params); bail {
 			return resp
 		}
 		return s.handleDocumentSymbol(req.ID, &params)
-
-	case "textDocument/completion":
+	},
+	"textDocument/completion": func(s *Server, req *Request) *Response {
 		var params CompletionParams
 		if resp, bail := s.unmarshalParams(req, &params); bail {
 			return resp
 		}
 		return s.handleCompletion(req.ID, &params)
-
-	case "textDocument/references":
+	},
+	"textDocument/references": func(s *Server, req *Request) *Response {
 		var params ReferenceParams
 		if resp, bail := s.unmarshalParams(req, &params); bail {
 			return resp
 		}
 		return s.handleReferences(req.ID, &params)
-
-	case "textDocument/rename":
+	},
+	"textDocument/rename": func(s *Server, req *Request) *Response {
 		var params RenameParams
 		if resp, bail := s.unmarshalParams(req, &params); bail {
 			return resp
 		}
 		return s.handleRename(req.ID, &params)
+	},
+}
 
-	default:
-		if req.ID != nil {
-			return &Response{JSONRPC: "2.0", ID: req.ID, Error: &RPCError{Code: -32601, Message: "method not found: " + req.Method}}
-		}
-		return nil
+func (s *Server) Handle(req *Request) *Response {
+	if handler, ok := lspMethods[req.Method]; ok {
+		return handler(s, req)
 	}
+	if req.ID != nil {
+		return &Response{JSONRPC: "2.0", ID: req.ID, Error: &RPCError{Code: -32601, Message: "method not found: " + req.Method}}
+	}
+	return nil
 }
 
 func (s *Server) respond(id interface{}, result interface{}) *Response {
