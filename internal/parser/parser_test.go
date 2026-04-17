@@ -1220,19 +1220,6 @@ func TestParseErrorMissingMethodBody(t *testing.T) {
 	expectError(t, `func foo -> Number`)
 }
 
-func contains(s, substr string) bool {
-	return len(s) >= len(substr) && searchString(s, substr)
-}
-
-func searchString(s, substr string) bool {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return true
-		}
-	}
-	return false
-}
-
 // ---------------------------------------------------------------------------
 // Multiple declarations
 // ---------------------------------------------------------------------------
@@ -1257,7 +1244,7 @@ func TestParseDeepNesting(t *testing.T) {
 	decl := prog.Decls[0].(*LetDecl)
 	// Walk down 4 ParenExprs to find the BinaryExpr.
 	var inner Expr = decl.Value
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		p, ok := inner.(*ParenExpr)
 		if !ok {
 			t.Fatalf("nesting level %d: expected *ParenExpr, got %T", i, inner)
@@ -2122,7 +2109,7 @@ func TestErrorInMethodBodyDoesNotKillClass(t *testing.T) {
 
 func TestErrorCapAt10(t *testing.T) {
 	input := ""
-	for i := 0; i < 15; i++ {
+	for range 15 {
 		input += "let = bad\n"
 	}
 	tokens, err := lexer.Tokenize(input)

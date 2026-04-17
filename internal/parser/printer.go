@@ -60,7 +60,7 @@ func PrintBlockLit(bl *BlockLit) string {
 func writeExpr(b *strings.Builder, expr Expr) {
 	switch e := expr.(type) {
 	case *IntLit:
-		b.WriteString(fmt.Sprintf("%d", e.Value))
+		fmt.Fprintf(b, "%d", e.Value)
 
 	case *FloatLit:
 		b.WriteString(strconv.FormatFloat(e.Value, 'f', -1, 64))
@@ -162,7 +162,7 @@ func writeExpr(b *strings.Builder, expr Expr) {
 		writeExpr(b, e.Right)
 
 	default:
-		b.WriteString(fmt.Sprintf("/* unknown expr %T */", expr))
+		fmt.Fprintf(b, "/* unknown expr %T */", expr)
 	}
 }
 
@@ -440,7 +440,7 @@ func writeStmt(b *strings.Builder, stmt Stmt, indent int) {
 		writeVarDecl(b, s)
 
 	default:
-		b.WriteString(fmt.Sprintf("/* unknown stmt %T */", stmt))
+		fmt.Fprintf(b, "/* unknown stmt %T */", stmt)
 	}
 }
 
@@ -536,7 +536,7 @@ func writeDecl(b *strings.Builder, decl Decl, indent int) {
 		writeStmt(b, d.Stmt, indent)
 
 	default:
-		b.WriteString(fmt.Sprintf("/* unknown decl %T */", decl))
+		fmt.Fprintf(b, "/* unknown decl %T */", decl)
 	}
 }
 
