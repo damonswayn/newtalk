@@ -121,6 +121,23 @@ func (p *Parser) match(tt lexer.TokenType) bool {
 	return false
 }
 
+// parseDeclBody loops over a brace-delimited body, invoking dispatch for
+// each member token. dispatch is expected to parse one member starting at
+// the current token and return a non-nil error if parsing fails. Errors
+// are recorded via addError and followed by syncToStmt; returns
+// errTooManyErrors once the cap is reached so callers can bail.
+func (p *Parser) parseDeclBody(dispatch func() error) error {
+	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
+		if err := dispatch(); err != nil {
+			if p.addError(err) != nil {
+				return errTooManyErrors
+			}
+			p.syncToStmt()
+		}
+	}
+	return nil
+}
+
 // parseMorePlusIdents reads zero-or-more "+ Ident" pairs and appends each
 // identifier's literal to dst. Used for trailing class trait and protocol
 // lists (e.g. ": Base + Trait1 + Trait2").
@@ -314,33 +331,27 @@ func (p *Parser) parseActorDecl() (*ActorDecl, error) {
 	var vars []ActorVar
 	var methods []MethodDecl
 
-	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
-		var bodyErr error
+	if err := p.parseDeclBody(func() error {
 		switch p.current().Type {
 		case lexer.TokenVar:
 			v, err := p.parseActorVar()
 			if err != nil {
-				bodyErr = err
-			} else {
-				vars = append(vars, v)
+				return err
 			}
+			vars = append(vars, v)
+			return nil
 		case lexer.TokenFunc:
 			m, err := p.parseMethodDecl(false, true)
 			if err != nil {
-				bodyErr = err
-			} else {
-				methods = append(methods, *m)
+				return err
 			}
+			methods = append(methods, *m)
+			return nil
 		default:
-			bodyErr = p.errorf("unexpected %s in actor body (expected 'var' or 'func')", p.current().Type)
+			return p.errorf("unexpected %s in actor body (expected 'var' or 'func')", p.current().Type)
 		}
-		if bodyErr != nil {
-			if p.addError(bodyErr) != nil {
-				return nil, errTooManyErrors
-			}
-			p.syncToStmt()
-			continue
-		}
+	}); err != nil {
+		return nil, err
 	}
 
 	if _, err := p.expect(lexer.TokenRBrace); err != nil {
@@ -600,40 +611,34 @@ func (p *Parser) parseClassDecl() (*ClassDecl, error) {
 	var ivars []InstanceVar
 	var methods []MethodDecl
 
-	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
-		var bodyErr error
+	if err := p.parseDeclBody(func() error {
 		switch p.current().Type {
 		case lexer.TokenLet, lexer.TokenVar:
 			ivar, err := p.parseInstanceVar()
 			if err != nil {
-				bodyErr = err
-			} else {
-				ivars = append(ivars, ivar...)
+				return err
 			}
+			ivars = append(ivars, ivar...)
+			return nil
 		case lexer.TokenFunc:
 			m, err := p.parseMethodDecl(false, true)
 			if err != nil {
-				bodyErr = err
-			} else {
-				methods = append(methods, *m)
+				return err
 			}
+			methods = append(methods, *m)
+			return nil
 		case lexer.TokenClassFunc:
 			m, err := p.parseMethodDecl(true, true)
 			if err != nil {
-				bodyErr = err
-			} else {
-				methods = append(methods, *m)
+				return err
 			}
+			methods = append(methods, *m)
+			return nil
 		default:
-			bodyErr = p.errorf("unexpected %s in class body (expected 'let', 'var', 'func', or 'class func')", p.current().Type)
+			return p.errorf("unexpected %s in class body (expected 'let', 'var', 'func', or 'class func')", p.current().Type)
 		}
-		if bodyErr != nil {
-			if p.addError(bodyErr) != nil {
-				return nil, errTooManyErrors
-			}
-			p.syncToStmt()
-			continue
-		}
+	}); err != nil {
+		return nil, err
 	}
 
 	if _, err := p.expect(lexer.TokenRBrace); err != nil {
@@ -705,32 +710,26 @@ func (p *Parser) parseTraitDecl() (*TraitDecl, error) {
 	var required []MethodDecl
 	var provided []MethodDecl
 
-	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
-		var bodyErr error
+	if err := p.parseDeclBody(func() error {
 		if p.match(lexer.TokenRequire) {
 			m, err := p.parseMethodDecl(false, false)
 			if err != nil {
-				bodyErr = err
-			} else {
-				required = append(required, *m)
+				return err
 			}
-		} else if p.check(lexer.TokenFunc) {
+			required = append(required, *m)
+			return nil
+		}
+		if p.check(lexer.TokenFunc) {
 			m, err := p.parseMethodDecl(false, true)
 			if err != nil {
-				bodyErr = err
-			} else {
-				provided = append(provided, *m)
+				return err
 			}
-		} else {
-			bodyErr = p.errorf("unexpected %s in trait body (expected 'require func' or 'func')", p.current().Type)
+			provided = append(provided, *m)
+			return nil
 		}
-		if bodyErr != nil {
-			if p.addError(bodyErr) != nil {
-				return nil, errTooManyErrors
-			}
-			p.syncToStmt()
-			continue
-		}
+		return p.errorf("unexpected %s in trait body (expected 'require func' or 'func')", p.current().Type)
+	}); err != nil {
+		return nil, err
 	}
 
 	if _, err := p.expect(lexer.TokenRBrace); err != nil {
@@ -770,27 +769,21 @@ func (p *Parser) parseProtocolDecl() (*ProtocolDecl, error) {
 	}
 
 	var methods []MethodDecl
-	for !p.check(lexer.TokenRBrace) && !p.check(lexer.TokenEOF) {
-		var bodyErr error
+	if err := p.parseDeclBody(func() error {
 		if !p.check(lexer.TokenFunc) {
-			bodyErr = p.errorf("unexpected %s in protocol body (expected 'func')", p.current().Type)
-		} else {
-			m, err := p.parseMethodDecl(false, false)
-			if err != nil {
-				bodyErr = err
-			} else if m.Body != nil {
-				bodyErr = p.errorf("protocol methods cannot have bodies")
-			} else {
-				methods = append(methods, *m)
-			}
+			return p.errorf("unexpected %s in protocol body (expected 'func')", p.current().Type)
 		}
-		if bodyErr != nil {
-			if p.addError(bodyErr) != nil {
-				return nil, errTooManyErrors
-			}
-			p.syncToStmt()
-			continue
+		m, err := p.parseMethodDecl(false, false)
+		if err != nil {
+			return err
 		}
+		if m.Body != nil {
+			return p.errorf("protocol methods cannot have bodies")
+		}
+		methods = append(methods, *m)
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 
 	if _, err := p.expect(lexer.TokenRBrace); err != nil {
