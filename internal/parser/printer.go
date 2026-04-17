@@ -349,50 +349,22 @@ func writeMatchExpr(b *strings.Builder, me *MatchExpr, indent int) {
 
 func writeInterpolatedString(b *strings.Builder, is *InterpolatedString) {
 	b.WriteByte('"')
-	for i, part := range is.Parts {
+	for _, part := range is.Parts {
 		if sl, ok := part.(*StringLit); ok {
-			writeEscapedStringInterp(b, sl.Value)
-		} else {
-			// Even-indexed parts are string segments, odd-indexed are interpolated exprs.
-			// But the layout is: StringLit, Expr, StringLit, Expr, ..., StringLit.
-			// Non-StringLit parts are interpolation expressions.
-			_ = i
-			b.WriteString("#{")
-			writeExpr(b, part)
-			b.WriteByte('}')
+			writeEscapedString(b, sl.Value)
+			continue
 		}
+		b.WriteString("#{")
+		writeExpr(b, part)
+		b.WriteByte('}')
 	}
 	b.WriteByte('"')
 }
 
-// writeEscapedString writes a string value with escape sequences restored,
-// suitable for a plain (non-interpolated) string literal.
+// writeEscapedString writes a string value with escape sequences restored.
+// Covers both plain literals and interpolation segments; # is always escaped
+// because in either context "#{" would be misread as an interpolation opener.
 func writeEscapedString(b *strings.Builder, s string) {
-	for _, r := range s {
-		switch r {
-		case '\n':
-			b.WriteString(`\n`)
-		case '\t':
-			b.WriteString(`\t`)
-		case '\\':
-			b.WriteString(`\\`)
-		case '"':
-			b.WriteString(`\"`)
-		case '\000':
-			b.WriteString(`\0`)
-		case '#':
-			// In a plain string, # followed by { would start interpolation.
-			// Escape # to be safe.
-			b.WriteString(`\#`)
-		default:
-			b.WriteRune(r)
-		}
-	}
-}
-
-// writeEscapedStringInterp writes a string segment inside an interpolated string.
-// Same escaping as writeEscapedString.
-func writeEscapedStringInterp(b *strings.Builder, s string) {
 	for _, r := range s {
 		switch r {
 		case '\n':
