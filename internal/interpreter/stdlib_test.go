@@ -87,6 +87,18 @@ func TestStdlibFloatMethodsRegistered(t *testing.T) {
 	}
 }
 
+func TestStdlibRangeMethodsRegistered(t *testing.T) {
+	interp := newTestInterpreter(t, io.Discard, strings.NewReader(""))
+	rangeClass := builtinClass(t, interp, "Range")
+	expected := []string{"map", "filter", "reject", "reduce", "inject", "first", "last", "isEmpty",
+		"flatMap", "contains", "detect", "anySatisfy", "allSatisfy", "indexOf", "toArray"}
+	for _, sel := range expected {
+		if _, ok := rangeClass.Lookup(sel); !ok {
+			t.Errorf("Range class missing method %q", sel)
+		}
+	}
+}
+
 func builtinClass(t *testing.T, interp *Interpreter, name string) *runtime.NtClass {
 	t.Helper()
 
@@ -234,6 +246,102 @@ func TestStdlibMethodsEndToEnd(t *testing.T) {
 			let _r = 1.5.max(2.5)
 		`), 2.5)
 	})
+
+	t.Run("Range.map", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+			let _r = (1..4).map((x) => x * 10).at(2)
+		`), 30)
+	})
+
+	t.Run("Range.filter", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+			let _r = (1..10).filter((x) => x > 5).length
+		`), 4)
+	})
+
+	t.Run("Range.reduce", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+			let _r = (1..5).reduce(0, (acc, x) => acc + x)
+		`), 10)
+	})
+
+	t.Run("Range.first", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+			let _r = (3..10).first
+		`), 3)
+	})
+
+	t.Run("Range.last", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+			let _r = (3..10).last
+		`), 9)
+	})
+
+	t.Run("Range.contains", func(t *testing.T) {
+		assertBool(t, evalProgram(t, `
+			let _r = (1..5).contains(3)
+		`), true)
+	})
+
+	t.Run("Range.isEmpty", func(t *testing.T) {
+		assertBool(t, evalProgram(t, `
+			let _r = (5..5).isEmpty
+		`), true)
+	})
+
+	t.Run("Range.toArray", func(t *testing.T) {
+		assertInt(t, evalProgram(t, `
+			let _r = (1..4).toArray.length
+		`), 3)
+	})
+}
+
+// ---------------------------------------------------------------------------
+// Reflection consistency: every selector reported by .selectors must respond.
+// ---------------------------------------------------------------------------
+
+func TestReflectionPromisesHoldForBuiltinCollections(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+	}{
+		{"Array", `let _r = [1, 2, 3]`},
+		{"Range", `let _r = 1..5`},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			obj, err := tryEvalProgram(tc.source)
+			if err != nil {
+				t.Fatalf("eval: %v", err)
+			}
+			selectorsObj, err := obj.Send("selectors", nil)
+			if err != nil {
+				t.Fatalf("selectors: %v", err)
+			}
+			arr, ok := selectorsObj.(*runtime.NtArray)
+			if !ok {
+				t.Fatalf("selectors did not return NtArray, got %T", selectorsObj)
+			}
+			for _, el := range arr.Elements {
+				sym, ok := el.(*runtime.NtSymbol)
+				if !ok {
+					t.Errorf("selector element %T is not NtSymbol", el)
+					continue
+				}
+				respObj, err := obj.Send("respondsTo", []runtime.Object{sym})
+				if err != nil {
+					t.Errorf("respondsTo(%q): %v", sym.Name, err)
+					continue
+				}
+				respBool, ok := respObj.(*runtime.NtBool)
+				if !ok || !respBool.Value {
+					t.Errorf("%s advertises selector %q via .selectors but respondsTo reports false",
+						tc.name, sym.Name)
+				}
+			}
+		})
+	}
 }
 
 // ---------------------------------------------------------------------------

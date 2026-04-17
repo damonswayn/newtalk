@@ -407,6 +407,11 @@ func (r *NtRange) Send(sel string, args []Object) (Object, error) {
 		return NewRangeIteratorWithBuiltins(r.Start, r.End, builtins), nil
 
 	default:
+		if class := r.Class(); class != nil {
+			if m, ok := class.Lookup(sel); ok {
+				return m.Fn(r, args)
+			}
+		}
 		return nil, fmt.Errorf("NtRange does not understand %q", sel)
 	}
 }

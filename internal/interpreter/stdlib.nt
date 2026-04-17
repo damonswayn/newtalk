@@ -153,6 +153,9 @@ trait ArrayAccess {
     require func length
 }
 
+// Range reopening: mix in Iterable. Range is read-only so no extra methods.
+class Range : Iterable {}
+
 // Array reopening: mix in Iterable, keep Array-specific methods
 class Array : Iterable {
     func reverse {
