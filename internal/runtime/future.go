@@ -54,9 +54,9 @@ func (f *NtFuture) Await() (Object, error) {
 
 // Send implements the Object interface for message passing.
 func (f *NtFuture) Send(sel string, args []Object) (Object, error) {
-	if result, handled, err := handleReflectionSend("future", f, sel, args, func(target string) bool {
-		return supportsSelector(target, "done", "toString")
-	}); handled {
+	if result, handled, err := handleReflectionSendList("future", f, nil, sel, args,
+		"done", "toString",
+	); handled {
 		return result, err
 	}
 

@@ -20,9 +20,9 @@ func NewBlock(params []string, fn func(args []Object, closureEnv *Env) (Object, 
 }
 
 func (b *NtBlock) Send(sel string, args []Object) (Object, error) {
-	if result, handled, err := handleReflectionSend("block", b, sel, args, func(target string) bool {
-		return supportsSelector(target, "call", "toString")
-	}); handled {
+	if result, handled, err := handleReflectionSendList("block", b, nil, sel, args,
+		"call", "toString",
+	); handled {
 		return result, err
 	}
 
@@ -54,9 +54,9 @@ func NewBuiltinFunc(name string, fn func(args []Object) (Object, error)) *NtBuil
 }
 
 func (f *NtBuiltinFunc) Send(sel string, args []Object) (Object, error) {
-	if result, handled, err := handleReflectionSend(f.Name, f, sel, args, func(target string) bool {
-		return supportsSelector(target, "call", "toString")
-	}); handled {
+	if result, handled, err := handleReflectionSendList(f.Name, f, nil, sel, args,
+		"call", "toString",
+	); handled {
 		return result, err
 	}
 

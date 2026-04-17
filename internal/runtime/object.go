@@ -34,9 +34,9 @@ type NtInteger struct {
 }
 
 func (n *NtInteger) Send(sel string, args []Object) (Object, error) {
-	if result, handled, err := handleReflectionSend("NtInteger", n, sel, args, func(target string) bool {
-		return supportsSelectorWithClass(n.Class(), target, "+", "-", "*", "/", "%", "==", "!=", "<", ">", "<=", ">=", "sqrt", "toString", "toFloat")
-	}); handled {
+	if result, handled, err := handleReflectionSendList("NtInteger", n, n.Class(), sel, args,
+		"+", "-", "*", "/", "%", "==", "!=", "<", ">", "<=", ">=", "sqrt", "toString", "toFloat",
+	); handled {
 		return result, err
 	}
 
@@ -99,41 +99,18 @@ func (n *NtInteger) Send(sel string, args []Object) (Object, error) {
 
 func (n *NtInteger) arithmetic(sel string, other *NtInteger) (Object, error) {
 	builtins := BuiltinsFor(n)
-	switch sel {
-	case "+":
-		return builtins.NewInteger(n.Value + other.Value), nil
-	case "-":
-		return builtins.NewInteger(n.Value - other.Value), nil
-	case "*":
-		return builtins.NewInteger(n.Value * other.Value), nil
-	case "/":
-		if other.Value == 0 {
-			return nil, fmt.Errorf("NtInteger division by zero")
-		}
-		return builtins.NewInteger(n.Value / other.Value), nil
-	case "%":
+	wrap := func(v int64) Object { return builtins.NewInteger(v) }
+	if sel == "%" {
 		if other.Value == 0 {
 			return nil, fmt.Errorf("NtInteger modulo by zero")
 		}
-		return builtins.NewInteger(n.Value % other.Value), nil
-	default:
-		return nil, fmt.Errorf("NtInteger does not understand %q", sel)
+		return wrap(n.Value % other.Value), nil
 	}
+	return numericBasicOp(sel, n.Value, other.Value, "NtInteger", wrap)
 }
 
 func (n *NtInteger) compare(sel string, other *NtInteger) (Object, error) {
-	switch sel {
-	case "<":
-		return NewBool(n.Value < other.Value), nil
-	case ">":
-		return NewBool(n.Value > other.Value), nil
-	case "<=":
-		return NewBool(n.Value <= other.Value), nil
-	case ">=":
-		return NewBool(n.Value >= other.Value), nil
-	default:
-		return nil, fmt.Errorf("NtInteger does not understand %q", sel)
-	}
+	return numericCompare(sel, n.Value, other.Value, "NtInteger")
 }
 
 func (n *NtInteger) Class() *NtClass { return BuiltinsFor(n).IntegerClass }
@@ -158,9 +135,9 @@ type NtFloat struct {
 }
 
 func (n *NtFloat) Send(sel string, args []Object) (Object, error) {
-	if result, handled, err := handleReflectionSend("NtFloat", n, sel, args, func(target string) bool {
-		return supportsSelectorWithClass(n.Class(), target, "+", "-", "*", "/", "==", "!=", "<", ">", "<=", ">=", "sqrt", "toString", "toInteger")
-	}); handled {
+	if result, handled, err := handleReflectionSendList("NtFloat", n, n.Class(), sel, args,
+		"+", "-", "*", "/", "==", "!=", "<", ">", "<=", ">=", "sqrt", "toString", "toInteger",
+	); handled {
 		return result, err
 	}
 
@@ -222,35 +199,55 @@ func (n *NtFloat) Send(sel string, args []Object) (Object, error) {
 
 func (n *NtFloat) arithmetic(sel string, other *NtFloat) (Object, error) {
 	builtins := BuiltinsFor(n)
-	switch sel {
-	case "+":
-		return builtins.NewFloat(n.Value + other.Value), nil
-	case "-":
-		return builtins.NewFloat(n.Value - other.Value), nil
-	case "*":
-		return builtins.NewFloat(n.Value * other.Value), nil
-	case "/":
-		if other.Value == 0 {
-			return nil, fmt.Errorf("NtFloat division by zero")
-		}
-		return builtins.NewFloat(n.Value / other.Value), nil
-	default:
-		return nil, fmt.Errorf("NtFloat does not understand %q", sel)
-	}
+	return numericBasicOp(sel, n.Value, other.Value, "NtFloat", func(v float64) Object { return builtins.NewFloat(v) })
 }
 
 func (n *NtFloat) compare(sel string, other *NtFloat) (Object, error) {
+	return numericCompare(sel, n.Value, other.Value, "NtFloat")
+}
+
+// numericValue is the Go type constraint shared by NtInteger.Value and
+// NtFloat.Value for the arithmetic and comparison helpers below.
+type numericValue interface {
+	int64 | float64
+}
+
+// numericBasicOp handles "+", "-", "*", "/" for a pair of values of the
+// same numeric Go type, wrapping the result via wrap. Division by zero
+// produces a typed runtime error.
+func numericBasicOp[T numericValue](sel string, left, right T, typeName string, wrap func(T) Object) (Object, error) {
+	switch sel {
+	case "+":
+		return wrap(left + right), nil
+	case "-":
+		return wrap(left - right), nil
+	case "*":
+		return wrap(left * right), nil
+	case "/":
+		var zero T
+		if right == zero {
+			return nil, fmt.Errorf("%s division by zero", typeName)
+		}
+		return wrap(left / right), nil
+	default:
+		return nil, fmt.Errorf("%s does not understand %q", typeName, sel)
+	}
+}
+
+// numericCompare handles the four ordering selectors uniformly for any
+// comparable numeric Go type.
+func numericCompare[T numericValue](sel string, left, right T, typeName string) (Object, error) {
 	switch sel {
 	case "<":
-		return NewBool(n.Value < other.Value), nil
+		return NewBool(left < right), nil
 	case ">":
-		return NewBool(n.Value > other.Value), nil
+		return NewBool(left > right), nil
 	case "<=":
-		return NewBool(n.Value <= other.Value), nil
+		return NewBool(left <= right), nil
 	case ">=":
-		return NewBool(n.Value >= other.Value), nil
+		return NewBool(left >= right), nil
 	default:
-		return nil, fmt.Errorf("NtFloat does not understand %q", sel)
+		return nil, fmt.Errorf("%s does not understand %q", typeName, sel)
 	}
 }
 
@@ -276,13 +273,11 @@ type NtString struct {
 }
 
 func (n *NtString) Send(sel string, args []Object) (Object, error) {
-	if result, handled, err := handleReflectionSend("NtString", n, sel, args, func(target string) bool {
-		return supportsSelector(target,
-			"++", "length", "==", "!=", "<", "split", "contains", "trim", "toUpper", "toLower",
-			"substring", "matchesRegex", "findRegex", "findAllRegex", "replaceRegex", "startsWith",
-			"endsWith", "replace", "repeat", "padLeft", "padRight", "toString", "toInteger", "toFloat",
-		)
-	}); handled {
+	if result, handled, err := handleReflectionSendList("NtString", n, nil, sel, args,
+		"++", "length", "==", "!=", "<", "split", "contains", "trim", "toUpper", "toLower",
+		"substring", "matchesRegex", "findRegex", "findAllRegex", "replaceRegex", "startsWith",
+		"endsWith", "replace", "repeat", "padLeft", "padRight", "toString", "toInteger", "toFloat",
+	); handled {
 		return result, err
 	}
 
@@ -377,74 +372,8 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		}
 		return builtins.NewString(string(runes[start:end])), nil
 
-	case "matchesRegex":
-		if len(args) != 1 {
-			return nil, expectExactArity("NtString", "matchesRegex", args, 1)
-		}
-		pattern, err := expectTypedArg[*NtString]("NtString", "matchesRegex", args, 0, "*NtString pattern")
-		if err != nil {
-			return nil, err
-		}
-		re, err := regexp.Compile(pattern.Value)
-		if err != nil {
-			return nil, fmt.Errorf("NtString \"matchesRegex\" invalid pattern: %v", err)
-		}
-		return NewBool(re.MatchString(n.Value)), nil
-
-	case "findRegex":
-		if len(args) != 1 {
-			return nil, expectExactArity("NtString", "findRegex", args, 1)
-		}
-		pattern, err := expectTypedArg[*NtString]("NtString", "findRegex", args, 0, "*NtString pattern")
-		if err != nil {
-			return nil, err
-		}
-		re, err := regexp.Compile(pattern.Value)
-		if err != nil {
-			return nil, fmt.Errorf("NtString \"findRegex\" invalid pattern: %v", err)
-		}
-		match := re.FindString(n.Value)
-		if match == "" {
-			return NtNilValue, nil
-		}
-		return builtins.NewString(match), nil
-
-	case "findAllRegex":
-		if len(args) != 1 {
-			return nil, expectExactArity("NtString", "findAllRegex", args, 1)
-		}
-		pattern, err := expectTypedArg[*NtString]("NtString", "findAllRegex", args, 0, "*NtString pattern")
-		if err != nil {
-			return nil, err
-		}
-		re, err := regexp.Compile(pattern.Value)
-		if err != nil {
-			return nil, fmt.Errorf("NtString \"findAllRegex\" invalid pattern: %v", err)
-		}
-		matches := re.FindAllString(n.Value, -1)
-		elements := make([]Object, len(matches))
-		for i, m := range matches {
-			elements[i] = builtins.NewString(m)
-		}
-		return builtins.NewArray(elements), nil
-
-	case "replaceRegex":
-		if len(args) != 2 {
-			return nil, expectExactArity("NtString", "replaceRegex", args, 2)
-		}
-		pattern, err := expectTypedArg[*NtString]("NtString", "replaceRegex", args, 0, "*NtString pattern")
-		if err != nil {
-			return nil, err
-		}
-		replacement, err := expectTypedArg[*NtString]("NtString", "replaceRegex", args, 1, "*NtString replacement")
-		if err != nil {
-			return nil, err
-		}
-		re, err := regexp.Compile(pattern.Value)
-		if err != nil {
-			return nil, fmt.Errorf("NtString \"replaceRegex\" invalid pattern: %v", err)
-		}
-		return builtins.NewString(re.ReplaceAllString(n.Value, replacement.Value)), nil
+	case "matchesRegex", "findRegex", "findAllRegex", "replaceRegex":
+		return n.sendRegex(sel, args, builtins)
 
 	case "startsWith":
 		if len(args) != 1 {
@@ -490,41 +419,8 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 		}
 		return builtins.NewString(strings.Repeat(n.Value, int(count.Value))), nil
 
-	case "padLeft":
-		if len(args) != 2 {
-			return nil, expectArityMessage("NtString", "padLeft", args, "2 arguments")
-		}
-		width, err := expectTypedArg[*NtInteger]("NtString", "padLeft", args, 0, "integer width")
-		if err != nil {
-			return nil, err
-		}
-		pad, err := expectTypedArg[*NtString]("NtString", "padLeft", args, 1, "string pad char")
-		if err != nil {
-			return nil, err
-		}
-		s := n.Value
-		for utf8.RuneCountInString(s) < int(width.Value) {
-			s = pad.Value + s
-		}
-		return builtins.NewString(s), nil
-
-	case "padRight":
-		if len(args) != 2 {
-			return nil, expectArityMessage("NtString", "padRight", args, "2 arguments")
-		}
-		width, err := expectTypedArg[*NtInteger]("NtString", "padRight", args, 0, "integer width")
-		if err != nil {
-			return nil, err
-		}
-		pad, err := expectTypedArg[*NtString]("NtString", "padRight", args, 1, "string pad char")
-		if err != nil {
-			return nil, err
-		}
-		s := n.Value
-		for utf8.RuneCountInString(s) < int(width.Value) {
-			s = s + pad.Value
-		}
-		return builtins.NewString(s), nil
+	case "padLeft", "padRight":
+		return n.sendPad(sel, args, builtins)
 
 	case "toString":
 		return n, nil
@@ -546,6 +442,106 @@ func (n *NtString) Send(sel string, args []Object) (Object, error) {
 	default:
 		return nil, fmt.Errorf("NtString does not understand %q", sel)
 	}
+}
+
+// sendRegex handles the four regex-based string selectors. Callers must
+// dispatch the right selector names; sel is one of matchesRegex,
+// findRegex, findAllRegex, replaceRegex.
+func (n *NtString) sendRegex(sel string, args []Object, builtins *Builtins) (Object, error) {
+	switch sel {
+	case "matchesRegex":
+		if len(args) != 1 {
+			return nil, expectExactArity("NtString", sel, args, 1)
+		}
+		pattern, err := expectTypedArg[*NtString]("NtString", sel, args, 0, "*NtString pattern")
+		if err != nil {
+			return nil, err
+		}
+		re, err := regexp.Compile(pattern.Value)
+		if err != nil {
+			return nil, fmt.Errorf("NtString %q invalid pattern: %v", sel, err)
+		}
+		return NewBool(re.MatchString(n.Value)), nil
+	case "findRegex":
+		if len(args) != 1 {
+			return nil, expectExactArity("NtString", sel, args, 1)
+		}
+		pattern, err := expectTypedArg[*NtString]("NtString", sel, args, 0, "*NtString pattern")
+		if err != nil {
+			return nil, err
+		}
+		re, err := regexp.Compile(pattern.Value)
+		if err != nil {
+			return nil, fmt.Errorf("NtString %q invalid pattern: %v", sel, err)
+		}
+		match := re.FindString(n.Value)
+		if match == "" {
+			return NtNilValue, nil
+		}
+		return builtins.NewString(match), nil
+	case "findAllRegex":
+		if len(args) != 1 {
+			return nil, expectExactArity("NtString", sel, args, 1)
+		}
+		pattern, err := expectTypedArg[*NtString]("NtString", sel, args, 0, "*NtString pattern")
+		if err != nil {
+			return nil, err
+		}
+		re, err := regexp.Compile(pattern.Value)
+		if err != nil {
+			return nil, fmt.Errorf("NtString %q invalid pattern: %v", sel, err)
+		}
+		matches := re.FindAllString(n.Value, -1)
+		elements := make([]Object, len(matches))
+		for i, m := range matches {
+			elements[i] = builtins.NewString(m)
+		}
+		return builtins.NewArray(elements), nil
+	case "replaceRegex":
+		if len(args) != 2 {
+			return nil, expectExactArity("NtString", sel, args, 2)
+		}
+		pattern, err := expectTypedArg[*NtString]("NtString", sel, args, 0, "*NtString pattern")
+		if err != nil {
+			return nil, err
+		}
+		replacement, err := expectTypedArg[*NtString]("NtString", sel, args, 1, "*NtString replacement")
+		if err != nil {
+			return nil, err
+		}
+		re, err := regexp.Compile(pattern.Value)
+		if err != nil {
+			return nil, fmt.Errorf("NtString %q invalid pattern: %v", sel, err)
+		}
+		return builtins.NewString(re.ReplaceAllString(n.Value, replacement.Value)), nil
+	default:
+		return nil, fmt.Errorf("NtString does not understand %q", sel)
+	}
+}
+
+// sendPad handles padLeft and padRight. Both take (width, padChar) and
+// repeatedly prepend or append padChar until width is reached.
+func (n *NtString) sendPad(sel string, args []Object, builtins *Builtins) (Object, error) {
+	if len(args) != 2 {
+		return nil, expectArityMessage("NtString", sel, args, "2 arguments")
+	}
+	width, err := expectTypedArg[*NtInteger]("NtString", sel, args, 0, "integer width")
+	if err != nil {
+		return nil, err
+	}
+	pad, err := expectTypedArg[*NtString]("NtString", sel, args, 1, "string pad char")
+	if err != nil {
+		return nil, err
+	}
+	s := n.Value
+	for utf8.RuneCountInString(s) < int(width.Value) {
+		if sel == "padLeft" {
+			s = pad.Value + s
+		} else {
+			s = s + pad.Value
+		}
+	}
+	return builtins.NewString(s), nil
 }
 
 func (n *NtString) Class() *NtClass { return nil }
@@ -575,9 +571,9 @@ type NtBool struct {
 }
 
 func (n *NtBool) Send(sel string, args []Object) (Object, error) {
-	if result, handled, err := handleReflectionSend("NtBool", n, sel, args, func(target string) bool {
-		return supportsSelector(target, "!", "&&", "||", "==", "!=", "toString")
-	}); handled {
+	if result, handled, err := handleReflectionSendList("NtBool", n, nil, sel, args,
+		"!", "&&", "||", "==", "!=", "toString",
+	); handled {
 		return result, err
 	}
 
@@ -657,9 +653,9 @@ var NtNilValue = &NtNil{}
 type NtNil struct{}
 
 func (n *NtNil) Send(sel string, args []Object) (Object, error) {
-	if result, handled, err := handleReflectionSend("NtNil", n, sel, args, func(target string) bool {
-		return supportsSelector(target, "==", "!=", "toString")
-	}); handled {
+	if result, handled, err := handleReflectionSendList("NtNil", n, nil, sel, args,
+		"==", "!=", "toString",
+	); handled {
 		return result, err
 	}
 
@@ -702,9 +698,9 @@ type NtSymbol struct {
 }
 
 func (n *NtSymbol) Send(sel string, args []Object) (Object, error) {
-	if result, handled, err := handleReflectionSend("NtSymbol", n, sel, args, func(target string) bool {
-		return supportsSelector(target, "==", "!=", "toString")
-	}); handled {
+	if result, handled, err := handleReflectionSendList("NtSymbol", n, nil, sel, args,
+		"==", "!=", "toString",
+	); handled {
 		return result, err
 	}
 

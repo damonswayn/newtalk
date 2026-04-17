@@ -5,6 +5,24 @@ import (
 	"sort"
 )
 
+// handleReflectionSendList is the common form of handleReflectionSend for
+// types whose "understands" set is a fixed list of native selectors plus
+// whatever the class method table (if any) exposes. class may be nil for
+// types without a class. Most call sites should prefer this over the
+// closure form.
+func handleReflectionSendList(
+	receiverType string,
+	self Object,
+	class *NtClass,
+	sel string,
+	args []Object,
+	native ...string,
+) (Object, bool, error) {
+	return handleReflectionSend(receiverType, self, sel, args, func(target string) bool {
+		return supportsSelectorWithClass(class, target, native...)
+	})
+}
+
 func handleReflectionSend(
 	receiverType string,
 	self Object,

@@ -14,9 +14,9 @@ func NewArrayIterator(elements []Object) *NtArrayIterator {
 }
 
 func (it *NtArrayIterator) Send(sel string, args []Object) (Object, error) {
-	if result, handled, err := handleReflectionSend("ArrayIterator", it, sel, args, func(target string) bool {
-		return supportsSelector(target, "next", "toString")
-	}); handled {
+	if result, handled, err := handleReflectionSendList("ArrayIterator", it, nil, sel, args,
+		"next", "toString",
+	); handled {
 		return result, err
 	}
 
@@ -55,9 +55,9 @@ func NewRangeIteratorWithBuiltins(start, end int64, builtins *Builtins) *NtRange
 }
 
 func (it *NtRangeIterator) Send(sel string, args []Object) (Object, error) {
-	if result, handled, err := handleReflectionSend("RangeIterator", it, sel, args, func(target string) bool {
-		return supportsSelector(target, "next", "toString")
-	}); handled {
+	if result, handled, err := handleReflectionSendList("RangeIterator", it, nil, sel, args,
+		"next", "toString",
+	); handled {
 		return result, err
 	}
 

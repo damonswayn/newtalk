@@ -16,9 +16,9 @@ func NewMessage(selector string, args []Object) *NtMessage {
 }
 
 func (m *NtMessage) Send(sel string, args []Object) (Object, error) {
-	if result, handled, err := handleReflectionSend("Message", m, sel, args, func(target string) bool {
-		return supportsSelector(target, "selector", "selectorString", "arguments", "argumentCount", "sendTo", "==", "!=", "toString")
-	}); handled {
+	if result, handled, err := handleReflectionSendList("Message", m, nil, sel, args,
+		"selector", "selectorString", "arguments", "argumentCount", "sendTo", "==", "!=", "toString",
+	); handled {
 		return result, err
 	}
 
