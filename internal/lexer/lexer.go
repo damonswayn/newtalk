@@ -433,29 +433,40 @@ func (l *Lexer) readString(pos Position) (Token, error) {
 			return Token{Type: TokenStringStart, Literal: lit, Pos: pos}, nil
 		}
 		if l.ch == '\\' {
-			l.advance()
-			switch l.ch {
-			case 'n':
-				sb.WriteRune('\n')
-			case 't':
-				sb.WriteRune('\t')
-			case '\\':
-				sb.WriteRune('\\')
-			case '"':
-				sb.WriteRune('"')
-			case '0':
-				sb.WriteRune('\000')
-			case '#':
-				sb.WriteRune('#')
-			default:
-				return Token{}, l.errorf(pos, "invalid escape sequence '\\%c'", l.ch)
+			if err := l.handleEscape(&sb, pos); err != nil {
+				return Token{}, err
 			}
-			l.advance()
 			continue
 		}
 		sb.WriteRune(l.ch)
 		l.advance()
 	}
+}
+
+// handleEscape consumes a backslash-introduced escape sequence and writes
+// the resolved rune into sb. Call when l.ch is '\\'; on return l.ch has
+// advanced past the escape. startPos is used for the error position when
+// the escape is malformed.
+func (l *Lexer) handleEscape(sb *strings.Builder, startPos Position) error {
+	l.advance()
+	switch l.ch {
+	case 'n':
+		sb.WriteRune('\n')
+	case 't':
+		sb.WriteRune('\t')
+	case '\\':
+		sb.WriteRune('\\')
+	case '"':
+		sb.WriteRune('"')
+	case '0':
+		sb.WriteRune('\000')
+	case '#':
+		sb.WriteRune('#')
+	default:
+		return l.errorf(startPos, "invalid escape sequence '\\%c'", l.ch)
+	}
+	l.advance()
+	return nil
 }
 
 // readStringContinuation is called after an interpolation expression closes
@@ -480,24 +491,9 @@ func (l *Lexer) readStringContinuation(pos Position) (Token, error) {
 			return Token{Type: TokenStringPart, Literal: lit, Pos: pos}, nil
 		}
 		if l.ch == '\\' {
-			l.advance()
-			switch l.ch {
-			case 'n':
-				sb.WriteRune('\n')
-			case 't':
-				sb.WriteRune('\t')
-			case '\\':
-				sb.WriteRune('\\')
-			case '"':
-				sb.WriteRune('"')
-			case '0':
-				sb.WriteRune('\000')
-			case '#':
-				sb.WriteRune('#')
-			default:
-				return Token{}, l.errorf(pos, "invalid escape sequence '\\%c'", l.ch)
+			if err := l.handleEscape(&sb, pos); err != nil {
+				return Token{}, err
 			}
-			l.advance()
 			continue
 		}
 		sb.WriteRune(l.ch)
