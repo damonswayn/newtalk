@@ -312,9 +312,17 @@ func (interp *Interpreter) evalAwaitExpr(node *parser.AwaitExpr, env *runtime.En
 }
 
 func (interp *Interpreter) wrapSendError(pos lexer.Position, err error) error {
-	switch err.(type) {
+	switch e := err.(type) {
 	case *RuntimeError, *ThrowSignal, *ReturnSignal:
 		return err
+	case *runtime.ZeroDivisionError:
+		// Language-level errors from the runtime become catchable
+		// ThrowSignals carrying the error message as a string value.
+		return &ThrowSignal{
+			Value: runtime.NewString(e.Error()),
+			Pos:   pos,
+			Stack: interp.snapshotStack(),
+		}
 	default:
 		return interp.runtimeError(pos, err.Error())
 	}

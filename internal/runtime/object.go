@@ -102,7 +102,7 @@ func (n *NtInteger) arithmetic(sel string, other *NtInteger) (Object, error) {
 	wrap := func(v int64) Object { return builtins.NewInteger(v) }
 	if sel == "%" {
 		if other.Value == 0 {
-			return nil, fmt.Errorf("NtInteger modulo by zero")
+			return nil, &ZeroDivisionError{TypeName: "NtInteger", Op: "%"}
 		}
 		return wrap(n.Value % other.Value), nil
 	}
@@ -214,7 +214,8 @@ type numericValue interface {
 
 // numericBasicOp handles "+", "-", "*", "/" for a pair of values of the
 // same numeric Go type, wrapping the result via wrap. Division by zero
-// produces a typed runtime error.
+// returns a *ZeroDivisionError so the interpreter can surface it as a
+// catchable exception.
 func numericBasicOp[T numericValue](sel string, left, right T, typeName string, wrap func(T) Object) (Object, error) {
 	switch sel {
 	case "+":
@@ -226,7 +227,7 @@ func numericBasicOp[T numericValue](sel string, left, right T, typeName string, 
 	case "/":
 		var zero T
 		if right == zero {
-			return nil, fmt.Errorf("%s division by zero", typeName)
+			return nil, &ZeroDivisionError{TypeName: typeName, Op: "/"}
 		}
 		return wrap(left / right), nil
 	default:
