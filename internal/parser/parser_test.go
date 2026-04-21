@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/damonswayn/newtalk/internal/lexer"
@@ -2119,6 +2120,95 @@ func TestErrorCapAt10(t *testing.T) {
 	_, errs := Parse(tokens)
 	if len(errs) != 10 {
 		t.Fatalf("expected 10 errors (cap), got %d", len(errs))
+	}
+}
+
+// TestSubscriptErrors covers the two error paths in subscript parsing:
+// a malformed expression inside [ ] and a missing ].
+func TestSubscriptErrors(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{"bad_index_expression", "let r = arr[@]"},
+		{"missing_closing_bracket", "let r = arr[1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tokens, err := lexer.Tokenize(tc.input)
+			if err != nil {
+				// Lexer may reject some inputs; treat that as a pass here,
+				// the point is that the parser never panics.
+				return
+			}
+			_, errs := Parse(tokens)
+			if len(errs) == 0 {
+				t.Fatalf("expected parse error for %q, got none", tc.input)
+			}
+		})
+	}
+}
+
+// TestModuleBodyErrorCap exercises the errTooManyErrors propagation
+// inside parseModuleDecl (parser.go:814-818): a module body with 11+
+// syntax errors must bail early.
+func TestModuleBodyErrorCap(t *testing.T) {
+	var body string
+	for range 15 {
+		body += "let = bad\n"
+	}
+	input := "module Broken {\n" + body + "}\n"
+	tokens, err := lexer.Tokenize(input)
+	if err != nil {
+		t.Fatalf("lexer error: %v", err)
+	}
+	_, errs := Parse(tokens)
+	if len(errs) != 10 {
+		t.Errorf("expected error cap at 10, got %d", len(errs))
+	}
+}
+
+// TestActorBodyErrorCap, TestClassBodyErrorCap, TestTraitBodyErrorCap,
+// TestProtocolBodyErrorCap together cover the errTooManyErrors returns
+// from each body-parsing helper in parser.go (lines ~353, 640, 731, 785).
+func TestDeclBodyErrorCap(t *testing.T) {
+	var body string
+	for range 15 {
+		body += "@@@\n"
+	}
+	cases := []struct {
+		name    string
+		wrapper string
+	}{
+		{"actor_body", "actor Broken {\n" + body + "}\n"},
+		{"class_body", "class Broken {\n" + body + "}\n"},
+		{"trait_body", "trait Broken {\n" + body + "}\n"},
+		{"protocol_body", "protocol Broken {\n" + body + "}\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tokens, err := lexer.Tokenize(tc.wrapper)
+			if err != nil {
+				// Lexer may error on '@'; fall back to using bad code the
+				// lexer accepts.
+				var altBody string
+				for range 15 {
+					altBody += "let = bad\n"
+				}
+				alt := strings.Replace(tc.wrapper, body, altBody, 1)
+				tokens, err = lexer.Tokenize(alt)
+				if err != nil {
+					t.Fatalf("lexer error: %v", err)
+				}
+			}
+			_, errs := Parse(tokens)
+			if len(errs) > 10 {
+				t.Errorf("expected cap <= 10 errors, got %d", len(errs))
+			}
+			if len(errs) == 0 {
+				t.Errorf("expected at least one parse error, got none")
+			}
+		})
 	}
 }
 

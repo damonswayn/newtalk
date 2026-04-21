@@ -241,6 +241,178 @@ func TestFileStreamOpenMissing(t *testing.T) {
 	}
 }
 
+// TestFileStreamClassBrowserMethods exercises the class-browser reflection
+// methods on the NtFileStreamClass — name, superclass, instanceSelectors,
+// classSelectors, protocols, methodSource, classMethodSource, defines,
+// definesClass. These cover filestream.go lines 31-83 which showed up as
+// "not covered" in the mutation run.
+func TestFileStreamClassBrowserMethods(t *testing.T) {
+	c := NewFileStreamClass()
+
+	t.Run("name", func(t *testing.T) {
+		obj, err := c.Send("name", nil)
+		if err != nil {
+			t.Fatalf("name: %v", err)
+		}
+		s, ok := obj.(*NtString)
+		if !ok || s.Value != "FileStream" {
+			t.Errorf("name = %v (%T), want FileStream", obj, obj)
+		}
+	})
+
+	t.Run("superclass_is_nil", func(t *testing.T) {
+		obj, err := c.Send("superclass", nil)
+		if err != nil {
+			t.Fatalf("superclass: %v", err)
+		}
+		if _, ok := obj.(*NtNil); !ok {
+			t.Errorf("superclass returned %T, want *NtNil", obj)
+		}
+	})
+
+	t.Run("instanceSelectors", func(t *testing.T) {
+		obj, err := c.Send("instanceSelectors", nil)
+		if err != nil {
+			t.Fatalf("instanceSelectors: %v", err)
+		}
+		arr, ok := obj.(*NtArray)
+		if !ok {
+			t.Fatalf("instanceSelectors did not return *NtArray, got %T", obj)
+		}
+		if len(arr.Elements) == 0 {
+			t.Errorf("expected non-empty instanceSelectors array")
+		}
+	})
+
+	t.Run("classSelectors", func(t *testing.T) {
+		obj, err := c.Send("classSelectors", nil)
+		if err != nil {
+			t.Fatalf("classSelectors: %v", err)
+		}
+		arr, ok := obj.(*NtArray)
+		if !ok {
+			t.Fatalf("classSelectors did not return *NtArray, got %T", obj)
+		}
+		if len(arr.Elements) == 0 {
+			t.Errorf("expected non-empty classSelectors array")
+		}
+	})
+
+	t.Run("protocols_is_empty", func(t *testing.T) {
+		obj, err := c.Send("protocols", nil)
+		if err != nil {
+			t.Fatalf("protocols: %v", err)
+		}
+		arr, ok := obj.(*NtArray)
+		if !ok {
+			t.Fatalf("protocols did not return *NtArray, got %T", obj)
+		}
+		if len(arr.Elements) != 0 {
+			t.Errorf("expected empty protocols array, got %d entries", len(arr.Elements))
+		}
+	})
+
+	t.Run("methodSource_returns_nil", func(t *testing.T) {
+		obj, err := c.Send("methodSource", []Object{NewSymbol("contents")})
+		if err != nil {
+			t.Fatalf("methodSource: %v", err)
+		}
+		if _, ok := obj.(*NtNil); !ok {
+			t.Errorf("methodSource returned %T, want *NtNil", obj)
+		}
+	})
+
+	t.Run("classMethodSource_returns_nil", func(t *testing.T) {
+		obj, err := c.Send("classMethodSource", []Object{NewSymbol("open")})
+		if err != nil {
+			t.Fatalf("classMethodSource: %v", err)
+		}
+		if _, ok := obj.(*NtNil); !ok {
+			t.Errorf("classMethodSource returned %T, want *NtNil", obj)
+		}
+	})
+
+	defines := []struct {
+		sel  string
+		want bool
+	}{
+		{"contents", true},
+		{"nextLine", true},
+		{"write", true},
+		{"writeLine", true},
+		{"close", true},
+		{"toString", true},
+		{"open", false},
+		{"nonsense", false},
+	}
+	for _, tc := range defines {
+		t.Run("defines_"+tc.sel, func(t *testing.T) {
+			obj, err := c.Send("defines", []Object{NewSymbol(tc.sel)})
+			if err != nil {
+				t.Fatalf("defines: %v", err)
+			}
+			b, ok := obj.(*NtBool)
+			if !ok || b.Value != tc.want {
+				t.Errorf("defines(%q) = %v, want %v", tc.sel, obj, tc.want)
+			}
+		})
+	}
+
+	definesClass := []struct {
+		sel  string
+		want bool
+	}{
+		{"open", true},
+		{"create", true},
+		{"exists", true},
+		{"toString", true},
+		{"contents", false},
+		{"nonsense", false},
+	}
+	for _, tc := range definesClass {
+		t.Run("definesClass_"+tc.sel, func(t *testing.T) {
+			obj, err := c.Send("definesClass", []Object{NewSymbol(tc.sel)})
+			if err != nil {
+				t.Fatalf("definesClass: %v", err)
+			}
+			b, ok := obj.(*NtBool)
+			if !ok || b.Value != tc.want {
+				t.Errorf("definesClass(%q) = %v, want %v", tc.sel, obj, tc.want)
+			}
+		})
+	}
+}
+
+// TestFileStreamClassBrowserArityErrors covers the arg-count guards on
+// every class-browser method (filestream.go lines 32-77).
+func TestFileStreamClassBrowserArityErrors(t *testing.T) {
+	c := NewFileStreamClass()
+	cases := []struct {
+		name     string
+		selector string
+		args     []Object
+	}{
+		{"name_with_arg", "name", []Object{NewInteger(1)}},
+		{"superclass_with_arg", "superclass", []Object{NewInteger(1)}},
+		{"instanceSelectors_with_arg", "instanceSelectors", []Object{NewInteger(1)}},
+		{"classSelectors_with_arg", "classSelectors", []Object{NewInteger(1)}},
+		{"protocols_with_arg", "protocols", []Object{NewInteger(1)}},
+		{"methodSource_no_arg", "methodSource", nil},
+		{"methodSource_two_args", "methodSource", []Object{NewSymbol("a"), NewSymbol("b")}},
+		{"classMethodSource_no_arg", "classMethodSource", nil},
+		{"defines_no_arg", "defines", nil},
+		{"definesClass_no_arg", "definesClass", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := c.Send(tc.selector, tc.args)
+			if err == nil {
+				t.Fatalf("expected error for %s with wrong arg count", tc.selector)
+			}
+		})
+	}
+}
+
 func TestFileStreamClassArgumentValidation(t *testing.T) {
 	cls := NewFileStreamClass()
 
