@@ -113,20 +113,22 @@ func (interp *Interpreter) dumpAST(prog *parser.Program) {
 
 func (interp *Interpreter) tracef(category string, format string, args ...any) {
 	interp.mu.Lock()
+	defer interp.mu.Unlock()
+
 	enabled := interp.debugTraceAll
 	if !enabled {
 		_, enabled = interp.debugTraceCategories[category]
 	}
-	writer := interp.debugWriter
-	depth := len(interp.callStack)
-	interp.mu.Unlock()
-
-	if !enabled || writer == nil {
+	if !enabled || interp.debugWriter == nil {
 		return
 	}
 
-	indent := strings.Repeat("  ", depth)
-	fmt.Fprintf(writer, "debug[%s]: %s%s\n", category, indent, fmt.Sprintf(format, args...))
+	// Hold interp.mu across the Fprintf so concurrent trace writes from
+	// spawned goroutines can't interleave their bytes on the shared
+	// debug writer. Unsynchronised writes to a bytes.Buffer (used by
+	// tests) or a non-thread-safe io.Writer are a data race.
+	indent := strings.Repeat("  ", len(interp.callStack))
+	fmt.Fprintf(interp.debugWriter, "debug[%s]: %s%s\n", category, indent, fmt.Sprintf(format, args...))
 }
 
 func debugNodeName(node any) string {

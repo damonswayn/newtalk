@@ -111,4 +111,3 @@ func TestClassNameOnBuiltinsAndClasses(t *testing.T) {
 		})
 	}
 }
-
