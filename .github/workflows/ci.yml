@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# Cancel in-flight runs on the same ref when a new push arrives so PR
+# branches don't stack up behind each other.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (Go ${{ matrix.go }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        go: ['1.26']
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+          cache: true
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "The following files are not gofmt-ed:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: Build binaries
+        run: |
+          go build -o /tmp/newtalk ./cmd/newtalk/
+          go build -o /tmp/newtalk-lsp ./cmd/newtalk-lsp/
+
+      - name: Run Go tests with race detector
+        run: go test -race -count=1 ./...
+
+      - name: Run Newtalk example tests
+        run: make test.nt

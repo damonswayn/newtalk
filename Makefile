@@ -1,4 +1,4 @@
-.PHONY: test test.unit test.nt test.mutation test.mutation.lexer test.mutation.parser test.mutation.gremlins.runtime.dry test.mutation.gremlins.runtime build install clean
+.PHONY: test test.unit test.cover test.race test.nt test.mutation test.mutation.lexer test.mutation.parser test.mutation.gremlins.runtime.dry test.mutation.gremlins.runtime build install clean
 
 GO_MUTATION_CACHE := /tmp/newtalk-gotest-cache
 GO_MUTATION_MODCACHE := /tmp/newtalk-gomod-cache
@@ -31,6 +31,9 @@ endif
 
 test.cover:
 	go test -cover -count=1 ./...
+
+test.race:
+	go test -race -count=1 ./...
 
 # Run Newtalk test files
 test.nt:
