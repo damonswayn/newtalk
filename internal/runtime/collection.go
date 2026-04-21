@@ -151,12 +151,24 @@ func (a *NtArray) Send(sel string, args []Object) (Object, error) {
 func (a *NtArray) Class() *NtClass { return BuiltinsFor(a).ArrayClass }
 
 func (a *NtArray) String() string {
+	return a.stringify(map[any]bool{})
+}
+
+// stringify renders the array, guarding against circular references by
+// tracking arrays and dicts already being printed. Without this guard a
+// self-referential array recursed until the Go stack overflowed.
+func (a *NtArray) stringify(seen map[any]bool) string {
+	if seen[a] {
+		return "[...]"
+	}
 	if len(a.Elements) == 0 {
 		return "[]"
 	}
+	seen[a] = true
+	defer delete(seen, a)
 	parts := make([]string, len(a.Elements))
 	for i, el := range a.Elements {
-		parts[i] = el.String()
+		parts[i] = stringifyWithSeen(el, seen)
 	}
 	return "[" + strings.Join(parts, ", ") + "]"
 }
@@ -337,14 +349,39 @@ func (d *NtDict) Send(sel string, args []Object) (Object, error) {
 func (d *NtDict) Class() *NtClass { return nil }
 
 func (d *NtDict) String() string {
+	return d.stringify(map[any]bool{})
+}
+
+// stringify renders the dict, guarding against circular references in the
+// same way NtArray does. See NtArray.stringify for the motivation.
+func (d *NtDict) stringify(seen map[any]bool) string {
+	if seen[d] {
+		return "#{...}"
+	}
 	if len(d.Entries) == 0 {
 		return "#{}"
 	}
+	seen[d] = true
+	defer delete(seen, d)
 	parts := make([]string, len(d.Entries))
 	for i, entry := range d.Entries {
-		parts[i] = entry.Key.String() + ": " + entry.Value.String()
+		parts[i] = stringifyWithSeen(entry.Key, seen) + ": " + stringifyWithSeen(entry.Value, seen)
 	}
 	return "#{" + strings.Join(parts, ", ") + "}"
+}
+
+// stringifyWithSeen delegates to the cycle-aware stringifier for the
+// collection types, and falls back to Object.String() for scalars that
+// cannot self-reference.
+func stringifyWithSeen(o Object, seen map[any]bool) string {
+	switch v := o.(type) {
+	case *NtArray:
+		return v.stringify(seen)
+	case *NtDict:
+		return v.stringify(seen)
+	default:
+		return o.String()
+	}
 }
 
 // ---------------------------------------------------------------------------
