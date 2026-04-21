@@ -6,3 +6,4 @@ mutation-reports/
 docs/superpowers/
 docs/builtin-reference.md
 .DS_Store
+.claude/

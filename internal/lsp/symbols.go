@@ -317,9 +317,6 @@ func FindMemberAccessAt(tokens []lexer.Token, line, col int) *memberAccess {
 				prefix = nextTok.Literal[:col-nextTok.Pos.Column]
 			} else if col >= dotEnd && col < nextTok.Pos.Column {
 				member = nextTok.Literal
-			} else if col == nextEnd {
-				member = nextTok.Literal
-				prefix = nextTok.Literal
 			}
 		}
 	}
