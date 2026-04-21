@@ -520,8 +520,11 @@ func (n *NtString) sendRegex(sel string, args []Object, builtins *Builtins) (Obj
 	}
 }
 
-// sendPad handles padLeft and padRight. Both take (width, padChar) and
-// repeatedly prepend or append padChar until width is reached.
+// sendPad handles padLeft and padRight. Both take (width, padChar). The
+// padding is constructed by cycling through pad's runes until exactly
+// (width - current length) runes have been produced, so multi-character
+// pad strings never overshoot the target width. Empty pad strings are
+// rejected to avoid infinite loops.
 func (n *NtString) sendPad(sel string, args []Object, builtins *Builtins) (Object, error) {
 	if len(args) != 2 {
 		return nil, expectArityMessage("NtString", sel, args, "2 arguments")
@@ -534,15 +537,31 @@ func (n *NtString) sendPad(sel string, args []Object, builtins *Builtins) (Objec
 	if err != nil {
 		return nil, err
 	}
-	s := n.Value
-	for utf8.RuneCountInString(s) < int(width.Value) {
-		if sel == "padLeft" {
-			s = pad.Value + s
-		} else {
-			s = s + pad.Value
+	if pad.Value == "" {
+		return nil, fmt.Errorf("NtString %q requires a non-empty pad string", sel)
+	}
+
+	currentLen := utf8.RuneCountInString(n.Value)
+	if int64(currentLen) >= width.Value {
+		return n, nil
+	}
+
+	needed := int(width.Value) - currentLen
+	padRunes := []rune(pad.Value)
+	padding := make([]rune, 0, needed)
+	for len(padding) < needed {
+		for _, r := range padRunes {
+			padding = append(padding, r)
+			if len(padding) == needed {
+				break
+			}
 		}
 	}
-	return builtins.NewString(s), nil
+
+	if sel == "padLeft" {
+		return builtins.NewString(string(padding) + n.Value), nil
+	}
+	return builtins.NewString(n.Value + string(padding)), nil
 }
 
 func (n *NtString) Class() *NtClass { return nil }
