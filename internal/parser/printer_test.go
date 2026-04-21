@@ -117,6 +117,8 @@ func TestPrinterInterpolatedStringRoundTrip(t *testing.T) {
 		{"simple_interp", `"hello #{name}!"`},
 		{"multi_interp", `"#{a} and #{b}"`},
 		{"expr_interp", `"sum is #{a + b}"`},
+		{"escaped_hash_brace", `"escaped: \#{name}"`},
+		{"mixed_escaped_and_live", `"\#{template} becomes #{name}"`},
 	}
 
 	for _, tc := range cases {
@@ -124,6 +126,12 @@ func TestPrinterInterpolatedStringRoundTrip(t *testing.T) {
 			expr := parseExprFrom(t, tc.source)
 			printed := PrintExpr(expr)
 			reparseExpr(t, printed)
+			// Round-trip idempotence: printing twice must produce the same text.
+			expr2 := parseExprFrom(t, printed)
+			printed2 := PrintExpr(expr2)
+			if printed != printed2 {
+				t.Errorf("not idempotent: first=%q second=%q", printed, printed2)
+			}
 		})
 	}
 }

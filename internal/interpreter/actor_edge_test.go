@@ -62,6 +62,43 @@ let _r = await outer
 	assertInt(t, evalProgram(t, source), 15)
 }
 
+// TestActorSurvivesMethodThrow documents that a throw inside one of an
+// actor's methods is scoped to that message — the actor's goroutine
+// continues processing its mailbox, and subsequent messages still
+// succeed. The throw propagates to the caller through the method's
+// reply future as a ThrowSignal that try/catch can intercept.
+func TestActorSurvivesMethodThrow(t *testing.T) {
+	source := `
+actor Fragile {
+    var count = 0
+    func explode { throw "self-destruct" }
+    func ping {
+        count = count + 1
+        return count
+    }
+}
+let a = Fragile.new
+var first = "nope"
+try { let x = await a.explode } catch (e) { first = e }
+let second = await a.ping
+let third = await a.ping
+var fourth = "nope"
+try { let x = await a.explode } catch (e) { fourth = e }
+let _r = first ++ "/" ++ second ++ "/" ++ third ++ "/" ++ fourth
+`
+	assertString(t, evalProgram(t, source), "self-destruct/1/2/self-destruct")
+}
+
+// NOTE: Actor self-await (an actor method calling self.otherMethod and
+// awaiting the result from within the actor's own goroutine) is a
+// fundamental actor-model deadlock — the actor can't process the new
+// message because it's blocked waiting on its reply. Go's runtime
+// detects this as "all goroutines asleep" and crashes the process
+// rather than raising an error. There is no test for this case because
+// triggering it crashes the test binary. The safe pattern is to split
+// logic into non-message helpers (blocks or regular funcs), not
+// self-sending.
+
 // TestActorMessagesAreSequential confirms that messages to the same
 // actor are processed one at a time — interleaved bumps from multiple
 // spawned goroutines still produce a consistent count.

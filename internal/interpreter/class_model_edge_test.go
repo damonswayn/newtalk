@@ -84,6 +84,59 @@ let _r = s.a ++ "/" ++ s.b ++ "/" ++ s.c
 	assertString(t, evalProgram(t, source), "swallowed/swallowed/swallowed")
 }
 
+// TestSelfParentClassIsRejected confirms that a class cannot declare
+// itself as its own superclass — sema reports "unknown superclass"
+// because the declaration hasn't finished registering when the super
+// reference is resolved.
+func TestSelfParentClassIsRejected(t *testing.T) {
+	source := `
+class Foo : Foo {
+    func kind { return "self-parent" }
+}
+let _r = "unreached"
+`
+	_, err := tryEvalProgram(source)
+	if err == nil {
+		t.Fatal("expected error for self-parent class")
+	}
+}
+
+// TestMethodShadowsInstanceVarSameName documents the resolution order
+// when an instance var and a method share a selector: the method wins
+// when the selector is sent, because .name is a message send that goes
+// through the method lookup, not field lookup.
+func TestMethodShadowsInstanceVarSameName(t *testing.T) {
+	source := `
+class Thing {
+    let name
+    func name { return "method-name" }
+}
+let t = Thing.alloc()
+let _r = t.name
+`
+	assertString(t, evalProgram(t, source), "method-name")
+}
+
+// TestReopenBuiltinArrayWithTraitRequired confirms that traits can be
+// applied to builtin classes via reopening, including satisfying their
+// required methods. This was a partial-failure case (class funcs don't
+// work, see TestReopenUserClassDefinesClassFunc) so pinning instance-
+// method trait mixins keeps us honest about what works.
+func TestReopenBuiltinArrayWithTraitRequired(t *testing.T) {
+	source := `
+trait Greeter {
+    require func name
+    func hello { return "Hello, " ++ self.name }
+}
+class Array : Greeter {
+    func name { return "array-name" }
+}
+let a = [1, 2, 3]
+let _r = a.hello
+`
+	assertString(t, evalProgram(t, source), "Hello, array-name")
+}
+
 // TestReopenUserClassDefinesClassFunc confirms that class-level methods
 // can be added via class reopening for user-defined classes. Reopening
 // a builtin with a class func is a silent no-op today — builtin

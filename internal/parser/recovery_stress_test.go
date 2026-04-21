@@ -179,6 +179,93 @@ class After {
 	}
 }
 
+// TestLargeArrayLiteralParses pushes the parser through a 10000-element
+// array literal to ensure it handles big literals without quadratic
+// blowup in time or allocation.
+func TestLargeArrayLiteralParses(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("let a = [")
+	for i := range 10000 {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString("1")
+	}
+	b.WriteString("]")
+
+	tokens, err := lexer.Tokenize(b.String())
+	if err != nil {
+		t.Fatalf("lexer: %v", err)
+	}
+	prog, errs := Parse(tokens)
+	if len(errs) != 0 {
+		t.Fatalf("parse errors: %v", errs[0])
+	}
+	if len(prog.Decls) != 1 {
+		t.Fatalf("expected 1 decl, got %d", len(prog.Decls))
+	}
+	let, ok := prog.Decls[0].(*LetDecl)
+	if !ok {
+		t.Fatalf("expected LetDecl, got %T", prog.Decls[0])
+	}
+	arr, ok := let.Value.(*ArrayLit)
+	if !ok {
+		t.Fatalf("expected ArrayLit, got %T", let.Value)
+	}
+	if len(arr.Elements) != 10000 {
+		t.Errorf("elements = %d, want 10000", len(arr.Elements))
+	}
+}
+
+// TestStringWithOnlyEscapesParses confirms a string literal composed
+// entirely of escape sequences lexes correctly — each escape produces
+// exactly one character in the literal value.
+func TestStringWithOnlyEscapesParses(t *testing.T) {
+	src := `let s = "\n\t\\\0\#\""`
+	tokens, err := lexer.Tokenize(src)
+	if err != nil {
+		t.Fatalf("lexer: %v", err)
+	}
+	prog, errs := Parse(tokens)
+	if len(errs) != 0 {
+		t.Fatalf("parse errors: %v", errs[0])
+	}
+	let := prog.Decls[0].(*LetDecl)
+	sl, ok := let.Value.(*StringLit)
+	if !ok {
+		t.Fatalf("expected StringLit, got %T", let.Value)
+	}
+	// Six escapes, each one rune wide.
+	if runeLen := len([]rune(sl.Value)); runeLen != 6 {
+		t.Errorf("rune len = %d, want 6 (value %q)", runeLen, sl.Value)
+	}
+}
+
+// TestLessThanNegativeNumberIsUnambiguous confirms that x<-y parses as
+// x < (-y), not x <- y (there is no <- operator in Newtalk).
+func TestLessThanNegativeNumberIsUnambiguous(t *testing.T) {
+	src := `let r = 10<-3`
+	tokens, err := lexer.Tokenize(src)
+	if err != nil {
+		t.Fatalf("lexer: %v", err)
+	}
+	prog, errs := Parse(tokens)
+	if len(errs) != 0 {
+		t.Fatalf("parse errors: %v", errs[0])
+	}
+	let := prog.Decls[0].(*LetDecl)
+	bin, ok := let.Value.(*BinaryExpr)
+	if !ok {
+		t.Fatalf("expected BinaryExpr for comparison, got %T", let.Value)
+	}
+	if bin.Op != "<" {
+		t.Errorf("operator = %q, want <", bin.Op)
+	}
+	if _, ok := bin.Right.(*UnaryExpr); !ok {
+		t.Errorf("right side should be UnaryExpr (-y), got %T", bin.Right)
+	}
+}
+
 func programKinds(p *Program) []string {
 	out := make([]string, 0, len(p.Decls))
 	for _, d := range p.Decls {

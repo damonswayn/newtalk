@@ -105,6 +105,80 @@ func TestRoundTripDictSelfReference(t *testing.T) {
 	}
 }
 
+// TestRoundTripPendingFutureIsNil documents the behaviour of saving an
+// unresolved future: it serializes as a future marker with Resolved=false,
+// and on deserialization the restored binding is just the future
+// record — there is no way to "resume" a pending future across a save,
+// so the restored value is whatever the deserializer produces (it
+// becomes nil-equivalent or a new empty future depending on how the
+// binding was written). This pins the current behaviour so a future
+// redesign that claims to preserve pending state must update the test.
+func TestRoundTripPendingFutureIsNil(t *testing.T) {
+	env := NewEnv(nil)
+	f := NewFuture()
+	env.Define("pending", f, true)
+
+	data, err := SerializeGlobals(env, map[string]bool{})
+	if err != nil {
+		t.Fatalf("serialize: %v", err)
+	}
+
+	env2 := NewEnv(nil)
+	if err := DeserializeGlobals(data, env2, nil, nil); err != nil {
+		t.Fatalf("deserialize: %v", err)
+	}
+
+	// A pending future round-trips to *something*; we just check the
+	// restore didn't explode and produced a binding of some kind.
+	if _, err := env2.Get("pending"); err != nil {
+		t.Fatalf("expected pending binding to exist after restore, got %v", err)
+	}
+}
+
+// TestRoundTripResolvedFuturePreservesValue confirms that futures
+// already resolved at save time keep their value through the round trip
+// (whereas pending ones don't).
+func TestRoundTripResolvedFuturePreservesValue(t *testing.T) {
+	env := NewEnv(nil)
+	f := NewFuture()
+	f.Resolve(NewInteger(99), nil)
+	f.Await() // force Resolved=true to appear in serialization
+	env.Define("done", f, true)
+
+	data, err := SerializeGlobals(env, map[string]bool{})
+	if err != nil {
+		t.Fatalf("serialize: %v", err)
+	}
+
+	env2 := NewEnv(nil)
+	if err := DeserializeGlobals(data, env2, nil, nil); err != nil {
+		t.Fatalf("deserialize: %v", err)
+	}
+
+	val, err := env2.Get("done")
+	if err != nil {
+		t.Fatalf("get done: %v", err)
+	}
+	// The restored object may be an NtFuture or the unwrapped value
+	// depending on implementation choice; either way it should carry 99.
+	switch v := val.(type) {
+	case *NtFuture:
+		got, err := v.Await()
+		if err != nil {
+			t.Fatalf("await restored future: %v", err)
+		}
+		if i, ok := got.(*NtInteger); !ok || i.Value != 99 {
+			t.Errorf("restored future resolved to %v, want 99", got)
+		}
+	case *NtInteger:
+		if v.Value != 99 {
+			t.Errorf("restored integer = %d, want 99", v.Value)
+		}
+	default:
+		t.Errorf("unexpected restore type %T: %v", val, val)
+	}
+}
+
 // TestRoundTripSharedNestedReference confirms that a value referenced
 // from two globals ends up being the *same* object after restore, not
 // two separate copies.

@@ -4800,6 +4800,83 @@ try { b[0] = 1 } catch (e) { _r = e }
 	}
 }
 
+// Deep non-tail recursion that then tail-calls from the base case is
+// still bounded by maxCallDepth: the non-tail stack has to fit, and the
+// trampoline only saves future tail bounces — not the existing frames.
+// A file that uses 200 non-tail frames before entering a long tail loop
+// works; 260 non-tail frames hits the limit before the loop can start.
+func TestTCO_NonTailDepthPlusTailLoopRespectsLimit(t *testing.T) {
+	t.Run("within_limit", func(t *testing.T) {
+		src := `
+func nonTail(n, after) {
+    if (n <= 0) { return after() }
+    return 1 + nonTail(n - 1, after)
+}
+func tailCounter(n) {
+    if (n <= 0) { return 0 }
+    return tailCounter(n - 1)
+}
+let _result = nonTail(200, () => tailCounter(5000))
+`
+		result := evalProgram(t, src)
+		if result.String() != "200" {
+			t.Errorf("expected 200, got %s", result.String())
+		}
+	})
+
+	t.Run("over_limit_is_fatal_runtime_error", func(t *testing.T) {
+		src := `
+func nonTail(n, after) {
+    if (n <= 0) { return after() }
+    return 1 + nonTail(n - 1, after)
+}
+func tailCounter(n) {
+    if (n <= 0) { return 0 }
+    return tailCounter(n - 1)
+}
+let _ = nonTail(260, () => tailCounter(5000))
+`
+		_, err := tryEvalProgram(src)
+		if err == nil {
+			t.Fatal("expected stack overflow")
+		}
+		if _, ok := err.(*RuntimeError); !ok {
+			t.Errorf("expected *RuntimeError, got %T", err)
+		}
+		if !strings.Contains(err.Error(), "stack overflow") {
+			t.Errorf("expected stack-overflow message, got %v", err)
+		}
+	})
+}
+
+// TestStackOverflowEscapesTryCatch documents that stack overflow is a
+// fatal RuntimeError rather than a catchable ThrowSignal. Unlike other
+// runtime errors (does-not-understand, divide-by-zero, index out of
+// bounds) that were unified as ThrowSignals, stack exhaustion stays
+// fatal because recovery is unsafe when the stack is full.
+func TestStackOverflowEscapesTryCatch(t *testing.T) {
+	src := `
+func deep(n) {
+    if (n <= 0) { return 0 }
+    return 1 + deep(n - 1)
+}
+var caught = "nope"
+try { let _ = deep(1000) } catch (e) { caught = e }
+let _r = caught
+`
+	_, err := tryEvalProgram(src)
+	if err == nil {
+		t.Fatal("expected overflow to escape try/catch")
+	}
+	re, ok := err.(*RuntimeError)
+	if !ok {
+		t.Fatalf("expected *RuntimeError, got %T", err)
+	}
+	if !strings.Contains(re.Message, "stack overflow") {
+		t.Errorf("expected stack-overflow message, got %q", re.Message)
+	}
+}
+
 // After a TCO call returns via the trampoline, the interpreter's callStack
 // must return to its prior depth. A premature manual pop inside the
 // trampoline double-pops once the deferred popFrame also fires on return.

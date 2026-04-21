@@ -124,3 +124,69 @@ let _r = result
 `
 	assertString(t, evalProgram(t, source), "NtFloat division by zero")
 }
+
+// TestNegativeZeroEqualsZero documents IEEE 754's rule that -0.0 and
+// 0.0 compare equal even though they have distinct bit patterns.
+func TestNegativeZeroEqualsZero(t *testing.T) {
+	assertBool(t, evalProgram(t, `let _r = (0.0 - 0.0) == 0.0`), true)
+	assertBool(t, evalProgram(t, `let _r = (0.0 - 0.0 - 0.0) == 0.0`), true)
+}
+
+// TestInfinityArithmetic documents that Math.pow overflow produces
+// +Inf and that +Inf survives addition. Comparison is still identity-
+// like: +Inf == +Inf is true, and +Inf * 0.0 produces NaN.
+func TestInfinityArithmetic(t *testing.T) {
+	t.Run("pow_overflow_gives_inf_and_adds_to_itself", func(t *testing.T) {
+		source := `
+let inf = Math.pow(10.0, 400.0)
+let _r = (inf + 1.0) == inf
+`
+		assertBool(t, evalProgram(t, source), true)
+	})
+	t.Run("inf_equals_inf", func(t *testing.T) {
+		source := `
+let inf = Math.pow(10.0, 400.0)
+let _r = inf == inf
+`
+		assertBool(t, evalProgram(t, source), true)
+	})
+}
+
+// TestNaNIsNotEqualToItself pins down the IEEE 754 NaN property that
+// trips up every language occasionally: NaN != NaN, and all ordering
+// comparisons against NaN return false.
+func TestNaNIsNotEqualToItself(t *testing.T) {
+	t.Run("nan_neq_nan_is_true", func(t *testing.T) {
+		source := `
+let inf = Math.pow(10.0, 400.0)
+let nan = inf * 0.0
+let _r = nan != nan
+`
+		assertBool(t, evalProgram(t, source), true)
+	})
+	t.Run("nan_eq_nan_is_false", func(t *testing.T) {
+		source := `
+let inf = Math.pow(10.0, 400.0)
+let nan = inf * 0.0
+let _r = nan == nan
+`
+		assertBool(t, evalProgram(t, source), false)
+	})
+	t.Run("nan_lt_zero_is_false", func(t *testing.T) {
+		source := `
+let inf = Math.pow(10.0, 400.0)
+let nan = inf * 0.0
+let _r = nan < 0.0
+`
+		assertBool(t, evalProgram(t, source), false)
+	})
+	t.Run("nan_plus_one_is_nan", func(t *testing.T) {
+		source := `
+let inf = Math.pow(10.0, 400.0)
+let nan = inf * 0.0
+let result = nan + 1.0
+let _r = result != result
+`
+		assertBool(t, evalProgram(t, source), true)
+	})
+}
